@@ -143,8 +143,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
             {
                 var request = handler.TypeArguments[0];
                 if (request.TypeKind != TypeKind.Error && request.TypeKind != TypeKind.TypeParameter
-                    && !_participants.Value.Validators(request).Any(validator => ApplicationSymbols.IsConcreteClass(validator)
-                        && !_symbols.IsSortingValidator(validator)))
+                    && !_participants.Value.Validators(request).Any(validator => !_symbols.IsSortingValidator(validator)))
                 {
                     Report(context, ApplicationRules.HandlerValidator, location, type, request);
                 }
@@ -376,23 +375,24 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                 }
             }
 
-            foreach (var method in type.GetMembers().OfType<IMethodSymbol>().Where(method =>
-                method.DeclaredAccessibility == Accessibility.Public && !method.IsStatic && method.MethodKind == MethodKind.Ordinary))
+            foreach (var method in GetRepositoryMethods(type))
             {
                 foreach (var parameter in method.Parameters)
                 {
-                    if (_readSide.InvalidInput(parameter.Type, context.CancellationToken) is { } invalid
-                        && SourceLocation(parameter) is { } parameterLocation)
+                    if (_readSide.InvalidInput(parameter.Type, context.CancellationToken) is { } invalid)
                     {
-                        Report(context, ApplicationRules.RepositoryInput, parameterLocation, parameter.Name, method, invalid);
+                        Report(context, ApplicationRules.RepositoryInput, LocalLocation(context.Compilation, parameter) ?? location,
+                            parameter.Name, method, invalid);
                     }
                 }
 
-                if (_readSide.InvalidRepositoryResult(method.ReturnType, identifiers, context.CancellationToken) is { } result
-                    && SourceLocation(method) is { } methodLocation)
+                if (_readSide.InvalidRepositoryResult(method.ReturnType, identifiers, context.CancellationToken) is { } result)
                 {
-                    var resultLocation = method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(context.CancellationToken)
-                        is MethodDeclarationSyntax declaration ? declaration.ReturnType.GetLocation() : methodLocation;
+                    var reference = method.DeclaringSyntaxReferences.FirstOrDefault(candidate =>
+                        context.Compilation.ContainsSyntaxTree(candidate.SyntaxTree));
+                    var resultLocation = reference?.GetSyntax(context.CancellationToken) is MethodDeclarationSyntax declaration
+                        ? declaration.ReturnType.GetLocation()
+                        : LocalLocation(context.Compilation, method) ?? location;
                     Report(context, ApplicationRules.RepositoryResult, resultLocation, method, result, method.ReturnType);
                 }
             }
@@ -415,13 +415,25 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                 var expected = validFeature ? "I" + feature + "ReadRepository" : null;
                 if (expected != type.Name || (fileFeature is not null && fileFeature != feature))
                 {
-                    var fixName = expected == ApplicationLayout.FileName(tree) && feature == fileFeature
-                        && features.Count(candidate => candidate == feature) == 1 ? expected : null;
+                    var fileName = ApplicationLayout.FileName(tree);
+                    var inferredName = $"I{fileFeature}ReadRepository";
+                    var unambiguous = fileFeature is not null && fileName == inferredName
+                        && (!validFeature || feature == fileFeature) && features.Count(candidate => candidate == fileFeature) == 1;
+                    var targetNamespace = unambiguous ? _layout.NamespaceFromFile(tree, ApplicationLayout.HasAbstractions) : null;
                     var names = features.Distinct(StringComparer.Ordinal).Select(candidate => $"I{candidate}ReadRepository");
-                    ReportFix(context, ApplicationRules.RepositoryName, location, fixName, null, type,
+                    ReportFix(context, ApplicationRules.RepositoryName, location, targetNamespace is null ? null : inferredName, targetNamespace, type,
                         features.Length == 0 ? "the corresponding Domain project has no aggregates" : string.Join(", ", names));
                 }
             }
+        }
+
+        private IEnumerable<IMethodSymbol> GetRepositoryMethods(INamedTypeSymbol repository)
+        {
+            return repository.AllInterfaces.Where(contract => !ApplicationSymbols.Same(contract.OriginalDefinition, _symbols.ReadRepository))
+                .Append(repository).SelectMany(contract => contract.GetMembers().OfType<IMethodSymbol>())
+                .Where(method => method.DeclaredAccessibility == Accessibility.Public && !method.IsStatic
+                    && method.MethodKind == MethodKind.Ordinary)
+                .Distinct<IMethodSymbol>(SymbolEqualityComparer.Default);
         }
 
         private string[]? GetAggregateFeatures(Compilation compilation, CancellationToken cancellationToken)
@@ -483,6 +495,11 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
         return symbol.Locations.FirstOrDefault(location => location.IsInSource);
     }
 
+    private static Location? LocalLocation(Compilation compilation, ISymbol symbol)
+    {
+        return symbol.Locations.FirstOrDefault(location => location.SourceTree is { } tree && compilation.ContainsSyntaxTree(tree));
+    }
+
     private static void Report(SymbolAnalysisContext context, DiagnosticDescriptor rule, Location location, params object[] arguments)
     {
         context.ReportDiagnostic(Diagnostic.Create(rule, location, arguments));
@@ -504,7 +521,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
 
         internal UseCaseParticipants(IEnumerable<INamedTypeSymbol> types, ApplicationSymbols symbols)
         {
-            foreach (var type in types)
+            foreach (var type in types.Where(ApplicationSymbols.IsConcreteClass))
             {
                 Index(_handlers, type, symbols.RequestHandlers(type));
                 Index(_validators, type, ApplicationSymbols.Contracts(type, symbols.Validator));

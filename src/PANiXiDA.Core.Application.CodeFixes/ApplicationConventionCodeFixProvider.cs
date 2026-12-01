@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Composition;
+using System.Runtime.CompilerServices;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
@@ -18,6 +20,8 @@ public sealed class ApplicationConventionCodeFixProvider : CodeFixProvider
 {
     private const string EquivalenceKey = nameof(ApplicationConventionCodeFixProvider);
     private const string Title = "Apply Application convention";
+
+    private static readonly ConditionalWeakTable<Solution, ConcurrentDictionary<(DocumentId, Diagnostic), Solution?>> RegistrationResults = new();
 
     /// <inheritdoc />
     public override ImmutableArray<string> FixableDiagnosticIds =>
@@ -44,9 +48,14 @@ public sealed class ApplicationConventionCodeFixProvider : CodeFixProvider
                 continue;
             }
 
-            var solution = context.Document.Project.Solution;
-            var updated = await ConventionEdits.ApplyAsync(context.Document, candidate.Node, candidate.Edit, context.CancellationToken)
-                .ConfigureAwait(false);
+            var solutions = RegistrationResults.GetOrCreateValue(context.Document.Project.Solution);
+            var key = (context.Document.Id, diagnostic);
+            if (!solutions.TryGetValue(key, out var updated))
+            {
+                updated = await ConventionEdits.ApplyAsync(context.Document, candidate.Node, candidate.Edit, context.CancellationToken)
+                    .ConfigureAwait(false);
+                solutions.TryAdd(key, updated);
+            }
             if (updated is not null)
             {
                 context.RegisterCodeFix(CodeAction.Create(Title, _ => Task.FromResult(updated), EquivalenceKey), diagnostic);

@@ -167,6 +167,81 @@ public sealed class ApplicationConventionCodeFixTests
         (await ApplicationWorkspace.TextAsync(solution, secondDocument)).ShouldContain("sealed record SecondFilter");
     }
 
+    [Theory(DisplayName = "Repository rename also renames injected constructor parameters and named arguments")]
+    [InlineData("Example.Application.People.Abstractions")]
+    [InlineData("Example.Application.Misplaced")]
+    public async Task Fix_UpdatesRepositoryReferencesAndArgumentNames_When_TheFeatureMatchesOneAggregate(string repositoryNamespace)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var domain = workspace.AddProject("Example.Domain");
+        workspace.AddDocument(domain, "Person.cs", """
+            using System.Collections.Generic;
+            using PANiXiDA.Core.Domain.AggregateRoots;
+            using PANiXiDA.Core.Domain.DomainEvents;
+            namespace Example.Domain;
+            public sealed class Person : IAggregateRoot
+            {
+                public IReadOnlyCollection<DomainEvent> GetDomainEvents() => [];
+                public void ClearDomainEvents() { }
+            }
+            """);
+        var application = workspace.AddProject("Example.Application", true, "panixida_application.abstractions = true");
+        var caller = workspace.AddProject("Example.Host");
+        workspace.AddReference(application, domain);
+        workspace.AddReference(caller, application);
+        var repository = workspace.AddDocument(application, "People/Abstractions/IPeopleReadRepository.cs", $$"""
+            using PANiXiDA.Core.Application.Persistence;
+            namespace {{repositoryNamespace}};
+            public interface IPersonReadRepository : IReadRepository<System.Guid>;
+            """);
+        var consumer = workspace.AddDocument(application, "Consumer.cs", $$"""
+            using {{repositoryNamespace}};
+            namespace Example.Application;
+            public sealed class Consumer(IPersonReadRepository personReadRepository)
+            {
+                public object Repository { get; } = personReadRepository;
+            }
+            """);
+        var callSite = workspace.AddDocument(caller, "Factory.cs", $$"""
+            using Example.Application;
+            using {{repositoryNamespace}};
+            public static class Factory
+            {
+                public static Consumer Make(IPersonReadRepository repository) => new(personReadRepository: repository);
+            }
+            """);
+        repository = workspace.Current.GetDocument(repository.Id)!;
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(repository.Project)).Single(diagnostic => diagnostic.Id == "PANAPP014");
+        var provider = new ApplicationConventionCodeFixProvider();
+
+        var action = (await ApplicationWorkspace.ActionsAsync(repository, diagnostic, provider)).ShouldHaveSingleItem();
+        var updated = await ApplicationWorkspace.ApplyAsync(action);
+
+        (await ApplicationWorkspace.TextAsync(updated, repository)).ShouldContain("interface IPeopleReadRepository");
+        (await ApplicationWorkspace.TextAsync(updated, consumer)).ShouldContain("IPeopleReadRepository peopleReadRepository");
+        (await ApplicationWorkspace.TextAsync(updated, callSite)).ShouldContain("new(peopleReadRepository: repository)");
+        (await ApplicationWorkspace.DiagnosticsAsync(updated.GetProject(application.Id)!)).ShouldBeEmpty();
+    }
+
+    [Fact(DisplayName = "A read model rename stays manual when sorting validator names collide")]
+    public async Task Fix_LeavesReadModelRenameManual_When_TheNewSortingValidatorWouldCollide()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var model = workspace.AddDocument(project, "SampleReadModel.cs", """
+            using PANiXiDA.Core.Application.Querying;
+            namespace Example.Application;
+            public sealed record Sample : IReadModel;
+            public sealed class SampleReadModelSortingValidator;
+            """);
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(model.Project)).Single();
+
+        var actions = await ApplicationWorkspace.ActionsAsync(model, diagnostic, new ApplicationConventionCodeFixProvider());
+
+        diagnostic.Id.ShouldBe("PANAPP003");
+        actions.ShouldBeEmpty();
+    }
+
     [Fact(DisplayName = "Validator visibility and sealing fixes preserve compilability and inheritance")]
     public async Task Fix_ChangesSafeModifiers_When_ValidatorHasNoAccessibilityOrInheritanceConflicts()
     {

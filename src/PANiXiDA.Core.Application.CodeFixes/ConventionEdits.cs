@@ -252,8 +252,8 @@ internal static class ConventionEdits
 
         foreach (var group in groups)
         {
-            var usage = solution.GetDocument(group.Key)!;
-            if (usage.Project.AssemblyName?.EndsWith(ApplicationSymbols.ApplicationSuffix, StringComparison.Ordinal) != true
+            if (solution.GetDocument(group.Key) is not { } usage
+                || usage.Project.AssemblyName?.EndsWith(ApplicationSymbols.ApplicationSuffix, StringComparison.Ordinal) != true
                 || await usage.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false) is not { } root
                 || await usage.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false) is not { } model)
             {

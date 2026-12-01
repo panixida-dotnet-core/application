@@ -33,7 +33,12 @@ public sealed class ApplicationArchitectureAnalyzerTests
             public sealed record CleanInput(Guid[] Ids, CleanInput? Parent, CancellationToken Token);
             public sealed record BadInput(IReadOnlyList<Token> Values);
             public interface IBadRepository : IReadRepository<Token>;
-            public interface IItemsReadRepository : IReadRepository<Guid>
+            public interface IInheritedMethods
+            {
+                Task<Token> Legacy(Token id);
+            }
+
+            public interface IItemsReadRepository : IReadRepository<Guid>, IInheritedMethods
             {
                 ValueTask<Result<PaginationResult<ItemReadModel>>> List(CleanInput input, PaginationParameters options);
                 Task<List<Guid?>> Identifiers();
@@ -60,7 +65,7 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         diagnostics.Where(diagnostic => diagnostic.Id is "PANAPP006" or "PANAPP007" or "PANAPP008" or "PANAPP009")
             .GroupBy(diagnostic => diagnostic.Id).OrderBy(group => group.Key).ToDictionary(group => group.Key, group => group.Count())
-            .ShouldBe(new Dictionary<string, int> { ["PANAPP006"] = 1, ["PANAPP007"] = 2, ["PANAPP008"] = 3, ["PANAPP009"] = 1 });
+            .ShouldBe(new Dictionary<string, int> { ["PANAPP006"] = 1, ["PANAPP007"] = 3, ["PANAPP008"] = 4, ["PANAPP009"] = 1 });
         diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP006").GetMessage().ShouldContain("Example.Domain.Token");
         diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP009").GetMessage().ShouldContain("Example.Domain.Token");
         diagnostics.First(diagnostic => diagnostic.Id == "PANAPP007").Location.SourceSpan.Length.ShouldBeGreaterThan(0);
@@ -124,10 +129,12 @@ public sealed class ApplicationArchitectureAnalyzerTests
             using System.Threading.Tasks;
             using PANiXiDA.Core.Application.Messaging.Mediator.Handlers;
             namespace Example.Application;
-            public class OpenHandler : ICommandHandler<OpenCommand, PANiXiDA.Core.ResultPattern.Result>
+            public interface ICommandContract : ICommandHandler<OpenCommand, PANiXiDA.Core.ResultPattern.Result>;
+            public abstract class BaseHandler : ICommandContract
             {
                 public Task<PANiXiDA.Core.ResultPattern.Result> HandleAsync(OpenCommand command, CancellationToken token) => throw new System.NotImplementedException();
             }
+            public class OpenHandler : BaseHandler;
             """);
         document = workspace.AddDocument(project, "AlternateHandler.cs", """
             using System.Threading;
