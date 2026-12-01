@@ -48,6 +48,7 @@ public sealed class ApplicationArchitectureAnalyzerTests
                 bool? BadMatch();
                 ValueTask<Guid> BadIdentifier();
                 Task<FileMetadata> BadCoreResult();
+                ValueTask<string> BadText();
                 Task<Guid> AcceptDomain(BadInput input);
                 Task<Guid> AcceptInheritedState(IDerivedInput inherited);
                 Task<Guid> AcceptReadModel(ItemReadModel item);
@@ -68,9 +69,11 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         diagnostics.Where(diagnostic => diagnostic.Id is "PANAPP006" or "PANAPP007" or "PANAPP008" or "PANAPP009")
             .GroupBy(diagnostic => diagnostic.Id).OrderBy(group => group.Key).ToDictionary(group => group.Key, group => group.Count())
-            .ShouldBe(new Dictionary<string, int> { ["PANAPP006"] = 1, ["PANAPP007"] = 4, ["PANAPP008"] = 4, ["PANAPP009"] = 1 });
+            .ShouldBe(new Dictionary<string, int> { ["PANAPP006"] = 1, ["PANAPP007"] = 4, ["PANAPP008"] = 5, ["PANAPP009"] = 1 });
         diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP006").GetMessage().ShouldContain("Example.Domain.Token");
         diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP009").GetMessage().ShouldContain("Example.Domain.Token");
+        diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP008"
+            && diagnostic.GetMessage().Contains("BadText", StringComparison.Ordinal)).GetMessage().ShouldContain("found 'string'");
         diagnostics.First(diagnostic => diagnostic.Id == "PANAPP007").Location.SourceSpan.Length.ShouldBeGreaterThan(0);
         diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP007"
             && diagnostic.GetMessage().Contains("'inherited'", StringComparison.Ordinal)
@@ -359,6 +362,48 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP007", "PANAPP008"]);
         diagnostics.ShouldAllBe(diagnostic => diagnostic.Location.SourceTree!.FilePath == repository.FilePath);
+    }
+
+    [Fact(DisplayName = "Abstract requests and derived request interfaces do not need their own use case parts")]
+    public async Task Analyze_RequiresParticipantsOnlyForConcreteRequests_When_RequestsShareAnAbstraction()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        workspace.AddDocument(project, "ISharedQuery.cs", """
+            using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
+            using PANiXiDA.Core.Application.Storage.Models;
+            using PANiXiDA.Core.ResultPattern;
+            namespace Example.Application;
+            public interface ISharedQuery : IQuery<Result<FileMetadata>>;
+            """);
+        workspace.AddDocument(project, "BaseQuery.cs", """
+            namespace Example.Application;
+            public abstract record BaseQuery : ISharedQuery;
+            """);
+        workspace.AddDocument(project, "GetQuery.cs", """
+            namespace Example.Application;
+            public sealed record GetQuery : BaseQuery;
+            """);
+        workspace.AddDocument(project, "GetHandler.cs", """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using PANiXiDA.Core.Application.Messaging.Mediator.Handlers;
+            using PANiXiDA.Core.Application.Storage.Models;
+            using PANiXiDA.Core.ResultPattern;
+            namespace Example.Application;
+            public sealed class GetHandler : IQueryHandler<GetQuery, Result<FileMetadata>>
+            {
+                public Task<Result<FileMetadata>> HandleAsync(GetQuery request, CancellationToken cancellationToken) => throw new NotImplementedException();
+            }
+            """);
+        var document = workspace.AddDocument(project, "GetQueryValidator.cs", """
+            using FluentValidation;
+            namespace Example.Application;
+            public sealed class GetQueryValidator : AbstractValidator<GetQuery>;
+            """);
+
+        (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldBeEmpty();
     }
 
     [Fact(DisplayName = "Architecture opt-in and local participant multiplicity are enforced")]

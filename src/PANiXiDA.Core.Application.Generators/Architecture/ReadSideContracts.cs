@@ -148,6 +148,11 @@ internal sealed class ReadSideContracts(Compilation compilation, ApplicationSymb
                     .FirstOrDefault(invalid => invalid is not null);
             }
 
+            if (type.SpecialType == SpecialType.System_String)
+            {
+                return type;
+            }
+
             var elements = Elements(type).ToArray();
             return elements.Length == 0 ? type : elements
                 .Select(element => InvalidResult(element, allowCoreTypes, ancestors, cancellationToken))

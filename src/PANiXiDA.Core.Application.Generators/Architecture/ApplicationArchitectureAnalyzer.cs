@@ -97,7 +97,10 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
             if (requestRole is not null)
             {
                 var requestName = AnalyzeSuffix(context, type, location, requestRole);
-                AnalyzeUseCase(context, type, location, requestName, requestRole);
+                if (!type.IsAbstract && type.TypeKind is TypeKind.Class or TypeKind.Struct)
+                {
+                    AnalyzeUseCase(context, type, location, requestName, requestRole);
+                }
             }
 
             AnalyzeModels(context, type, location, isReadModel);
