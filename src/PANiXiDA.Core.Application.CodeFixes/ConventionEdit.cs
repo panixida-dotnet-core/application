@@ -32,6 +32,7 @@ internal readonly struct ConventionEdit
         edit = new ConventionEdit(name, @namespace,
             id == ApplicationRules.SealHandler.Id || id == ApplicationRules.SealValidator.Id || id == ApplicationRules.RecordShape.Id,
             id == ApplicationRules.ValidatorVisibility.Id, id == ApplicationRules.ReadModelMarker.Id, id == ApplicationRules.RecordShape.Id);
-        return name is not null || @namespace is not null || edit.Seal || edit.Publish || edit.MarkReadModel;
+        return !diagnostic.Properties.ContainsKey(ApplicationRules.GeneratedCode)
+            && (name is not null || @namespace is not null || edit.Seal || edit.Publish || edit.MarkReadModel);
     }
 }

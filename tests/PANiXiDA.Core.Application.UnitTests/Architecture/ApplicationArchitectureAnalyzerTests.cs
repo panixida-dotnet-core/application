@@ -32,6 +32,8 @@ public sealed class ApplicationArchitectureAnalyzerTests
             public sealed record ItemReadModel(int Id) : IReadModel;
             public sealed record CleanInput(Guid[] Ids, CleanInput? Parent, CancellationToken Token);
             public sealed record BadInput(IReadOnlyList<Token> Values);
+            public interface IBaseInput { Token Value { get; } }
+            public interface IDerivedInput : IBaseInput { int Page { get; } }
             public interface IBadRepository : IReadRepository<Token>;
             public interface IInheritedMethods
             {
@@ -47,6 +49,7 @@ public sealed class ApplicationArchitectureAnalyzerTests
                 ValueTask<Guid> BadIdentifier();
                 Task<FileMetadata> BadCoreResult();
                 Task<Guid> AcceptDomain(BadInput input);
+                Task<Guid> AcceptInheritedState(IDerivedInput inherited);
                 Task<Guid> AcceptReadModel(ItemReadModel item);
             }
 
@@ -65,10 +68,13 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         diagnostics.Where(diagnostic => diagnostic.Id is "PANAPP006" or "PANAPP007" or "PANAPP008" or "PANAPP009")
             .GroupBy(diagnostic => diagnostic.Id).OrderBy(group => group.Key).ToDictionary(group => group.Key, group => group.Count())
-            .ShouldBe(new Dictionary<string, int> { ["PANAPP006"] = 1, ["PANAPP007"] = 3, ["PANAPP008"] = 4, ["PANAPP009"] = 1 });
+            .ShouldBe(new Dictionary<string, int> { ["PANAPP006"] = 1, ["PANAPP007"] = 4, ["PANAPP008"] = 4, ["PANAPP009"] = 1 });
         diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP006").GetMessage().ShouldContain("Example.Domain.Token");
         diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP009").GetMessage().ShouldContain("Example.Domain.Token");
         diagnostics.First(diagnostic => diagnostic.Id == "PANAPP007").Location.SourceSpan.Length.ShouldBeGreaterThan(0);
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP007"
+            && diagnostic.GetMessage().Contains("'inherited'", StringComparison.Ordinal)
+            && diagnostic.GetMessage().Contains("Example.Domain.Token", StringComparison.Ordinal));
     }
 
     [Fact(DisplayName = "Layout rules use the Application path and Humanizer aggregate names")]
@@ -108,6 +114,251 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP010", "PANAPP012", "PANAPP012", "PANAPP013", "PANAPP014"]);
         diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP014").GetMessage().ShouldContain("IPeopleReadRepository");
+    }
+
+    [Fact(DisplayName = "Repository naming honors the optional Abstractions layout")]
+    public async Task Analyze_AcceptsAggregateFeatureWithoutAbstractions_When_LayoutIsDisabled()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var domain = workspace.AddProject("Example.Domain");
+        workspace.AddDocument(domain, "Person.cs", """
+            using System.Collections.Generic;
+            using PANiXiDA.Core.Domain.AggregateRoots;
+            using PANiXiDA.Core.Domain.DomainEvents;
+            namespace Example.Domain;
+            public sealed class Person : IAggregateRoot
+            {
+                public IReadOnlyCollection<DomainEvent> GetDomainEvents() => [];
+                public void ClearDomainEvents() { }
+            }
+            """);
+        var project = workspace.AddProject("Example.Application");
+        workspace.AddReference(project, domain);
+        var document = workspace.AddDocument(project, "People/IPeopleReadRepository.cs", """
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application.People;
+            public interface IPeopleReadRepository : IReadRepository<System.Guid>;
+            """);
+
+        (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldBeEmpty();
+    }
+
+    [Fact(DisplayName = "Injected concrete repositories keep their type name and interfaces can omit a conventional prefix")]
+    public async Task Analyze_PreservesInitialLetter_When_RepositoryTypeHasNoInterfacePrefix()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "Consumer.cs", """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application;
+            public interface ItemsRepository : IReadRepository<Guid>;
+            public sealed class OrdersReadRepository : IReadRepository<Guid>
+            {
+                public Task<bool> ExistsByIdAsync(Guid id, CancellationToken token) => Task.FromResult(false);
+                public Task<bool> AnyAsync(CancellationToken token) => Task.FromResult(false);
+            }
+            public sealed class Correct(OrdersReadRepository ordersReadRepository, ItemsRepository itemsRepository)
+            {
+                public object Orders { get; } = ordersReadRepository;
+                public object Items { get; } = itemsRepository;
+            }
+            public sealed class Incorrect(OrdersReadRepository repo)
+            {
+                public object Orders { get; } = repo;
+            }
+            """);
+
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldHaveSingleItem();
+
+        diagnostic.Id.ShouldBe("PANAPP015");
+        diagnostic.GetMessage().ShouldContain("'ordersReadRepository'");
+    }
+
+    [Theory(DisplayName = "Feature layout distinguishes read, write, recurring, deferred and common folders")]
+    [InlineData("IQuery<Result>", "Things/Read/Get", true)]
+    [InlineData("IQuery<Result>", "Things/Write/Get", false)]
+    [InlineData("ICommand<Result>", "Things/Write/Change", true)]
+    [InlineData("ICommand<Result>", "Things/Recurring/Change", true)]
+    [InlineData("ICommand<Result>", "Things/Deferred/Change", true)]
+    [InlineData("ICommand<Result>", "Things/Read/Change", false)]
+    [InlineData("ICommand<Result>", "Things/Write", false)]
+    [InlineData("IReadModel", "Things/Common/ReadModels", true)]
+    [InlineData("IReadModel", "Things/Common/Models", false)]
+    [InlineData("IReadModel", "Things/Read/Get/Responses", true)]
+    [InlineData("IReadModel", "Things/Recurring/Run", true)]
+    public async Task Analyze_ValidatesRoleSpecificFolders_When_FeatureLayoutIsEnabled(string contract, string folder, bool valid)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application", true, "panixida_application.feature_layout = true");
+        var name = contract switch
+        {
+            "IReadModel" => "SampleReadModel",
+            "IQuery<Result>" => "SampleQuery",
+            _ => "SampleCommand"
+        };
+        var document = workspace.AddDocument(project, $"{folder}/{name}.cs", $$"""
+            using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
+            using PANiXiDA.Core.Application.Querying;
+            using PANiXiDA.Core.ResultPattern;
+            namespace Example.Application.{{folder.Replace('/', '.')}};
+            public sealed record {{name}} : {{contract}};
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        diagnostics.Any(diagnostic => diagnostic.Id == "PANAPP010").ShouldBe(!valid);
+    }
+
+    [Theory(DisplayName = "Support type locations use the configured feature namespace and source file")]
+    [InlineData("ThingPolicy", "Things/Policies", true)]
+    [InlineData("ThingPolicy", "Things/Services", false)]
+    [InlineData("ThingService", "Things/Services", true)]
+    [InlineData("ThingFactory", "Things/Common/Factories", true)]
+    [InlineData("ThingOptions", "Things/Common/Options", true)]
+    public async Task Analyze_ValidatesSupportFolders_When_ConventionsMatchTypeSuffixes(string name, string folder, bool valid)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application", true, "panixida_application.feature_layout = true");
+        var document = workspace.AddDocument(project, $"{folder}/{name}.cs", $$"""
+            namespace Example.Application.{{folder.Replace('/', '.')}};
+            public sealed class {{name}};
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        diagnostics.Any(diagnostic => diagnostic.Id == "PANAPP010").ShouldBe(!valid);
+    }
+
+    [Fact(DisplayName = "Malformed or unresolved read contracts do not hide separate incompatible state")]
+    public async Task Analyze_SkipsUnresolvedTypesAndReportsInheritedFields_When_SourceIsIncomplete()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "Queries.cs", """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
+            using PANiXiDA.Core.Application.Messaging.Mediator.Handlers;
+            using PANiXiDA.Core.Application.Persistence;
+            using PANiXiDA.Core.Application.Querying;
+            using PANiXiDA.Core.Application.Storage.Models;
+            using PANiXiDA.Core.ResultPattern;
+            namespace Example.Application;
+            public record struct WrongFilter;
+            public sealed record ListedReadModel : IReadModel;
+            public abstract class BaseInput
+            {
+                public Uri Disallowed = new Uri("https://example.com");
+                private Uri? Private;
+            }
+            public sealed class Input : BaseInput;
+            public sealed class EmptyInput;
+            public interface IExampleReadRepository : IReadRepository<Guid>
+            {
+                ListedReadModel Find(Input input, EmptyInput empty, MissingType ignored);
+                ValueTask<bool> Wrong();
+            }
+            public sealed record SampleQuery : IQuery<Result<IQuery<Result<FileMetadata>>>>;
+            public sealed class SampleHandler : IQueryHandler<SampleQuery, Result<IQuery<Result<FileMetadata>>>>
+            {
+                public Task<Result<IQuery<Result<FileMetadata>>>> HandleAsync(SampleQuery request, System.Threading.CancellationToken token) => throw new NotImplementedException();
+            }
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        var invalidInputs = diagnostics.Where(diagnostic => diagnostic.Id == "PANAPP007").Select(diagnostic => diagnostic.GetMessage()).ToArray();
+        invalidInputs.Length.ShouldBe(2);
+        invalidInputs.ShouldContain(message => message.Contains("'input'", StringComparison.Ordinal) && message.Contains("System.Uri", StringComparison.Ordinal));
+        invalidInputs.ShouldContain(message => message.Contains("'empty'", StringComparison.Ordinal) && message.Contains("EmptyInput", StringComparison.Ordinal));
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP005");
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP008");
+        diagnostics.ShouldNotContain(diagnostic => diagnostic.Id == "PANAPP009" || diagnostic.Id == "AD0001");
+    }
+
+    [Fact(DisplayName = "Repository contracts distinguish nullable parameters, scalar arrays and unsupported result wrappers")]
+    public async Task Analyze_DistinguishesOptionalScalarsAndCollections_When_RepositoryUsesWrappedTypes()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "Contracts.cs", """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using PANiXiDA.Core.Application.Persistence;
+            using PANiXiDA.Core.Application.Querying;
+            namespace Example.Application;
+            public readonly record struct OptionalPage(int Size, DateTime Updated, nint Offset, nuint Length);
+            public sealed record ExampleReadModel(string Name) : IReadModel;
+            public interface IExampleReadRepository : IReadRepository<Guid>
+            {
+                Task<Guid?[]> Find(OptionalPage? options, List<Guid> ids, DateOnly day, CancellationToken token);
+                ValueTask<ExampleReadModel> FindModel(object badInput);
+                Task<List<List<Guid>>> NestedIdentifiers();
+                Task<bool[]> Predicates();
+                Dictionary<Guid, Guid> Dictionary();
+            }
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP007", "PANAPP008", "PANAPP008", "PANAPP008"]);
+        diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP007").GetMessage().ShouldContain("'badInput'");
+    }
+
+    [Fact(DisplayName = "Event handlers use the Events folder and must be sealed")]
+    public async Task Analyze_ReportsUnsealedAndMisplacedEventHandler_When_ItUsesTheEventContract()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application", true, "panixida_application.feature_layout = true");
+        var document = workspace.AddDocument(project, "Things/Events/Observer.cs", """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using PANiXiDA.Core.Application.Messaging.EventBus.Handlers;
+            using PANiXiDA.Core.Domain.DomainEvents;
+            namespace Example.Application.Things.Services;
+            public class Observer : IEventHandler<DomainEvent>
+            {
+                public Task HandleAsync(DomainEvent domainEvent, CancellationToken cancellationToken) => Task.CompletedTask;
+            }
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP002", "PANAPP010"]);
+        diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP010").GetMessage().ShouldContain("<Feature>/Events");
+    }
+
+    [Fact(DisplayName = "Repository diagnostics locate inherited metadata contracts in the Application source")]
+    public async Task Analyze_ReportsMetadataMemberOnTheRepository_When_TheOriginalDeclarationIsOutsideTheProject()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var infrastructure = workspace.AddProject("Example.Legacy");
+        workspace.AddDocument(infrastructure, "StoredMethods.cs", """
+            namespace Example.Legacy;
+            public interface IStoredMethods
+            {
+                string Read(object input);
+            }
+            """);
+        var project = workspace.AddProject("Example.Application");
+        workspace.AddReference(project, infrastructure);
+        var repository = workspace.AddDocument(project, "IReadItems.cs", """
+            using Example.Legacy;
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application;
+            public interface IReadItems : IReadRepository<System.Guid>, IStoredMethods;
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(repository.Project);
+
+        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP007", "PANAPP008"]);
+        diagnostics.ShouldAllBe(diagnostic => diagnostic.Location.SourceTree!.FilePath == repository.FilePath);
     }
 
     [Fact(DisplayName = "Architecture opt-in and local participant multiplicity are enforced")]

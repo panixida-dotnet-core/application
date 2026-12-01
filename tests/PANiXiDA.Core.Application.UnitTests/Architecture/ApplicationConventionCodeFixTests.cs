@@ -84,13 +84,14 @@ public sealed class ApplicationConventionCodeFixTests
             public sealed class Wrong : IQueryHandler<GetItemsQuery, Result<FileMetadata>>
             {
                 public Task<Result<FileMetadata>> HandleAsync(GetItemsQuery query, CancellationToken token) => throw new NotImplementedException();
+                public static Wrong Create() => new();
             }
             """);
         var caller = workspace.AddDocument(project, "Caller.cs", """
             namespace Example.Application;
             public sealed class Caller
             {
-                public Misplaced.Wrong Make() => new Misplaced.Wrong();
+                public Misplaced.Wrong Make() => Misplaced.Wrong.Create();
             }
             """);
         handler = workspace.Current.GetDocument(handler.Id)!;
@@ -223,23 +224,42 @@ public sealed class ApplicationConventionCodeFixTests
         (await ApplicationWorkspace.DiagnosticsAsync(updated.GetProject(application.Id)!)).ShouldBeEmpty();
     }
 
-    [Fact(DisplayName = "A read model rename stays manual when sorting validator names collide")]
-    public async Task Fix_LeavesReadModelRenameManual_When_TheNewSortingValidatorWouldCollide()
+    [Theory(DisplayName = "A read model rename checks the sorting validator name before changing references")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Fix_ChecksGeneratedSortingName_When_AReadModelIsRenamed(bool collision)
     {
         using var workspace = new ApplicationWorkspace();
         var project = workspace.AddProject("Example.Application");
-        var model = workspace.AddDocument(project, "SampleReadModel.cs", """
+        var possibleConflict = collision ? "public sealed class SampleReadModelSortingValidator;" : "";
+        var document = workspace.AddDocument(project, "SampleReadModel.cs", $$"""
             using PANiXiDA.Core.Application.Querying;
             namespace Example.Application;
             public sealed record Sample : IReadModel;
-            public sealed class SampleReadModelSortingValidator;
+            {{possibleConflict}}
             """);
-        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(model.Project)).Single();
+        var caller = workspace.AddDocument(project, "Caller.cs", """
+            namespace Example.Application;
+            public static class Caller
+            {
+                public static Sample Create() => new();
+            }
+            """);
+        document = workspace.Current.GetDocument(document.Id)!;
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).Single();
 
-        var actions = await ApplicationWorkspace.ActionsAsync(model, diagnostic, new ApplicationConventionCodeFixProvider());
+        var actions = await ApplicationWorkspace.ActionsAsync(document, diagnostic, new ApplicationConventionCodeFixProvider());
 
         diagnostic.Id.ShouldBe("PANAPP003");
-        actions.ShouldBeEmpty();
+        if (collision)
+        {
+            actions.ShouldBeEmpty();
+        }
+        else
+        {
+            var updated = await ApplicationWorkspace.ApplyAsync(actions.ShouldHaveSingleItem());
+            (await ApplicationWorkspace.TextAsync(updated, caller)).ShouldContain("SampleReadModel Create()");
+        }
     }
 
     [Fact(DisplayName = "Validator visibility and sealing fixes preserve compilability and inheritance")]
@@ -305,6 +325,147 @@ public sealed class ApplicationConventionCodeFixTests
         validator.IsSealed.ShouldBeTrue();
         diagnostics.ShouldBeEmpty();
         generated.GetDiagnostics(ApplicationWorkspace.CancellationToken).ShouldNotContain(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Theory(DisplayName = "Fix All respects the document and project boundaries for selected diagnostics")]
+    [InlineData(FixAllScope.Document)]
+    [InlineData(FixAllScope.Project)]
+    public async Task FixAll_UpdatesOnlySelectedProjectsAndDocuments_When_ScopeIsNarrowerThanSolution(FixAllScope scope)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var otherProject = workspace.AddProject("Other.Application");
+        var firstDocument = AddRepositoryConsumer(workspace, project, "Example");
+        var secondDocument = workspace.AddDocument(project, "Second.cs", """
+            namespace Example.Application;
+            public sealed class Second(IExampleReadRepository repo)
+            {
+                public object Repository { get; } = repo;
+            }
+            """);
+        var otherDocument = AddRepositoryConsumer(workspace, otherProject, "Other");
+        firstDocument = workspace.Current.GetDocument(firstDocument.Id)!;
+        var provider = new ApplicationConventionCodeFixProvider();
+        var firstDiagnostic = (await ApplicationWorkspace.DiagnosticsAsync(firstDocument.Project))
+            .Single(diagnostic => diagnostic.Location.SourceTree!.FilePath == firstDocument.FilePath);
+        var single = (await ApplicationWorkspace.ActionsAsync(firstDocument, firstDiagnostic, provider)).ShouldHaveSingleItem();
+        var context = new FixAllContext(firstDocument, provider, scope, single.EquivalenceKey,
+            ["PANAPP015"], new ApplicationWorkspace.SolutionDiagnostics(), ApplicationWorkspace.CancellationToken);
+
+        var action = await provider.GetFixAllProvider().GetFixAsync(context);
+        action.ShouldNotBeNull();
+        var updated = await ApplicationWorkspace.ApplyAsync(action);
+
+        (await ApplicationWorkspace.TextAsync(updated, firstDocument)).ShouldContain("= exampleReadRepository;");
+        var expected = scope == FixAllScope.Project ? "= exampleReadRepository;" : "= repo;";
+        (await ApplicationWorkspace.TextAsync(updated, secondDocument)).ShouldContain(expected);
+        (await ApplicationWorkspace.TextAsync(updated, otherDocument)).ShouldContain("= repo;");
+    }
+
+    [Fact(DisplayName = "Renames and visibility changes stay manual when the compiler or target symbol conflicts")]
+    public async Task Fix_LeavesDiagnosticsUnchanged_When_PublicationOrRenameWouldIntroduceConflicts()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application", true, "panixida_application.public_validators = true");
+        var validator = workspace.AddDocument(project, "FirstValidator.cs", """
+            using FluentValidation;
+            namespace Example.Application;
+            internal abstract class HiddenBase : AbstractValidator<int>;
+            internal sealed class FirstValidator : HiddenBase;
+            """);
+        var first = workspace.AddDocument(project, "NameReadModel.cs", """
+            using PANiXiDA.Core.Application.Querying;
+            namespace Example.Application;
+            public sealed record NameReadModel : IReadModel;
+            public sealed record Name : IReadModel;
+            """);
+        var fileLocal = workspace.AddDocument(project, "PrivateReadModel.cs", """
+            using PANiXiDA.Core.Application.Querying;
+            namespace Example.Application;
+            file sealed record Private : IReadModel;
+            """);
+        var provider = new ApplicationConventionCodeFixProvider();
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(fileLocal.Project);
+
+        foreach (var document in new[] { validator, first, fileLocal })
+        {
+            var diagnostic = diagnostics.Single(candidate => candidate.Location.SourceTree!.FilePath == document.FilePath);
+            (await ApplicationWorkspace.ActionsAsync(workspace.Current.GetDocument(document.Id)!, diagnostic, provider)).ShouldBeEmpty();
+        }
+    }
+
+    [Fact(DisplayName = "Generated validator diagnostics are fixed in their generator")]
+    public async Task Fix_LeavesGeneratedValidatorSourceUntouched_When_ItViolatesVisibilityAndSealing()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application", true, "panixida_application.public_validators = true");
+        var document = workspace.AddDocument(project, "HiddenValidator.g.cs", """
+            using FluentValidation;
+            namespace Example.Application;
+            internal class HiddenValidator : AbstractValidator<int>;
+            """);
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+        var provider = new ApplicationConventionCodeFixProvider();
+
+        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP001", "PANAPP018"]);
+        foreach (var diagnostic in diagnostics)
+        {
+            (await ApplicationWorkspace.ActionsAsync(document, diagnostic, provider)).ShouldBeEmpty();
+        }
+    }
+
+    [Fact(DisplayName = "Record sealing is offered only when the record has no derived types")]
+    public async Task Fix_SealsLeafRecords_When_TheirDeclarationIsOtherwiseValid()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var good = workspace.AddDocument(project, "SimpleFilter.cs", "public record SimpleFilter(string Name);");
+        var bad = workspace.AddDocument(project, "BaseFilter.cs", """
+            public record BaseFilter;
+            public sealed record DerivedFilter : BaseFilter;
+            """);
+        good = workspace.Current.GetDocument(good.Id)!;
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(good.Project);
+        var provider = new ApplicationConventionCodeFixProvider();
+
+        var action = (await ApplicationWorkspace.ActionsAsync(good,
+            diagnostics.Single(diagnostic => diagnostic.Location.SourceTree!.FilePath == good.FilePath), provider)).ShouldHaveSingleItem();
+        var updated = await ApplicationWorkspace.ApplyAsync(action);
+
+        (await ApplicationWorkspace.TextAsync(updated, good)).ShouldContain("sealed record SimpleFilter");
+        (await ApplicationWorkspace.ActionsAsync(bad,
+            diagnostics.Single(diagnostic => diagnostic.Location.SourceTree!.FilePath == bad.FilePath), provider)).ShouldBeEmpty();
+    }
+
+    [Theory(DisplayName = "Moving a namespace is declined when the source file also contains an unrelated declaration")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Fix_PreservesUnrelatedTypes_When_TheFileGivesAPossibleNamespace(bool multipleMembers)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application", true, "panixida_application.abstractions = true");
+        var suffix = multipleMembers ? "public interface IOther;" : "";
+        var document = workspace.AddDocument(project, "People/Abstractions/IMember.cs", $$"""
+            namespace Example.Application.People;
+            public interface IMember;
+            {{suffix}}
+            """);
+        var provider = new ApplicationConventionCodeFixProvider();
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(document.Project))
+            .Single(item => item.GetMessage().Contains("IMember", StringComparison.Ordinal));
+
+        var actions = await ApplicationWorkspace.ActionsAsync(document, diagnostic, provider);
+
+        if (multipleMembers)
+        {
+            actions.ShouldBeEmpty();
+        }
+        else
+        {
+            var updated = await ApplicationWorkspace.ApplyAsync(actions.ShouldHaveSingleItem());
+            (await ApplicationWorkspace.TextAsync(updated, document)).ShouldContain("namespace Example.Application.People.Abstractions;");
+            updated.GetDocument(document.Id)!.FilePath.ShouldBe(document.FilePath);
+        }
     }
 
     private static Document AddRepositoryConsumer(ApplicationWorkspace workspace, Project project, string prefix)

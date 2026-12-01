@@ -126,6 +126,12 @@ internal sealed class ApplicationSymbols(Compilation compilation)
     internal static string? RepositoryParameterName(ITypeSymbol type)
     {
         var name = type.Name;
-        return name.Length > 1 ? char.ToLowerInvariant(name[1]) + name.Substring(2) : null;
+        if (name.Length == 0)
+        {
+            return null;
+        }
+
+        var start = type.TypeKind == TypeKind.Interface && name.Length > 1 && name[0] == 'I' && char.IsUpper(name[1]) ? 1 : 0;
+        return char.ToLowerInvariant(name[start]) + name.Substring(start + 1);
     }
 }

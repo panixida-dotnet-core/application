@@ -72,10 +72,20 @@ internal sealed class ApplicationLayout(string assemblyName, string? projectDire
         return folders?.Contains("Abstractions", StringComparer.Ordinal) == true;
     }
 
-    internal static string? AbstractionFeature(string[]? folders)
+    internal static string? RepositoryFeature(string[]? folders, bool requireAbstractions)
     {
-        var index = folders is null ? -1 : Array.LastIndexOf(folders, "Abstractions");
-        return index > 0 ? folders![index - 1] : null;
+        if (folders is null)
+        {
+            return null;
+        }
+
+        var index = Array.LastIndexOf(folders, "Abstractions");
+        if (index > 0)
+        {
+            return folders[index - 1];
+        }
+
+        return !requireAbstractions && folders.Length > 0 ? folders[0] : null;
     }
 
     internal static string FileName(SyntaxTree tree)

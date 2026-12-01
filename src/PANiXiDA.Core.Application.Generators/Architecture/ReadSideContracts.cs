@@ -213,7 +213,8 @@ internal sealed class ReadSideContracts(Compilation compilation, ApplicationSymb
     private static IEnumerable<ITypeSymbol> GetPublicState(INamedTypeSymbol model)
     {
         var names = new HashSet<(string Name, ITypeSymbol Type)>();
-        foreach (var type in ApplicationSymbols.BaseTypes(model))
+        var types = model.TypeKind == TypeKind.Interface ? model.AllInterfaces.Prepend(model) : ApplicationSymbols.BaseTypes(model);
+        foreach (var type in types)
         {
             foreach (var member in type.GetMembers().Where(member => !member.IsStatic && member.DeclaredAccessibility == Accessibility.Public))
             {

@@ -37,7 +37,13 @@ internal static class ConventionEdits
             updated = await EditNameAsync(document, node, symbol, edit, cancellationToken).ConfigureAwait(false);
         }
 
-        return updated is not null && await IsValidAsync(original, updated, cancellationToken).ConfigureAwait(false) ? updated : null;
+        if (updated is null)
+        {
+            return null;
+        }
+
+        var sourceEdits = await KeepSourceEditsAsync(original, updated, cancellationToken).ConfigureAwait(false);
+        return await IsValidAsync(original, sourceEdits, cancellationToken).ConfigureAwait(false) ? sourceEdits : null;
     }
 
     private static async Task<Solution?> EditDeclarationAsync(Document document, TypeDeclarationSyntax declaration,
@@ -392,6 +398,22 @@ internal static class ConventionEdits
         return root?.GetAnnotatedNodes(annotation).SingleOrDefault() is { } syntax
             ? model?.GetDeclaredSymbol(syntax, cancellationToken) as INamedTypeSymbol
             : null;
+    }
+
+    private static async Task<Solution> KeepSourceEditsAsync(Solution original, Solution updated, CancellationToken cancellationToken)
+    {
+        var result = original;
+        foreach (var id in updated.GetChanges(original).GetProjectChanges()
+            .SelectMany(change => change.GetChangedDocuments(onlyGetDocumentsWithTextChanges: true)))
+        {
+            var root = await updated.GetDocument(id)!.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
+            if (root is not null)
+            {
+                result = result.WithDocumentSyntaxRoot(id, root);
+            }
+        }
+
+        return result;
     }
 
     private static async Task<bool> IsValidAsync(Solution original, Solution updated, CancellationToken cancellationToken)

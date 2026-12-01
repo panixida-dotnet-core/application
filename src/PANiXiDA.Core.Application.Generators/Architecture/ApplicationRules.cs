@@ -9,6 +9,10 @@ internal static class ApplicationRules
     internal const string Category = "ApplicationArchitecture";
     internal const string ExpectedName = "ExpectedName";
     internal const string ExpectedNamespace = "ExpectedNamespace";
+    internal const string GeneratedCode = "GeneratedCode";
+
+    internal static ImmutableDictionary<string, string?> GeneratedProperties { get; } =
+        ImmutableDictionary<string, string?>.Empty.Add(GeneratedCode, "true");
 
     internal static readonly DiagnosticDescriptor ValidatorVisibility = Create("PANAPP001", "Expose Application validator",
         "Validator '{0}' must be public and visible from outside the assembly");

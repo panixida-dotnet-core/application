@@ -409,19 +409,21 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
 
             if (_aggregateFeatures.Value is { } features)
             {
-                var feature = ApplicationLayout.AbstractionFeature(folders);
-                var fileFeature = ApplicationLayout.AbstractionFeature(_layout.SourceFolders(tree));
+                var feature = ApplicationLayout.RepositoryFeature(folders, _abstractions);
+                var fileFeature = _abstractions ? ApplicationLayout.RepositoryFeature(_layout.SourceFolders(tree), requireAbstractions: true) : null;
                 var validFeature = feature is not null && features.Contains(feature, StringComparer.Ordinal);
                 var expected = validFeature ? "I" + feature + "ReadRepository" : null;
                 if (expected != type.Name || (fileFeature is not null && fileFeature != feature))
                 {
                     var fileName = ApplicationLayout.FileName(tree);
-                    var inferredName = $"I{fileFeature}ReadRepository";
-                    var unambiguous = fileFeature is not null && fileName == inferredName
-                        && (!validFeature || feature == fileFeature) && features.Count(candidate => candidate == fileFeature) == 1;
-                    var targetNamespace = unambiguous ? _layout.NamespaceFromFile(tree, ApplicationLayout.HasAbstractions) : null;
+                    var inferredFeature = _abstractions ? fileFeature : feature;
+                    var inferredName = $"I{inferredFeature}ReadRepository";
+                    var unambiguous = inferredFeature is not null && fileName == inferredName
+                        && (!validFeature || feature == inferredFeature) && features.Count(candidate => candidate == inferredFeature) == 1;
+                    var targetNamespace = _abstractions && unambiguous ? _layout.NamespaceFromFile(tree, ApplicationLayout.HasAbstractions) : null;
+                    var name = unambiguous && (!_abstractions || targetNamespace is not null) ? inferredName : null;
                     var names = features.Distinct(StringComparer.Ordinal).Select(candidate => $"I{candidate}ReadRepository");
-                    ReportFix(context, ApplicationRules.RepositoryName, location, targetNamespace is null ? null : inferredName, targetNamespace, type,
+                    ReportFix(context, ApplicationRules.RepositoryName, location, name, targetNamespace, type,
                         features.Length == 0 ? "the corresponding Domain project has no aggregates" : string.Join(", ", names));
                 }
             }
@@ -502,7 +504,8 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
 
     private static void Report(SymbolAnalysisContext context, DiagnosticDescriptor rule, Location location, params object[] arguments)
     {
-        context.ReportDiagnostic(Diagnostic.Create(rule, location, arguments));
+        var properties = context.IsGeneratedCode ? ApplicationRules.GeneratedProperties : null;
+        context.ReportDiagnostic(Diagnostic.Create(rule, location, properties, arguments));
     }
 
     private static void ReportFix(SymbolAnalysisContext context, DiagnosticDescriptor rule, Location location,
