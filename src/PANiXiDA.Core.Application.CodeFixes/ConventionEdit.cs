@@ -1,0 +1,37 @@
+using Microsoft.CodeAnalysis;
+
+using PANiXiDA.Core.Application.Generators.Architecture;
+
+namespace PANiXiDA.Core.Application.CodeFixes;
+
+internal readonly struct ConventionEdit
+{
+    private ConventionEdit(string? name, string? @namespace, bool seal, bool publish, bool markReadModel, bool recordOnly)
+    {
+        Name = name;
+        Namespace = @namespace;
+        Seal = seal;
+        Publish = publish;
+        MarkReadModel = markReadModel;
+        RecordOnly = recordOnly;
+    }
+
+    internal string? Name { get; }
+    internal string? Namespace { get; }
+    internal bool Seal { get; }
+    internal bool Publish { get; }
+    internal bool MarkReadModel { get; }
+    internal bool RecordOnly { get; }
+    internal int Order => Seal || Publish ? 0 : MarkReadModel ? 2 : 1;
+
+    internal static bool TryCreate(Diagnostic diagnostic, out ConventionEdit edit)
+    {
+        diagnostic.Properties.TryGetValue(ApplicationRules.ExpectedName, out var name);
+        diagnostic.Properties.TryGetValue(ApplicationRules.ExpectedNamespace, out var @namespace);
+        var id = diagnostic.Id;
+        edit = new ConventionEdit(name, @namespace,
+            id == ApplicationRules.SealHandler.Id || id == ApplicationRules.SealValidator.Id || id == ApplicationRules.RecordShape.Id,
+            id == ApplicationRules.ValidatorVisibility.Id, id == ApplicationRules.ReadModelMarker.Id, id == ApplicationRules.RecordShape.Id);
+        return name is not null || @namespace is not null || edit.Seal || edit.Publish || edit.MarkReadModel;
+    }
+}

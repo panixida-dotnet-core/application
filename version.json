@@ -13,6 +13,7 @@
   "pathFilters": [
     ":/src/PANiXiDA.Core.Application/",
     ":/src/PANiXiDA.Core.Application.Generators/",
+    ":/src/PANiXiDA.Core.Application.CodeFixes/",
     ":/Directory.Build.props",
     ":/Directory.Build.targets",
     ":/Directory.Packages.props",

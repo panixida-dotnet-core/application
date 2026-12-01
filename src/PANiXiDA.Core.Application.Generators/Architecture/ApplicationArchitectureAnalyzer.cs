@@ -1,0 +1,544 @@
+using System.Collections.Immutable;
+
+using Humanizer;
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
+
+namespace PANiXiDA.Core.Application.Generators.Architecture;
+
+/// <summary>
+/// Checks application contracts and configured feature conventions.
+/// </summary>
+[DiagnosticAnalyzer(LanguageNames.CSharp)]
+public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
+{
+    /// <inheritdoc />
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ApplicationRules.All;
+
+    /// <inheritdoc />
+    public override void Initialize(AnalysisContext context)
+    {
+        context.EnableConcurrentExecution();
+        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
+        context.RegisterCompilationStartAction(static start =>
+        {
+            var compilation = start.Compilation;
+            var options = start.Options.AnalyzerConfigOptionsProvider.GlobalOptions;
+            if (!ApplicationSymbols.IsApplication(compilation.Assembly)
+                || !ApplicationSymbols.Enabled(options, ApplicationSymbols.ArchitectureOption))
+            {
+                return;
+            }
+
+            var symbols = new ApplicationSymbols(compilation);
+            if (symbols.ReadModel is null)
+            {
+                return;
+            }
+
+            options.TryGetValue("build_property.ProjectDir", out var directory);
+            var conventions = new Conventions(compilation, symbols, new ApplicationLayout(compilation.AssemblyName ?? "", directory),
+                ApplicationSymbols.Enabled(options, ApplicationSymbols.PublicValidatorsOption),
+                ApplicationSymbols.Enabled(options, ApplicationSymbols.FeatureLayoutOption),
+                ApplicationSymbols.Enabled(options, ApplicationSymbols.AbstractionsOption),
+                start.CancellationToken);
+            start.RegisterSymbolAction(conventions.Analyze, SymbolKind.NamedType);
+        });
+    }
+
+    private sealed class Conventions
+    {
+        private readonly ApplicationSymbols _symbols;
+        private readonly ApplicationLayout _layout;
+        private readonly ReadSideContracts _readSide;
+        private readonly bool _publicValidators;
+        private readonly bool _featureLayout;
+        private readonly bool _abstractions;
+        private readonly Lazy<UseCaseParticipants> _participants;
+        private readonly Lazy<string[]?> _aggregateFeatures;
+
+        internal Conventions(Compilation compilation, ApplicationSymbols symbols, ApplicationLayout layout,
+            bool publicValidators, bool featureLayout, bool abstractions, CancellationToken cancellationToken)
+        {
+            _symbols = symbols;
+            _layout = layout;
+            _readSide = new ReadSideContracts(compilation, symbols);
+            _publicValidators = publicValidators;
+            _featureLayout = featureLayout;
+            _abstractions = abstractions;
+            _participants = new Lazy<UseCaseParticipants>(() => new UseCaseParticipants(
+                ApplicationSymbols.Types(compilation.Assembly.GlobalNamespace, cancellationToken), symbols));
+            _aggregateFeatures = new Lazy<string[]?>(() => GetAggregateFeatures(compilation, cancellationToken));
+        }
+
+        internal void Analyze(SymbolAnalysisContext context)
+        {
+            var type = (INamedTypeSymbol)context.Symbol;
+            if (type.IsImplicitlyDeclared || SourceLocation(type) is not { } location)
+            {
+                return;
+            }
+
+            if (ApplicationSymbols.IsConcreteClass(type))
+            {
+                AnalyzeConcreteType(context, type, location);
+            }
+
+            if (context.IsGeneratedCode)
+            {
+                return;
+            }
+
+            var isReadModel = ApplicationSymbols.Implements(type, _symbols.ReadModel);
+            var requestRole = _symbols.RequestSuffix(type);
+            if (requestRole is not null)
+            {
+                var requestName = AnalyzeSuffix(context, type, location, requestRole);
+                AnalyzeUseCase(context, type, location, requestName, requestRole);
+            }
+
+            AnalyzeModels(context, type, location, isReadModel);
+            AnalyzeLocation(context, type, location, requestRole, isReadModel);
+            if (type.TypeKind == TypeKind.Interface)
+            {
+                var repositories = ApplicationSymbols.Contracts(type, _symbols.ReadRepository).ToArray();
+                if (repositories.Length > 0)
+                {
+                    AnalyzeRepository(context, type, location, repositories);
+                }
+            }
+        }
+
+        private void AnalyzeConcreteType(SymbolAnalysisContext context, INamedTypeSymbol type, Location location)
+        {
+            var isValidator = ApplicationSymbols.Implements(type, _symbols.Validator);
+            if (isValidator)
+            {
+                if (_publicValidators && !ApplicationSymbols.IsPublic(type))
+                {
+                    Report(context, ApplicationRules.ValidatorVisibility, location, type);
+                }
+
+                if (!type.IsSealed)
+                {
+                    Report(context, ApplicationRules.SealValidator, location, type);
+                }
+            }
+
+            var handlers = _symbols.RequestHandlers(type).ToArray();
+            if (!type.IsSealed && (handlers.Length > 0 || ApplicationSymbols.Implements(type, _symbols.EventHandler)))
+            {
+                Report(context, ApplicationRules.SealHandler, location, type);
+            }
+
+            if (context.IsGeneratedCode)
+            {
+                return;
+            }
+
+            foreach (var handler in handlers)
+            {
+                var request = handler.TypeArguments[0];
+                if (request.TypeKind != TypeKind.Error && request.TypeKind != TypeKind.TypeParameter
+                    && !_participants.Value.Validators(request).Any(validator => ApplicationSymbols.IsConcreteClass(validator)
+                        && !_symbols.IsSortingValidator(validator)))
+                {
+                    Report(context, ApplicationRules.HandlerValidator, location, type, request);
+                }
+
+                if (ApplicationSymbols.Same(handler.OriginalDefinition, _symbols.QueryHandler)
+                    && _readSide.InvalidQueryResult(handler.TypeArguments[1], context.CancellationToken) is { } invalid)
+                {
+                    Report(context, ApplicationRules.QueryResult,
+                        GetTypeArgumentLocation(context, type, handler, 1) ?? location, type, invalid, handler.TypeArguments[1]);
+                }
+            }
+
+            foreach (var parameter in type.InstanceConstructors.SelectMany(constructor => constructor.Parameters))
+            {
+                if (ApplicationSymbols.Implements(parameter.Type, _symbols.ReadRepository)
+                    && ApplicationSymbols.RepositoryParameterName(parameter.Type) is { } expected && expected != parameter.Name
+                    && SourceLocation(parameter) is { } parameterLocation)
+                {
+                    ReportFix(context, ApplicationRules.InjectedRepositoryName, parameterLocation, expected, null,
+                        parameter.Name, parameter.Type, expected);
+                }
+            }
+        }
+
+        private void AnalyzeModels(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, bool isReadModel)
+        {
+            if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct))
+            {
+                return;
+            }
+
+            var hasReadModelSuffix = HasSuffix(type.Name, "ReadModel");
+            if (ApplicationSymbols.IsConcreteClass(type))
+            {
+                if (isReadModel)
+                {
+                    AnalyzeSuffix(context, type, location, "ReadModel");
+                }
+                else if (hasReadModelSuffix)
+                {
+                    Report(context, ApplicationRules.ReadModelMarker, location, type);
+                }
+            }
+
+            var isFilter = HasSuffix(type.Name, "Filter") || ApplicationSymbols.Implements(type, _symbols.Filter);
+            if (!isReadModel && !hasReadModelSuffix && !isFilter)
+            {
+                return;
+            }
+
+            if (!type.IsRecord || type.TypeKind != TypeKind.Class || !type.IsSealed)
+            {
+                Report(context, ApplicationRules.RecordShape, location, isReadModel || hasReadModelSuffix ? "Read model" : "Filter", type);
+            }
+
+            foreach (var reference in type.DeclaringSyntaxReferences)
+            {
+                if (reference.GetSyntax(context.CancellationToken) is RecordDeclarationSyntax declaration
+                    && declaration.ClassOrStructKeyword.IsKind(SyntaxKind.ClassKeyword))
+                {
+                    Report(context, ApplicationRules.RecordKeyword, declaration.ClassOrStructKeyword.GetLocation(), type);
+                }
+            }
+        }
+
+        private void AnalyzeUseCase(SymbolAnalysisContext context, INamedTypeSymbol request, Location location,
+            string requestName, string role)
+        {
+            var stem = requestName.Substring(0, requestName.Length - role.Length);
+            var handlers = _participants.Value.Handlers(request);
+            var validators = _participants.Value.Validators(request).Where(_symbols.IsSliceValidator).ToArray();
+            AnalyzeParts(context, request, location, handlers, "handler", "Handler", stem + "Handler");
+            AnalyzeParts(context, request, location, validators, "validator", "Validator", requestName + "Validator");
+
+            if (!_layout.HasMatchingFile(request))
+            {
+                Report(context, ApplicationRules.UseCaseParts, location, request, "must have a source file matching its name and namespace");
+            }
+        }
+
+        private void AnalyzeParts(SymbolAnalysisContext context, INamedTypeSymbol request, Location requestLocation,
+            IReadOnlyList<INamedTypeSymbol> parts, string label, string suffix, string expected)
+        {
+            if (parts.Count != 1)
+            {
+                var found = string.Join(", ", parts.Select(part => part.ToDisplayString()).OrderBy(name => name, StringComparer.Ordinal));
+                Report(context, ApplicationRules.UseCaseParts, requestLocation, request,
+                    $"must have exactly one {label}; found {parts.Count}" + (found.Length > 0 ? $" ({found})" : ""));
+            }
+
+            var requestNamespace = request.ContainingNamespace.ToDisplayString();
+            var targetNamespace = _featureLayout && requestLocation.SourceTree is { } requestTree
+                && _symbols.RequestSuffix(request) is { } role
+                ? _layout.NamespaceFromFile(requestTree, folders => ApplicationLayout.IsUseCase(folders, role)) ?? requestNamespace
+                : requestNamespace;
+            foreach (var part in parts)
+            {
+                if (SourceLocation(part) is not { SourceTree: { } tree } partLocation)
+                {
+                    continue;
+                }
+
+                var contracts = label == "handler" ? _symbols.RequestHandlers(part) : ApplicationSymbols.Contracts(part, _symbols.Validator);
+                var unambiguous = parts.Count == 1 && contracts.Select(contract => contract.TypeArguments[0])
+                    .Distinct<ITypeSymbol>(SymbolEqualityComparer.Default).Count() == 1;
+                var canRename = unambiguous && ApplicationLayout.FileName(tree) == expected;
+                if (!HasSuffix(part.Name, suffix))
+                {
+                    ReportFix(context, ApplicationRules.RoleSuffix, partLocation, canRename ? expected : null, null, part, suffix);
+                }
+
+                if (part.Name != expected || part.ContainingNamespace.ToDisplayString() != requestNamespace || !_layout.HasMatchingFile(part))
+                {
+                    var expectedNamespace = _layout.NamespaceFromFile(tree, _ => true) == targetNamespace ? targetNamespace : null;
+                    ReportFix(context, ApplicationRules.UseCaseParts, partLocation, canRename ? expected : null,
+                        unambiguous ? expectedNamespace : null, request,
+                        $"requires {label} '{expected}' in namespace '{requestNamespace}' and its matching file; found '{part}'");
+                }
+            }
+        }
+
+        private string AnalyzeSuffix(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, string suffix)
+        {
+            if (HasSuffix(type.Name, suffix))
+            {
+                return type.Name;
+            }
+
+            var expected = type.Name + suffix;
+            var fileName = location.SourceTree is { } tree ? ApplicationLayout.FileName(tree) : "";
+            var fixName = fileName == expected ? expected : null;
+            ReportFix(context, ApplicationRules.RoleSuffix, location, fixName, null, type, suffix);
+            return expected;
+        }
+
+        private void AnalyzeLocation(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, string? requestRole, bool isReadModel)
+        {
+            if (location.SourceTree is not { } tree)
+            {
+                return;
+            }
+
+            var folders = _layout.NamespaceFolders(type);
+            if (_featureLayout)
+            {
+                if (requestRole is not null)
+                {
+                    AnalyzeFeatureLocation(context, type, location, folders,
+                        candidate => ApplicationLayout.IsUseCase(candidate, requestRole),
+                        requestRole == "Query" ? "<Feature>/Read/<UseCase>" : "<Feature>/(Write|Recurring|Deferred)/<UseCase>",
+                        requireFile: false);
+                }
+
+                if (isReadModel)
+                {
+                    AnalyzeFeatureLocation(context, type, location, folders, ApplicationLayout.IsReadModel,
+                        "<Feature>/<Operation>/<UseCase> or <Feature>/Common/ReadModels", requireFile: true);
+                }
+
+                if (GetSupportTypeFolders(type) is { Length: > 0 } support)
+                {
+                    AnalyzeFeatureLocation(context, type, location, folders,
+                        candidate => ApplicationLayout.IsSupportType(candidate, support), "<Feature>/" + string.Join("/", support),
+                        requireFile: true);
+                }
+            }
+
+            if (_abstractions && (ApplicationLayout.HasAbstractions(folders)
+                || ApplicationLayout.HasAbstractions(_layout.SourceFolders(tree))))
+            {
+                var allowed = type.TypeKind is TypeKind.Interface or TypeKind.Delegate || type.IsAbstract || type.IsStatic;
+                if (!allowed || !ApplicationLayout.HasAbstractions(folders) || !_layout.HasMatchingFile(type))
+                {
+                    var expectedNamespace = allowed && ApplicationLayout.FileName(tree) == type.Name
+                        ? _layout.NamespaceFromFile(tree, ApplicationLayout.HasAbstractions)
+                        : null;
+                    ReportFix(context, ApplicationRules.Abstractions, location, null, expectedNamespace, type);
+                }
+            }
+        }
+
+        private void AnalyzeFeatureLocation(SymbolAnalysisContext context, INamedTypeSymbol type, Location location,
+            string[]? folders, Func<string[]?, bool> matches, string expected, bool requireFile)
+        {
+            var tree = location.SourceTree!;
+            if (!matches(folders) || (requireFile && !_layout.HasMatchingFile(type)))
+            {
+                var targetNamespace = !requireFile || ApplicationLayout.FileName(tree) == type.Name
+                    ? _layout.NamespaceFromFile(tree, matches)
+                    : null;
+                ReportFix(context, ApplicationRules.FeatureLayout, location, null, targetNamespace, type,
+                    expected, requireFile ? " and file" : "");
+            }
+        }
+
+        private string[] GetSupportTypeFolders(INamedTypeSymbol type)
+        {
+            if (type.TypeKind != TypeKind.Class)
+            {
+                return [];
+            }
+
+            if (ApplicationSymbols.Implements(type, _symbols.EventHandler))
+            {
+                return ["Events"];
+            }
+
+            return type.Name switch
+            {
+                var name when HasSuffix(name, "Policy") => ["Policies"],
+                var name when HasSuffix(name, "Service") => ["Services"],
+                var name when HasSuffix(name, "Options") => ["Common", "Options"],
+                var name when HasSuffix(name, "Factory") => ["Common", "Factories"],
+                _ => []
+            };
+        }
+
+        private void AnalyzeRepository(SymbolAnalysisContext context, INamedTypeSymbol type, Location location,
+            INamedTypeSymbol[] repositories)
+        {
+            var identifiers = repositories.Select(repository => repository.TypeArguments[0]).ToArray();
+            foreach (var repository in repositories)
+            {
+                var identifier = repository.TypeArguments[0];
+                if (identifier.TypeKind != TypeKind.Error && !_readSide.IsPrimitive(identifier))
+                {
+                    Report(context, ApplicationRules.RepositoryIdentifier,
+                        GetTypeArgumentLocation(context, type, repository, 0) ?? location, type, identifier);
+                }
+            }
+
+            foreach (var method in type.GetMembers().OfType<IMethodSymbol>().Where(method =>
+                method.DeclaredAccessibility == Accessibility.Public && !method.IsStatic && method.MethodKind == MethodKind.Ordinary))
+            {
+                foreach (var parameter in method.Parameters)
+                {
+                    if (_readSide.InvalidInput(parameter.Type, context.CancellationToken) is { } invalid
+                        && SourceLocation(parameter) is { } parameterLocation)
+                    {
+                        Report(context, ApplicationRules.RepositoryInput, parameterLocation, parameter.Name, method, invalid);
+                    }
+                }
+
+                if (_readSide.InvalidRepositoryResult(method.ReturnType, identifiers, context.CancellationToken) is { } result
+                    && SourceLocation(method) is { } methodLocation)
+                {
+                    var resultLocation = method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(context.CancellationToken)
+                        is MethodDeclarationSyntax declaration ? declaration.ReturnType.GetLocation() : methodLocation;
+                    Report(context, ApplicationRules.RepositoryResult, resultLocation, method, result, method.ReturnType);
+                }
+            }
+
+            var folders = _layout.NamespaceFolders(type);
+            var tree = location.SourceTree!;
+            if (_abstractions && (!ApplicationLayout.HasAbstractions(folders) || !_layout.HasMatchingFile(type)))
+            {
+                var targetNamespace = ApplicationLayout.FileName(tree) == type.Name
+                    ? _layout.NamespaceFromFile(tree, ApplicationLayout.HasAbstractions)
+                    : null;
+                ReportFix(context, ApplicationRules.RepositoryLocation, location, null, targetNamespace, type);
+            }
+
+            if (_aggregateFeatures.Value is { } features)
+            {
+                var feature = ApplicationLayout.AbstractionFeature(folders);
+                var fileFeature = ApplicationLayout.AbstractionFeature(_layout.SourceFolders(tree));
+                var validFeature = feature is not null && features.Contains(feature, StringComparer.Ordinal);
+                var expected = validFeature ? "I" + feature + "ReadRepository" : null;
+                if (expected != type.Name || (fileFeature is not null && fileFeature != feature))
+                {
+                    var fixName = expected == ApplicationLayout.FileName(tree) && feature == fileFeature
+                        && features.Count(candidate => candidate == feature) == 1 ? expected : null;
+                    var names = features.Distinct(StringComparer.Ordinal).Select(candidate => $"I{candidate}ReadRepository");
+                    ReportFix(context, ApplicationRules.RepositoryName, location, fixName, null, type,
+                        features.Length == 0 ? "the corresponding Domain project has no aggregates" : string.Join(", ", names));
+                }
+            }
+        }
+
+        private string[]? GetAggregateFeatures(Compilation compilation, CancellationToken cancellationToken)
+        {
+            var name = compilation.Assembly.Name;
+            var domainName = name.Substring(0, name.Length - ApplicationSymbols.ApplicationSuffix.Length) + ".Domain";
+            var domains = compilation.SourceModule.ReferencedAssemblySymbols.Where(assembly => assembly.Name == domainName).ToArray();
+            if (domains.Length != 1 || _symbols.AggregateRoot is null)
+            {
+                return null;
+            }
+
+            return ApplicationSymbols.Types(domains[0].GlobalNamespace, cancellationToken)
+                .Where(type => ApplicationSymbols.IsConcreteClass(type) && ApplicationSymbols.Implements(type, _symbols.AggregateRoot))
+                .Select(type => type.Name.Pluralize(inputIsKnownToBeSingular: true))
+                .OrderBy(feature => feature, StringComparer.Ordinal).ToArray();
+        }
+
+        private static Location? GetTypeArgumentLocation(SymbolAnalysisContext context, INamedTypeSymbol type,
+            INamedTypeSymbol contract, int argumentIndex)
+        {
+            foreach (var reference in type.DeclaringSyntaxReferences)
+            {
+                if (reference.GetSyntax(context.CancellationToken) is not TypeDeclarationSyntax { BaseList: { } list })
+                {
+                    continue;
+                }
+
+                var model = context.Compilation.GetSemanticModel(reference.SyntaxTree);
+                foreach (var baseType in list.Types)
+                {
+                    var name = baseType.Type switch
+                    {
+                        QualifiedNameSyntax qualified => qualified.Right,
+                        AliasQualifiedNameSyntax alias => alias.Name,
+                        SimpleNameSyntax simple => simple,
+                        _ => null
+                    };
+                    if (ApplicationSymbols.Same(model.GetTypeInfo(baseType.Type, context.CancellationToken).Type, contract)
+                        && name is GenericNameSyntax generic
+                        && generic.TypeArgumentList.Arguments.Count == contract.Arity)
+                    {
+                        return generic.TypeArgumentList.Arguments[argumentIndex].GetLocation();
+                    }
+                }
+            }
+
+            return null;
+        }
+    }
+
+    private static bool HasSuffix(string name, string suffix)
+    {
+        return name.EndsWith(suffix, StringComparison.Ordinal);
+    }
+
+    private static Location? SourceLocation(ISymbol symbol)
+    {
+        return symbol.Locations.FirstOrDefault(location => location.IsInSource);
+    }
+
+    private static void Report(SymbolAnalysisContext context, DiagnosticDescriptor rule, Location location, params object[] arguments)
+    {
+        context.ReportDiagnostic(Diagnostic.Create(rule, location, arguments));
+    }
+
+    private static void ReportFix(SymbolAnalysisContext context, DiagnosticDescriptor rule, Location location,
+        string? expectedName, string? expectedNamespace, params object[] arguments)
+    {
+        var properties = ImmutableDictionary<string, string?>.Empty
+            .Add(ApplicationRules.ExpectedName, expectedName)
+            .Add(ApplicationRules.ExpectedNamespace, expectedNamespace);
+        context.ReportDiagnostic(Diagnostic.Create(rule, location, properties, arguments));
+    }
+
+    private sealed class UseCaseParticipants
+    {
+        private readonly Dictionary<ITypeSymbol, List<INamedTypeSymbol>> _handlers = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<ITypeSymbol, List<INamedTypeSymbol>> _validators = new(SymbolEqualityComparer.Default);
+
+        internal UseCaseParticipants(IEnumerable<INamedTypeSymbol> types, ApplicationSymbols symbols)
+        {
+            foreach (var type in types)
+            {
+                Index(_handlers, type, symbols.RequestHandlers(type));
+                Index(_validators, type, ApplicationSymbols.Contracts(type, symbols.Validator));
+            }
+        }
+
+        internal IReadOnlyList<INamedTypeSymbol> Handlers(ITypeSymbol request)
+        {
+            return Find(_handlers, request);
+        }
+
+        internal IReadOnlyList<INamedTypeSymbol> Validators(ITypeSymbol request)
+        {
+            return Find(_validators, request);
+        }
+
+        private static IReadOnlyList<INamedTypeSymbol> Find(Dictionary<ITypeSymbol, List<INamedTypeSymbol>> index, ITypeSymbol request)
+        {
+            return index.TryGetValue(request, out var participants) ? participants : [];
+        }
+
+        private static void Index(Dictionary<ITypeSymbol, List<INamedTypeSymbol>> index, INamedTypeSymbol type,
+            IEnumerable<INamedTypeSymbol> contracts)
+        {
+            foreach (var request in contracts.Select(contract => contract.TypeArguments[0]).Distinct<ITypeSymbol>(SymbolEqualityComparer.Default))
+            {
+                if (!index.TryGetValue(request, out var participants))
+                {
+                    participants = [];
+                    index.Add(request, participants);
+                }
+
+                participants.Add(type);
+            }
+        }
+    }
+}

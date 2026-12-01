@@ -43,6 +43,28 @@ It defines contracts and small reusable building blocks for commands, queries, h
 </ItemGroup>
 ```
 
+## Application conventions
+
+The package includes Roslyn analyzers and code fixes for projects whose assembly names end in
+`.Application`. Add a `.globalconfig` at the solution root to enable them.
+
+```ini
+is_global = true
+panixida_application.architecture = true
+dotnet_analyzer_diagnostic.category-ApplicationArchitecture.severity = error
+```
+
+Enable `panixida_application.feature_layout` to enforce vertical slice folders and namespaces,
+`panixida_application.abstractions` to enforce Abstractions layout, and
+`panixida_application.public_validators` to require validators visible to an external host.
+The last option also makes generated sorting validators public for internal read models.
+
+Apply fixes in the IDE or run `dotnet format analyzers` from the solution root. Use
+`dotnet format analyzers --verify-no-changes` to verify formatter changes and
+`dotnet build` to enforce diagnostics configured as errors. When a type name changes,
+the source file must already have the intended name. Use case participants are checked
+within each Application project.
+
 ## Basic Usage
 
 `Microsoft.Extensions.Logging.Abstractions` is a transitive dependency, so application

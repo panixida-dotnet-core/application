@@ -8,6 +8,8 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="PANiXiDA.Core.Application.CodeFixes" />
+        <PackageReference Include="Humanizer.Core" PrivateAssets="all" />
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
     </ItemGroup>
 </Project>

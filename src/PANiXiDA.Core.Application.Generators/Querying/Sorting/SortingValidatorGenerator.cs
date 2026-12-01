@@ -5,6 +5,8 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 
+using PANiXiDA.Core.Application.Generators.Architecture;
+
 namespace PANiXiDA.Core.Application.Generators.Querying.Sorting;
 
 /// <summary>
@@ -45,10 +47,13 @@ public sealed class SortingValidatorGenerator : IIncrementalGenerator
                 && pair.Left.AllInterfaces.Any(contract => SymbolEqualityComparer.Default.Equals(contract, pair.Right)))
             .Select(static (pair, _) => pair.Left);
 
-        context.RegisterSourceOutput(models.Collect(), static (output, symbols) => Generate(output, symbols));
+        var publicValidators = context.AnalyzerConfigOptionsProvider.Select(static (options, _) =>
+            ApplicationSymbols.Enabled(options.GlobalOptions, ApplicationSymbols.PublicValidatorsOption));
+        context.RegisterSourceOutput(models.Collect().Combine(publicValidators),
+            static (output, input) => Generate(output, input.Left, input.Right));
     }
 
-    private static void Generate(SourceProductionContext context, ImmutableArray<INamedTypeSymbol?> symbols)
+    private static void Generate(SourceProductionContext context, ImmutableArray<INamedTypeSymbol?> symbols, bool publicValidators)
     {
         var models = symbols.OfType<INamedTypeSymbol>().Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).ToArray();
         var names = models.GroupBy(GetQualifiedValidatorName).ToDictionary(group => group.Key, group => group.Count());
@@ -70,8 +75,7 @@ public sealed class SortingValidatorGenerator : IIncrementalGenerator
                 continue;
             }
 
-            var paths = new List<string>();
-            CollectPaths(model, "", new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), paths, context.CancellationToken);
+            var paths = GetPaths(model, context.CancellationToken);
             var collision = paths.GroupBy(path => path, StringComparer.OrdinalIgnoreCase).FirstOrDefault(group => group.Count() > 1);
             if (collision is not null)
             {
@@ -86,7 +90,7 @@ public sealed class SortingValidatorGenerator : IIncrementalGenerator
             }
 
             source.AppendLine("/// <summary>Validates sorting against the read model's public scalar property paths.</summary>");
-            source.Append(containingTypes.All(type => type.DeclaredAccessibility == Accessibility.Public) ? "public" : "internal")
+            source.Append(publicValidators || ApplicationSymbols.IsPublic(model) ? "public" : "internal")
                 .Append(" sealed class ").Append(name)
                 .AppendLine(" : global::PANiXiDA.Core.Application.Querying.Sorting.SortingParametersValidator")
                 .AppendLine("{")
@@ -110,6 +114,13 @@ public sealed class SortingValidatorGenerator : IIncrementalGenerator
 
             context.AddSource(GetQualifiedValidatorName(model).Replace("@", "") + ".g.cs", SourceText.From(source.ToString(), Encoding.UTF8));
         }
+    }
+
+    internal static IReadOnlyList<string> GetPaths(INamedTypeSymbol model, CancellationToken cancellationToken)
+    {
+        var paths = new List<string>();
+        CollectPaths(model, "", new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), paths, cancellationToken);
+        return paths;
     }
 
     private static void CollectPaths(INamedTypeSymbol model, string prefix, HashSet<INamedTypeSymbol> ancestors,
@@ -194,12 +205,12 @@ public sealed class SortingValidatorGenerator : IIncrementalGenerator
         }
     }
 
-    private static string GetValidatorName(INamedTypeSymbol model)
+    internal static string GetValidatorName(INamedTypeSymbol model, Func<INamedTypeSymbol, string>? getName = null)
     {
-        return string.Join("_", GetContainingTypes(model).Reverse().Select(type => type.Name)) + "SortingValidator";
+        return string.Join("_", GetContainingTypes(model).Reverse().Select(getName ?? (type => type.Name))) + "SortingValidator";
     }
 
-    private static string GetQualifiedValidatorName(INamedTypeSymbol model)
+    internal static string GetQualifiedValidatorName(INamedTypeSymbol model)
     {
         return model.ContainingNamespace.IsGlobalNamespace
             ? GetValidatorName(model)
