@@ -90,15 +90,16 @@ internal sealed class ReadSideContracts(Compilation compilation, ApplicationSymb
             }
 
             var elements = Elements(type).ToArray();
-            if (elements.Length > 0)
+            var invalidElement = elements.Select(element => InvalidInput(element, ancestors, cancellationToken))
+                .FirstOrDefault(invalid => invalid is not null);
+            if (invalidElement is not null)
             {
-                return elements.Select(element => InvalidInput(element, ancestors, cancellationToken))
-                    .FirstOrDefault(invalid => invalid is not null);
+                return invalidElement;
             }
 
             if (type is not INamedTypeSymbol model || !ApplicationSymbols.IsApplication(model.ContainingAssembly))
             {
-                return type;
+                return elements.Length > 0 ? null : type;
             }
 
             var state = GetPublicState(model).Distinct<ITypeSymbol>(SymbolEqualityComparer.Default).ToArray();
@@ -106,8 +107,9 @@ internal sealed class ReadSideContracts(Compilation compilation, ApplicationSymb
             {
                 var ns = type.ContainingNamespace.ToDisplayString();
                 const string queryingNamespace = ApplicationSymbols.CoreAssembly + ".Querying";
-                return SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _coreQuerying?.ContainingAssembly)
-                    && (ns == queryingNamespace || ns.StartsWith(queryingNamespace + ".", StringComparison.Ordinal)) ? null : type;
+                var allowed = elements.Length > 0 || (SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _coreQuerying?.ContainingAssembly)
+                    && (ns == queryingNamespace || ns.StartsWith(queryingNamespace + ".", StringComparison.Ordinal)));
+                return allowed ? null : type;
             }
 
             return state.Select(member => InvalidInput(member, ancestors, cancellationToken))

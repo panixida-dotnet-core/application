@@ -32,6 +32,8 @@ public sealed class ApplicationArchitectureAnalyzerTests
             public sealed record ItemReadModel(int Id) : IReadModel;
             public sealed record CleanInput(Guid[] Ids, CleanInput? Parent, CancellationToken Token);
             public sealed record BadInput(IReadOnlyList<Token> Values);
+            public sealed class GoodCollection : List<Guid>;
+            public sealed class BadCollection : List<Guid> { public Token DomainValue { get; init; } }
             public interface IBaseInput { Token Value { get; } }
             public interface IDerivedInput : IBaseInput { int Page { get; } }
             public interface IBadRepository : IReadRepository<Token>;
@@ -50,6 +52,7 @@ public sealed class ApplicationArchitectureAnalyzerTests
                 Task<FileMetadata> BadCoreResult();
                 ValueTask<string> BadText();
                 Task<Guid> AcceptDomain(BadInput input);
+                Task<Guid> AcceptCollection(GoodCollection allowed, BadCollection wrapped);
                 Task<Guid> AcceptInheritedState(IDerivedInput inherited);
                 Task<Guid> AcceptReadModel(ItemReadModel item);
             }
@@ -69,7 +72,7 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         diagnostics.Where(diagnostic => diagnostic.Id is "PANAPP006" or "PANAPP007" or "PANAPP008" or "PANAPP009")
             .GroupBy(diagnostic => diagnostic.Id).OrderBy(group => group.Key).ToDictionary(group => group.Key, group => group.Count())
-            .ShouldBe(new Dictionary<string, int> { ["PANAPP006"] = 1, ["PANAPP007"] = 4, ["PANAPP008"] = 5, ["PANAPP009"] = 1 });
+            .ShouldBe(new Dictionary<string, int> { ["PANAPP006"] = 1, ["PANAPP007"] = 5, ["PANAPP008"] = 5, ["PANAPP009"] = 1 });
         diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP006").GetMessage().ShouldContain("Example.Domain.Token");
         diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP009").GetMessage().ShouldContain("Example.Domain.Token");
         diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP008"
@@ -77,6 +80,9 @@ public sealed class ApplicationArchitectureAnalyzerTests
         diagnostics.First(diagnostic => diagnostic.Id == "PANAPP007").Location.SourceSpan.Length.ShouldBeGreaterThan(0);
         diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP007"
             && diagnostic.GetMessage().Contains("'inherited'", StringComparison.Ordinal)
+            && diagnostic.GetMessage().Contains("Example.Domain.Token", StringComparison.Ordinal));
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP007"
+            && diagnostic.GetMessage().Contains("'wrapped'", StringComparison.Ordinal)
             && diagnostic.GetMessage().Contains("Example.Domain.Token", StringComparison.Ordinal));
     }
 
