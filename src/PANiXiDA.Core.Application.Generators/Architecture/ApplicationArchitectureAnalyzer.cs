@@ -370,7 +370,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
             foreach (var repository in repositories)
             {
                 var identifier = repository.TypeArguments[0];
-                if (identifier.TypeKind != TypeKind.Error && !_readSide.IsPrimitive(identifier))
+                if (identifier.TypeKind != TypeKind.Error && !_readSide.IsRepositoryIdentifier(identifier))
                 {
                     Report(context, ApplicationRules.RepositoryIdentifier,
                         GetTypeArgumentLocation(context, type, repository, 0) ?? location, type, identifier);
@@ -521,8 +521,8 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
 
     private sealed class UseCaseParticipants
     {
-        private readonly Dictionary<ITypeSymbol, List<INamedTypeSymbol>> _handlers = new(SymbolEqualityComparer.Default);
-        private readonly Dictionary<ITypeSymbol, List<INamedTypeSymbol>> _validators = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<ITypeSymbol, List<Participant>> _handlers = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<ITypeSymbol, List<Participant>> _validators = new(SymbolEqualityComparer.Default);
 
         internal UseCaseParticipants(IEnumerable<INamedTypeSymbol> types, ApplicationSymbols symbols)
         {
@@ -543,24 +543,34 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
             return Find(_validators, request);
         }
 
-        private static IReadOnlyList<INamedTypeSymbol> Find(Dictionary<ITypeSymbol, List<INamedTypeSymbol>> index, ITypeSymbol request)
+        private static IReadOnlyList<INamedTypeSymbol> Find(Dictionary<ITypeSymbol, List<Participant>> index, ITypeSymbol request)
         {
-            return index.TryGetValue(request, out var participants) ? participants : [];
+            return index.TryGetValue(request.OriginalDefinition, out var participants)
+                ? participants.Where(participant => RequestTypeMatcher.Matches(participant.Request, request))
+                    .Select(participant => participant.Type).Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).ToArray()
+                : [];
         }
 
-        private static void Index(Dictionary<ITypeSymbol, List<INamedTypeSymbol>> index, INamedTypeSymbol type,
+        private static void Index(Dictionary<ITypeSymbol, List<Participant>> index, INamedTypeSymbol type,
             IEnumerable<INamedTypeSymbol> contracts)
         {
             foreach (var request in contracts.Select(contract => contract.TypeArguments[0]).Distinct<ITypeSymbol>(SymbolEqualityComparer.Default))
             {
-                if (!index.TryGetValue(request, out var participants))
+                var definition = request.OriginalDefinition;
+                if (!index.TryGetValue(definition, out var participants))
                 {
                     participants = [];
-                    index.Add(request, participants);
+                    index.Add(definition, participants);
                 }
 
-                participants.Add(type);
+                participants.Add(new Participant(request, type));
             }
+        }
+
+        private sealed class Participant(ITypeSymbol request, INamedTypeSymbol type)
+        {
+            internal ITypeSymbol Request { get; } = request;
+            internal INamedTypeSymbol Type { get; } = type;
         }
     }
 }

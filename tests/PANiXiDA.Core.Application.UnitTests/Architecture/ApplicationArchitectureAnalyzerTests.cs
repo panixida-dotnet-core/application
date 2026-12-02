@@ -125,6 +125,37 @@ public sealed class ApplicationArchitectureAnalyzerTests
         diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP014").GetMessage().ShouldContain("IPeopleReadRepository");
     }
 
+    [Fact(DisplayName = "Repository identifiers and contracts reject Domain enums and allow Application enums")]
+    public async Task Analyze_DistinguishesEnumOrigins_When_RepositoryUsesEnumTypes()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var domain = workspace.AddProject("Contracts.Domain");
+        workspace.AddDocument(domain, "DomainId.cs", "namespace Contracts.Domain; public enum DomainId { None }");
+        var project = workspace.AddProject("Example.Application");
+        workspace.AddReference(project, domain);
+        var document = workspace.AddDocument(project, "Repositories.cs", """
+            using System.Threading.Tasks;
+            using Contracts.Domain;
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application;
+
+            public enum ReadId { None }
+            public interface IValidReadRepository : IReadRepository<ReadId>
+            {
+                Task<ReadId?> Find(ReadId id);
+            }
+            public interface IInvalidReadRepository : IReadRepository<DomainId>
+            {
+                Task<DomainId> Find(DomainId? id);
+            }
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP006", "PANAPP007", "PANAPP008"]);
+        diagnostics.ShouldAllBe(diagnostic => diagnostic.GetMessage().Contains("Contracts.Domain.DomainId", StringComparison.Ordinal));
+    }
+
     [Fact(DisplayName = "Repository naming honors the optional Abstractions layout")]
     public async Task Analyze_AcceptsAggregateFeatureWithoutAbstractions_When_LayoutIsDisabled()
     {
@@ -475,5 +506,96 @@ public sealed class ApplicationArchitectureAnalyzerTests
         diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP011" && diagnostic.GetMessage().Contains("exactly one handler; found 2", StringComparison.Ordinal));
         diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP011" && diagnostic.GetMessage().Contains("exactly one validator; found 0", StringComparison.Ordinal));
         diagnostics.ShouldNotContain(diagnostic => diagnostic.Id == "AD0001" || diagnostic.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Theory(DisplayName = "Generic participants cover requests only when their arguments and constraints are compatible")]
+    [InlineData("SelectCommand<TValue, TKey>", "", true, 0)]
+    [InlineData("SelectCommand<TKey, TValue>", "", true, 0)]
+    [InlineData("SelectCommand<TValue, TValue>", "", false, 2)]
+    [InlineData("SelectCommand<int, string>", "", false, 1)]
+    [InlineData("SelectCommand<TValue, TKey>", "where TValue : struct", false, 1)]
+    [InlineData("SelectCommand<TValue, TKey>", "where TValue : class", false, 2)]
+    public async Task Analyze_MatchesGenericParticipantsByContract_When_RequestConstructionsDiffer(
+        string validatorRequest, string constraints, bool valid, int missingValidators)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        workspace.AddDocument(project, "SelectCommand.cs", """
+            using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
+            using PANiXiDA.Core.ResultPattern;
+            namespace Example.Application;
+            public sealed record SelectCommand<TFirst, TSecond> : ICommand<Result>;
+            """);
+        workspace.AddDocument(project, "SelectHandler.cs", """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using PANiXiDA.Core.Application.Messaging.Mediator.Handlers;
+            using PANiXiDA.Core.ResultPattern;
+            namespace Example.Application;
+            public sealed class SelectHandler<TItem, TKey> : ICommandHandler<SelectCommand<TItem, TKey>, Result>
+            {
+                public Task<Result> HandleAsync(SelectCommand<TItem, TKey> request, CancellationToken token) => throw new System.NotImplementedException();
+            }
+            public sealed class SelectClosedHandler : ICommandHandler<SelectCommand<int, string>, Result>
+            {
+                public Task<Result> HandleAsync(SelectCommand<int, string> request, CancellationToken token) => throw new System.NotImplementedException();
+            }
+            """);
+        var document = workspace.AddDocument(project, "SelectCommandValidator.cs", $$"""
+            using FluentValidation;
+            namespace Example.Application;
+            public sealed class SelectCommandValidator<TValue, TKey> : AbstractValidator<{{validatorRequest}}>{{(constraints.Length > 0 ? " " + constraints : "")}};
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        diagnostics.Count(diagnostic => diagnostic.Id == "PANAPP016").ShouldBe(missingValidators);
+        if (valid)
+        {
+            diagnostics.ShouldBeEmpty();
+        }
+        else
+        {
+            var participant = diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP011");
+            participant.GetMessage().ShouldContain("exactly one validator; found 0");
+        }
+    }
+
+    [Fact(DisplayName = "Equivalent named constraints are matched after generic type parameters are substituted")]
+    public async Task Analyze_MatchesGenericParticipants_When_TheyUseEquivalentNamedConstraints()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        workspace.AddDocument(project, "FindQuery.cs", """
+            using System;
+            using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
+            using PANiXiDA.Core.Application.Storage.Models;
+            using PANiXiDA.Core.ResultPattern;
+            namespace Example.Application;
+            public sealed record FindQuery<T> : IQuery<Result<FileMetadata>> where T : class, IEquatable<T>, new();
+            """);
+        workspace.AddDocument(project, "FindHandler.cs", """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using PANiXiDA.Core.Application.Messaging.Mediator.Handlers;
+            using PANiXiDA.Core.Application.Storage.Models;
+            using PANiXiDA.Core.ResultPattern;
+            namespace Example.Application;
+            public sealed class FindHandler<TValue> : IQueryHandler<FindQuery<TValue>, Result<FileMetadata>>
+                where TValue : class, IEquatable<TValue>, new()
+            {
+                public Task<Result<FileMetadata>> HandleAsync(FindQuery<TValue> request, CancellationToken token) => throw new NotImplementedException();
+            }
+            """);
+        var document = workspace.AddDocument(project, "FindQueryValidator.cs", """
+            using System;
+            using FluentValidation;
+            namespace Example.Application;
+            public sealed class FindQueryValidator<TItem> : AbstractValidator<FindQuery<TItem>>
+                where TItem : class, IEquatable<TItem>, new();
+            """);
+
+        (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldBeEmpty();
     }
 }

@@ -22,13 +22,9 @@ internal sealed class ReadSideContracts(Compilation compilation, ApplicationSymb
         compilation.GetTypeByMetadataName("System.TimeSpan")
     ];
 
-    internal bool IsPrimitive(ITypeSymbol type)
+    internal bool IsRepositoryIdentifier(ITypeSymbol type)
     {
-        type = UnwrapNullable(type);
-        return type.TypeKind == TypeKind.Enum
-            || type.SpecialType is >= SpecialType.System_Boolean and <= SpecialType.System_Double
-                or SpecialType.System_String or SpecialType.System_DateTime or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
-            || _scalars.Any(scalar => ApplicationSymbols.Same(type, scalar));
+        return !IsDomainType(type) && IsPrimitive(type);
     }
 
     internal ITypeSymbol? InvalidInput(ITypeSymbol type, CancellationToken cancellationToken)
@@ -43,7 +39,8 @@ internal sealed class ReadSideContracts(Compilation compilation, ApplicationSymb
             ? task.TypeArguments[0]
             : type;
         if (unwrapped.SpecialType == SpecialType.System_Boolean
-            || (identifiers.Count > 0 && identifiers.All(identifier => IsIdentifierResult(unwrapped, identifier))))
+            || (identifiers.Count > 0 && identifiers.All(identifier =>
+                IsRepositoryIdentifier(identifier) && IsIdentifierResult(unwrapped, identifier))))
         {
             return null;
         }
@@ -64,8 +61,7 @@ internal sealed class ReadSideContracts(Compilation compilation, ApplicationSymb
             return null;
         }
 
-        if (type.ContainingAssembly?.Name.EndsWith(".Domain", StringComparison.Ordinal) == true
-            || ApplicationSymbols.Implements(type, symbols.ReadModel))
+        if (IsDomainType(type) || ApplicationSymbols.Implements(type, symbols.ReadModel))
         {
             return type;
         }
@@ -171,6 +167,20 @@ internal sealed class ReadSideContracts(Compilation compilation, ApplicationSymb
         return type is INamedTypeSymbol { IsGenericType: true }
             && ancestors.Any(ancestor => ApplicationSymbols.Same(ancestor.OriginalDefinition, type.OriginalDefinition))
             && ancestors.Count >= 32;
+    }
+
+    private static bool IsDomainType(ITypeSymbol type)
+    {
+        return UnwrapNullable(type).ContainingAssembly?.Name.EndsWith(".Domain", StringComparison.Ordinal) == true;
+    }
+
+    private bool IsPrimitive(ITypeSymbol type)
+    {
+        type = UnwrapNullable(type);
+        return type.TypeKind == TypeKind.Enum
+            || type.SpecialType is >= SpecialType.System_Boolean and <= SpecialType.System_Double
+                or SpecialType.System_String or SpecialType.System_DateTime or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
+            || _scalars.Any(scalar => ApplicationSymbols.Same(type, scalar));
     }
 
     private bool IsIdentifierResult(ITypeSymbol type, ITypeSymbol identifier)
