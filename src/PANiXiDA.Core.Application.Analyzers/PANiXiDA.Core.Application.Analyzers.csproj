@@ -8,7 +8,9 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <Compile Include="../Shared/ApplicationConventions.cs" Link="ApplicationConventions.cs" />
         <InternalsVisibleTo Include="PANiXiDA.Core.Application.CodeFixes" />
+        <InternalsVisibleTo Include="PANiXiDA.Core.Application.Analyzers.UnitTests" />
         <PackageReference Include="Humanizer.Core" PrivateAssets="all" />
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
     </ItemGroup>

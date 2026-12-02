@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
-  "version": "6.6",
+  "version": "7.0",
   "publicReleaseRefSpec": [
     "^refs/heads/main$",
     "^refs/heads/master$"
@@ -12,7 +12,9 @@
   },
   "pathFilters": [
     ":/src/PANiXiDA.Core.Application/",
-    ":/src/PANiXiDA.Core.Application.Generators/",
+    ":/src/PANiXiDA.Core.Application.Analyzers/",
+    ":/src/PANiXiDA.Core.Application.SourceGenerators/",
+    ":/src/Shared/",
     ":/src/PANiXiDA.Core.Application.CodeFixes/",
     ":/Directory.Build.props",
     ":/Directory.Build.targets",

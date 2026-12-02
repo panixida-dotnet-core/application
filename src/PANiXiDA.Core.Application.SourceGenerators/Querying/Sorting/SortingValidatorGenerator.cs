@@ -5,9 +5,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 
-using PANiXiDA.Core.Application.Generators.Architecture;
-
-namespace PANiXiDA.Core.Application.Generators.Querying.Sorting;
+namespace PANiXiDA.Core.Application.SourceGenerators.Querying.Sorting;
 
 /// <summary>
 /// Generates sorting validators from concrete read model properties at compile time.
@@ -16,19 +14,19 @@ namespace PANiXiDA.Core.Application.Generators.Querying.Sorting;
 public sealed class SortingValidatorGenerator : IIncrementalGenerator
 {
     private static readonly DiagnosticDescriptor GenericModel = new(
-        "PANSG001", "Sorting requires a concrete read model",
+        "PAPPLICATION101", "Sorting requires a concrete read model",
         "Read model '{0}' cannot generate a sorting validator because it or a containing type is generic",
-        "Sorting", DiagnosticSeverity.Error, true);
+        ApplicationConventions.DiagnosticCategory, DiagnosticSeverity.Error, true);
 
     private static readonly DiagnosticDescriptor ValidatorCollision = new(
-        "PANSG002", "Sorting validator name is ambiguous",
+        "PAPPLICATION102", "Sorting validator name is ambiguous",
         "Read model '{0}' generates a sorting validator name '{1}' that is already in use",
-        "Sorting", DiagnosticSeverity.Error, true);
+        ApplicationConventions.DiagnosticCategory, DiagnosticSeverity.Error, true);
 
     private static readonly DiagnosticDescriptor FieldCollision = new(
-        "PANSG003", "Sorting field names are ambiguous",
+        "PAPPLICATION103", "Sorting field names are ambiguous",
         "Read model '{0}' contains sorting paths that differ only by case: '{1}'",
-        "Sorting", DiagnosticSeverity.Error, true);
+        ApplicationConventions.DiagnosticCategory, DiagnosticSeverity.Error, true);
 
     /// <summary>
     /// Registers generation for source types implementing the application read model contract.
@@ -37,7 +35,7 @@ public sealed class SortingValidatorGenerator : IIncrementalGenerator
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var readModel = context.CompilationProvider.Select(static (compilation, _) =>
-            compilation.GetTypeByMetadataName("PANiXiDA.Core.Application.Querying.IReadModel"));
+            compilation.GetTypeByMetadataName(ApplicationConventions.ReadModelName));
 
         var models = context.SyntaxProvider.CreateSyntaxProvider(
             static (node, _) => node is TypeDeclarationSyntax,
@@ -48,7 +46,7 @@ public sealed class SortingValidatorGenerator : IIncrementalGenerator
             .Select(static (pair, _) => pair.Left);
 
         var publicValidators = context.AnalyzerConfigOptionsProvider.Select(static (options, _) =>
-            ApplicationSymbols.Enabled(options.GlobalOptions, ApplicationSymbols.PublicValidatorsOption));
+            ApplicationConventions.Enabled(options.GlobalOptions, ApplicationConventions.PublicValidatorsOption));
         context.RegisterSourceOutput(models.Collect().Combine(publicValidators),
             static (output, input) => Generate(output, input.Left, input.Right));
     }
@@ -90,7 +88,7 @@ public sealed class SortingValidatorGenerator : IIncrementalGenerator
             }
 
             source.AppendLine("/// <summary>Validates sorting against the read model's public scalar property paths.</summary>");
-            source.Append(publicValidators || ApplicationSymbols.IsPublic(model) ? "public" : "internal")
+            source.Append(publicValidators || ApplicationConventions.IsPublic(model) ? "public" : "internal")
                 .Append(" sealed class ").Append(name)
                 .AppendLine(" : global::PANiXiDA.Core.Application.Querying.Sorting.SortingParametersValidator")
                 .AppendLine("{")

@@ -1,17 +1,15 @@
 using System.Collections.Immutable;
 
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CodeActions;
-using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
 
-using PANiXiDA.Core.Application.Generators.Architecture;
+using PANiXiDA.Core.Application.Analyzers.Architecture;
 
-namespace PANiXiDA.Core.Application.UnitTests.Architecture;
+namespace PANiXiDA.Core.Application.Tests.Shared;
 
-internal sealed class ApplicationWorkspace : IDisposable
+internal sealed partial class ApplicationWorkspace : IDisposable
 {
     private static readonly ImmutableArray<MetadataReference> References =
     [
@@ -67,45 +65,8 @@ internal sealed class ApplicationWorkspace : IDisposable
             .GetAnalyzerDiagnosticsAsync(CancellationToken);
     }
 
-    internal static async Task<List<CodeAction>> ActionsAsync(Document document, Diagnostic diagnostic, CodeFixProvider provider)
-    {
-        var actions = new List<CodeAction>();
-        await provider.RegisterCodeFixesAsync(new CodeFixContext(document, diagnostic, (action, _) => actions.Add(action), CancellationToken));
-        return actions;
-    }
-
-    internal static async Task<Solution> ApplyAsync(CodeAction action)
-    {
-        var operations = await action.GetOperationsAsync(CancellationToken);
-        return operations.OfType<ApplyChangesOperation>().ShouldHaveSingleItem().ChangedSolution;
-    }
-
-    internal static async Task<string> TextAsync(Solution solution, Document document)
-    {
-        return (await solution.GetDocument(document.Id)!.GetTextAsync(CancellationToken)).ToString();
-    }
-
     public void Dispose()
     {
         _workspace.Dispose();
-    }
-
-    internal sealed class SolutionDiagnostics : FixAllContext.DiagnosticProvider
-    {
-        public override async Task<IEnumerable<Diagnostic>> GetDocumentDiagnosticsAsync(Document document, CancellationToken cancellationToken)
-        {
-            var tree = await document.GetSyntaxTreeAsync(cancellationToken);
-            return (await DiagnosticsAsync(document.Project)).Where(diagnostic => diagnostic.Location.SourceTree == tree);
-        }
-
-        public override Task<IEnumerable<Diagnostic>> GetProjectDiagnosticsAsync(Project project, CancellationToken cancellationToken)
-        {
-            return Task.FromResult(Enumerable.Empty<Diagnostic>());
-        }
-
-        public override async Task<IEnumerable<Diagnostic>> GetAllDiagnosticsAsync(Project project, CancellationToken cancellationToken)
-        {
-            return await DiagnosticsAsync(project);
-        }
     }
 }

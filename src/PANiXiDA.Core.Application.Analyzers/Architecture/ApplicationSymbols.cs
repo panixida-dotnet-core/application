@@ -1,15 +1,13 @@
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.Diagnostics;
+using static PANiXiDA.Core.Application.ApplicationConventions;
 
-namespace PANiXiDA.Core.Application.Generators.Architecture;
+namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 internal sealed class ApplicationSymbols(Compilation compilation)
 {
-    internal const string CoreAssembly = "PANiXiDA.Core.Application";
+    internal const string ReadModelName = ApplicationConventions.ReadModelName;
     internal const string ApplicationSuffix = ".Application";
-    internal const string ReadModelName = CoreAssembly + ".Querying.IReadModel";
     internal const string SortingValidatorName = CoreAssembly + ".Querying.Sorting.SortingParametersValidator";
-    internal const string PublicValidatorsOption = "panixida_application.public_validators";
     internal const string FeatureLayoutOption = "panixida_application.feature_layout";
     internal const string AbstractionsOption = "panixida_application.abstractions";
 
@@ -25,11 +23,6 @@ internal sealed class ApplicationSymbols(Compilation compilation)
     internal INamedTypeSymbol? ReadModel { get; } = compilation.GetTypeByMetadataName(ReadModelName);
     internal INamedTypeSymbol? Filter { get; } = compilation.GetTypeByMetadataName(CoreAssembly + ".Querying.Filtering.IFilter");
     internal INamedTypeSymbol? AggregateRoot { get; } = compilation.GetTypeByMetadataName("PANiXiDA.Core.Domain.AggregateRoots.IAggregateRoot");
-
-    internal static bool Enabled(AnalyzerConfigOptions options, string name)
-    {
-        return options.TryGetValue(name, out var value) && bool.TryParse(value, out var enabled) && enabled;
-    }
 
     internal static bool IsApplication(IAssemblySymbol? assembly)
     {
@@ -66,15 +59,7 @@ internal sealed class ApplicationSymbols(Compilation compilation)
 
     internal static bool IsPublic(INamedTypeSymbol type)
     {
-        for (var current = type; current is not null; current = current.ContainingType)
-        {
-            if (current.DeclaredAccessibility != Accessibility.Public || current.IsFileLocal)
-            {
-                return false;
-            }
-        }
-
-        return true;
+        return ApplicationConventions.IsPublic(type);
     }
 
     internal static IEnumerable<INamedTypeSymbol> Types(INamespaceOrTypeSymbol container, CancellationToken cancellationToken)

@@ -25,7 +25,11 @@
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="../PANiXiDA.Core.Application.Generators/PANiXiDA.Core.Application.Generators.csproj"
+        <ProjectReference Include="../PANiXiDA.Core.Application.Analyzers/PANiXiDA.Core.Application.Analyzers.csproj"
+                          OutputItemType="Analyzer"
+                          ReferenceOutputAssembly="false"
+                          PrivateAssets="all" />
+        <ProjectReference Include="../PANiXiDA.Core.Application.SourceGenerators/PANiXiDA.Core.Application.SourceGenerators.csproj"
                           OutputItemType="Analyzer"
                           ReferenceOutputAssembly="false"
                           PrivateAssets="all" />
@@ -41,7 +45,11 @@
               Pack="true"
               PackagePath="analyzers/dotnet/cs"
               Visible="false" />
-        <None Include="../PANiXiDA.Core.Application.Generators/bin/$(Configuration)/netstandard2.0/PANiXiDA.Core.Application.Generators.dll"
+        <None Include="../PANiXiDA.Core.Application.Analyzers/bin/$(Configuration)/netstandard2.0/PANiXiDA.Core.Application.Analyzers.dll"
+              Pack="true"
+              PackagePath="analyzers/dotnet/cs"
+              Visible="false" />
+        <None Include="../PANiXiDA.Core.Application.SourceGenerators/bin/$(Configuration)/netstandard2.0/PANiXiDA.Core.Application.SourceGenerators.dll"
               Pack="true"
               PackagePath="analyzers/dotnet/cs"
               Visible="false" />

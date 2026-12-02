@@ -1,6 +1,6 @@
 using Microsoft.CodeAnalysis;
 
-namespace PANiXiDA.Core.Application.Generators.Architecture;
+namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 internal static class RequestTypeMatcher
 {
@@ -74,8 +74,9 @@ internal static class RequestTypeMatcher
             return false;
         }
 
-        return parameter.ConstraintTypes.All(constraint => ConstraintCandidates(argument)
-            .Any(candidate => Match(constraint, candidate, bindings, infer: false)));
+        return parameter.ConstraintTypes.All(constraint =>
+            ConstraintCandidates(argument, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default))
+                .Any(candidate => Match(constraint, candidate, bindings, infer: false)));
     }
 
     private static bool HasPublicConstructor(ITypeSymbol type)
@@ -99,8 +100,13 @@ internal static class RequestTypeMatcher
             || argumentParameter.ConstraintTypes.Any(constraint => constraint.IsReferenceType && constraint.NullableAnnotation == NullableAnnotation.NotAnnotated);
     }
 
-    private static IEnumerable<ITypeSymbol> ConstraintCandidates(ITypeSymbol type)
+    private static IEnumerable<ITypeSymbol> ConstraintCandidates(ITypeSymbol type, HashSet<ITypeSymbol> visited)
     {
+        if (!visited.Add(type))
+        {
+            yield break;
+        }
+
         for (var candidate = type; candidate is not null; candidate = candidate.BaseType)
         {
             yield return candidate;
@@ -113,9 +119,9 @@ internal static class RequestTypeMatcher
 
         if (type is ITypeParameterSymbol parameter)
         {
-            foreach (var constraint in parameter.ConstraintTypes)
+            foreach (var candidate in parameter.ConstraintTypes.SelectMany(constraint => ConstraintCandidates(constraint, visited)))
             {
-                yield return constraint;
+                yield return candidate;
             }
         }
     }

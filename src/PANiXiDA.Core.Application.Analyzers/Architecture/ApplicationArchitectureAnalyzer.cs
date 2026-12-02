@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
-namespace PANiXiDA.Core.Application.Generators.Architecture;
+namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 /// <summary>
 /// Checks application contracts and configured feature conventions.
@@ -40,9 +40,9 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
             var options = start.Options.AnalyzerConfigOptionsProvider.GlobalOptions;
             options.TryGetValue("build_property.ProjectDir", out var directory);
             var conventions = new Conventions(compilation, symbols, new ApplicationLayout(compilation.AssemblyName ?? "", directory),
-                ApplicationSymbols.Enabled(options, ApplicationSymbols.PublicValidatorsOption),
-                ApplicationSymbols.Enabled(options, ApplicationSymbols.FeatureLayoutOption),
-                ApplicationSymbols.Enabled(options, ApplicationSymbols.AbstractionsOption),
+                ApplicationConventions.Enabled(options, ApplicationConventions.PublicValidatorsOption),
+                ApplicationConventions.Enabled(options, ApplicationSymbols.FeatureLayoutOption),
+                ApplicationConventions.Enabled(options, ApplicationSymbols.AbstractionsOption),
                 start.CancellationToken);
             start.RegisterSymbolAction(conventions.Analyze, SymbolKind.NamedType);
         });
@@ -119,7 +119,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
             var isValidator = ApplicationSymbols.Implements(type, _symbols.Validator);
             if (isValidator)
             {
-                if (_publicValidators && !ApplicationSymbols.IsPublic(type))
+                if (_publicValidators && !ApplicationConventions.IsPublic(type))
                 {
                     Report(context, ApplicationRules.ValidatorVisibility, location, type);
                 }

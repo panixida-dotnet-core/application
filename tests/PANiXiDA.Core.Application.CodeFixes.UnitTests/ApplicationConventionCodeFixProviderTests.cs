@@ -2,13 +2,92 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 
-using PANiXiDA.Core.Application.CodeFixes;
-using PANiXiDA.Core.Application.Generators.Querying.Sorting;
+using PANiXiDA.Core.Application.SourceGenerators.Querying.Sorting;
+using PANiXiDA.Core.Application.Tests.Shared;
 
-namespace PANiXiDA.Core.Application.UnitTests.Architecture;
+namespace PANiXiDA.Core.Application.CodeFixes.UnitTests;
 
-public sealed class ApplicationConventionCodeFixTests
+public sealed class ApplicationConventionCodeFixProviderTests
 {
+    [Theory(DisplayName = "Fix All skips unsupported equivalence keys and diagnostics requiring manual changes")]
+    [InlineData(null)]
+    [InlineData("DifferentAction")]
+    public async Task FixAll_WhenNoSafeEditExists_OffersNoAction(string? equivalenceKey)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "SampleFilter.cs", "public class SampleFilter;");
+        var provider = new ApplicationConventionCodeFixProvider();
+        provider.FixableDiagnosticIds.ShouldContain("PAPPLICATION005");
+        var context = new FixAllContext(document, provider, FixAllScope.Document, equivalenceKey,
+            provider.FixableDiagnosticIds, new ApplicationWorkspace.SolutionDiagnostics(), ApplicationWorkspace.CancellationToken);
+
+        var action = await provider.GetFixAllProvider().GetFixAsync(context);
+
+        action.ShouldBeNull();
+    }
+
+    [Theory(DisplayName = "The read model marker is skipped when it would generate a colliding validator")]
+    [InlineData("public sealed class Outer_ItemReadModelSortingValidator;")]
+    [InlineData("public sealed record Outer_ItemReadModel : PANiXiDA.Core.Application.Querying.IReadModel;")]
+    public async Task Fix_WhenAnotherTypeOwnsTheSortingValidatorName_LeavesTheReadModelUnchanged(string conflictingType)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "Outer.cs", $$"""
+            namespace Example.Application;
+            public class Outer { public sealed record ItemReadModel(int Id); }
+            {{conflictingType}}
+            """);
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+        var diagnostic = diagnostics.Single(item => item.Id == "PAPPLICATION004");
+        var provider = new ApplicationConventionCodeFixProvider();
+
+        var actions = await ApplicationWorkspace.ActionsAsync(document, diagnostic, provider);
+
+        actions.ShouldBeEmpty();
+    }
+
+    [Fact(DisplayName = "A namespace fix updates qualified type and static member references in consuming projects")]
+    public async Task Fix_WhenServiceMovesFromAnotherNamespace_RebindsQualifiedReferences()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var application = workspace.AddProject("Example.Application", "panixida_application.feature_layout = true");
+        var host = workspace.AddProject("Example.Host");
+        workspace.AddReference(host, application);
+        var service = workspace.AddDocument(application, "Items/Services/LookupService.cs", """
+            namespace Example.Application.Legacy;
+            public sealed class LookupService
+            {
+                public static LookupService Create() => new();
+            }
+            """);
+        workspace.AddDocument(application, "Legacy/Sentinel.cs", "namespace Example.Application.Legacy; public sealed class Sentinel;");
+        var caller = workspace.AddDocument(host, "Caller.cs", """
+            using Legacy = Example.Application.Legacy;
+            public class Caller
+            {
+                public Legacy.Sentinel Sentinel { get; } = new();
+                public Legacy.LookupService Service { get; } = global::Example.Application.Legacy.LookupService.Create();
+            }
+            """);
+        service = workspace.Current.GetDocument(service.Id)!;
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(service.Project);
+        var diagnostic = diagnostics.ShouldHaveSingleItem();
+        var provider = new ApplicationConventionCodeFixProvider();
+
+        var action = (await ApplicationWorkspace.ActionsAsync(service, diagnostic, provider)).ShouldHaveSingleItem();
+        var updated = await ApplicationWorkspace.ApplyAsync(action);
+
+        (await ApplicationWorkspace.TextAsync(updated, service)).ShouldContain("namespace Example.Application.Items.Services;");
+        var callerText = await ApplicationWorkspace.TextAsync(updated, caller);
+        callerText.ShouldContain("Legacy.Sentinel");
+        callerText.ShouldNotContain("Legacy.LookupService");
+        var compilation = await updated.GetProject(host.Id)!.GetCompilationAsync(ApplicationWorkspace.CancellationToken);
+        compilation!.GetDiagnostics(ApplicationWorkspace.CancellationToken)
+            .ShouldNotContain(item => item.Severity == DiagnosticSeverity.Error);
+    }
+
     [Theory(DisplayName = "Fix All composes constructor parameter renames across the solution")]
     [InlineData(false)]
     [InlineData(true)]
@@ -41,11 +120,11 @@ public sealed class ApplicationConventionCodeFixTests
         firstConstructor = workspace.Current.GetDocument(firstConstructor.Id)!;
         var provider = new ApplicationConventionCodeFixProvider();
         var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(firstConstructor.Project))
-            .Single(diagnostic => diagnostic.Id == "PANAPP015");
+            .Single(diagnostic => diagnostic.Id == "PAPPLICATION015");
         var single = (await ApplicationWorkspace.ActionsAsync(firstConstructor, diagnostic, provider)).ShouldHaveSingleItem();
 
         var context = new FixAllContext(firstConstructor, provider, FixAllScope.Solution, withoutKey ? null : single.EquivalenceKey,
-            ["PANAPP015"], new ApplicationWorkspace.SolutionDiagnostics(), ApplicationWorkspace.CancellationToken);
+            ["PAPPLICATION015"], new ApplicationWorkspace.SolutionDiagnostics(), ApplicationWorkspace.CancellationToken);
         var action = await provider.GetFixAllProvider().GetFixAsync(context);
         action.ShouldNotBeNull();
         var fixedSolution = await ApplicationWorkspace.ApplyAsync(action);
@@ -57,7 +136,7 @@ public sealed class ApplicationConventionCodeFixTests
         usageText.ShouldContain("secondReadRepository: source");
         (await ApplicationWorkspace.TextAsync(fixedSolution, manual)).ShouldContain("ISecondReadRepository repo");
         var remaining = await ApplicationWorkspace.DiagnosticsAsync(fixedSolution.GetProject(second.Id)!);
-        remaining.Single(diagnostic => diagnostic.Id == "PANAPP015").GetMessage().ShouldContain("'repo'");
+        remaining.Single(diagnostic => diagnostic.Id == "PAPPLICATION015").GetMessage().ShouldContain("'repo'");
     }
 
     [Fact(DisplayName = "Use case fix renames a participant and updates its namespace and references")]
@@ -96,7 +175,7 @@ public sealed class ApplicationConventionCodeFixTests
             """);
         handler = workspace.Current.GetDocument(handler.Id)!;
         var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(handler.Project))
-            .Single(diagnostic => diagnostic.Id == "PANAPP011" && diagnostic.GetMessage().Contains("'Example.Application.Misplaced.Wrong'", StringComparison.Ordinal));
+            .Single(diagnostic => diagnostic.Id == "PAPPLICATION011" && diagnostic.GetMessage().Contains("'Example.Application.Misplaced.Wrong'", StringComparison.Ordinal));
 
         var action = (await ApplicationWorkspace.ActionsAsync(handler, diagnostic, new ApplicationConventionCodeFixProvider())).ShouldHaveSingleItem();
         var solution = await ApplicationWorkspace.ApplyAsync(action);
@@ -124,7 +203,7 @@ public sealed class ApplicationConventionCodeFixTests
         var provider = new ApplicationConventionCodeFixProvider();
 
         var action = (await ApplicationWorkspace.ActionsAsync(workspace.Current.GetDocument(good.Id)!,
-            diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP004" && diagnostic.Location.SourceTree!.FilePath == good.FilePath),
+            diagnostics.Single(diagnostic => diagnostic.Id == "PAPPLICATION004" && diagnostic.Location.SourceTree!.FilePath == good.FilePath),
             provider)).ShouldHaveSingleItem();
         var solution = await ApplicationWorkspace.ApplyAsync(action);
         var compilation = await solution.GetProject(project.Id)!.GetCompilationAsync(ApplicationWorkspace.CancellationToken);
@@ -141,31 +220,6 @@ public sealed class ApplicationConventionCodeFixTests
                 (await ApplicationWorkspace.ActionsAsync(workspace.Current.GetDocument(document.Id)!, diagnostic, provider)).ShouldBeEmpty();
             }
         }
-    }
-
-    [Theory(DisplayName = "Batch Fix All removes explicit class from every eligible record in the solution")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task FixAll_RemovesExplicitClassKeyword_When_RecordDeclarationsAreIndependent(bool withoutKey)
-    {
-        using var workspace = new ApplicationWorkspace();
-        var first = workspace.AddProject("First.Application");
-        var second = workspace.AddProject("Second.Application");
-        var firstDocument = workspace.AddDocument(first, "FirstFilter.cs", "public sealed record class FirstFilter;");
-        var secondDocument = workspace.AddDocument(second, "SecondFilter.cs", "public sealed record class SecondFilter;");
-        firstDocument = workspace.Current.GetDocument(firstDocument.Id)!;
-        var provider = new RecordKeywordCodeFixProvider();
-        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(firstDocument.Project)).Single();
-        var single = (await ApplicationWorkspace.ActionsAsync(firstDocument, diagnostic, provider)).ShouldHaveSingleItem();
-
-        var context = new FixAllContext(firstDocument, provider, FixAllScope.Solution, withoutKey ? null : single.EquivalenceKey,
-            provider.FixableDiagnosticIds, new ApplicationWorkspace.SolutionDiagnostics(), ApplicationWorkspace.CancellationToken);
-        var action = await provider.GetFixAllProvider().GetFixAsync(context);
-        action.ShouldNotBeNull();
-        var solution = await ApplicationWorkspace.ApplyAsync(action);
-
-        (await ApplicationWorkspace.TextAsync(solution, firstDocument)).ShouldContain("sealed record FirstFilter");
-        (await ApplicationWorkspace.TextAsync(solution, secondDocument)).ShouldContain("sealed record SecondFilter");
     }
 
     [Theory(DisplayName = "Repository rename also renames injected constructor parameters and named arguments")]
@@ -212,7 +266,7 @@ public sealed class ApplicationConventionCodeFixTests
             }
             """);
         repository = workspace.Current.GetDocument(repository.Id)!;
-        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(repository.Project)).Single(diagnostic => diagnostic.Id == "PANAPP014");
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(repository.Project)).Single(diagnostic => diagnostic.Id == "PAPPLICATION014");
         var provider = new ApplicationConventionCodeFixProvider();
 
         var action = (await ApplicationWorkspace.ActionsAsync(repository, diagnostic, provider)).ShouldHaveSingleItem();
@@ -250,7 +304,7 @@ public sealed class ApplicationConventionCodeFixTests
 
         var actions = await ApplicationWorkspace.ActionsAsync(document, diagnostic, new ApplicationConventionCodeFixProvider());
 
-        diagnostic.Id.ShouldBe("PANAPP003");
+        diagnostic.Id.ShouldBe("PAPPLICATION003");
         if (collision)
         {
             actions.ShouldBeEmpty();
@@ -285,46 +339,22 @@ public sealed class ApplicationConventionCodeFixTests
         good = workspace.Current.GetDocument(good.Id)!;
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(good.Project);
         var provider = new ApplicationConventionCodeFixProvider();
-        var visibility = diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP001" && diagnostic.Location.SourceTree!.FilePath == good.FilePath);
+        var visibility = diagnostics.Single(diagnostic => diagnostic.Id == "PAPPLICATION001" && diagnostic.Location.SourceTree!.FilePath == good.FilePath);
         var makePublic = (await ApplicationWorkspace.ActionsAsync(good, visibility, provider)).ShouldHaveSingleItem();
         var solution = await ApplicationWorkspace.ApplyAsync(makePublic);
 
         var publicDocument = solution.GetDocument(good.Id)!;
         var sealing = (await ApplicationWorkspace.DiagnosticsAsync(publicDocument.Project))
-            .Single(diagnostic => diagnostic.Id == "PANAPP018" && diagnostic.Location.SourceTree!.FilePath == good.FilePath);
+            .Single(diagnostic => diagnostic.Id == "PAPPLICATION018" && diagnostic.Location.SourceTree!.FilePath == good.FilePath);
         var seal = (await ApplicationWorkspace.ActionsAsync(publicDocument, sealing, provider)).ShouldHaveSingleItem();
         var fixedSolution = await ApplicationWorkspace.ApplyAsync(seal);
 
         (await ApplicationWorkspace.TextAsync(fixedSolution, good)).ShouldContain("public sealed class GoodValidator");
         foreach (var diagnostic in diagnostics.Where(diagnostic => diagnostic.Location.SourceTree!.FilePath == bad.FilePath
-            && (diagnostic.Id == "PANAPP018" || diagnostic.GetMessage().Contains("HiddenValidator", StringComparison.Ordinal))))
+            && (diagnostic.Id == "PAPPLICATION018" || diagnostic.GetMessage().Contains("HiddenValidator", StringComparison.Ordinal))))
         {
             (await ApplicationWorkspace.ActionsAsync(workspace.Current.GetDocument(bad.Id)!, diagnostic, provider)).ShouldBeEmpty();
         }
-    }
-
-    [Fact(DisplayName = "Host visibility opt-in makes generated validators public for internal models")]
-    public async Task Generate_ExposesSortingValidator_When_HostVisibilityIsEnabled()
-    {
-        using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", "panixida_application.public_validators = true");
-        var document = workspace.AddDocument(project, "ItemReadModel.cs", """
-            using PANiXiDA.Core.Application.Querying;
-            namespace Example.Application;
-            internal sealed record ItemReadModel(int Id) : IReadModel;
-            """);
-        var compilation = await document.Project.GetCompilationAsync(ApplicationWorkspace.CancellationToken);
-        var driver = CSharpGeneratorDriver.Create([new SortingValidatorGenerator().AsSourceGenerator()],
-            optionsProvider: document.Project.AnalyzerOptions.AnalyzerConfigOptionsProvider);
-
-        driver.RunGeneratorsAndUpdateCompilation(compilation!, out var generated, out var diagnostics, ApplicationWorkspace.CancellationToken);
-
-        var validator = generated.GetTypeByMetadataName("Example.Application.ItemReadModelSortingValidator");
-        validator.ShouldNotBeNull();
-        validator.DeclaredAccessibility.ShouldBe(Accessibility.Public);
-        validator.IsSealed.ShouldBeTrue();
-        diagnostics.ShouldBeEmpty();
-        generated.GetDiagnostics(ApplicationWorkspace.CancellationToken).ShouldNotContain(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
     }
 
     [Theory(DisplayName = "Fix All respects the document and project boundaries for selected diagnostics")]
@@ -350,7 +380,7 @@ public sealed class ApplicationConventionCodeFixTests
             .Single(diagnostic => diagnostic.Location.SourceTree!.FilePath == firstDocument.FilePath);
         var single = (await ApplicationWorkspace.ActionsAsync(firstDocument, firstDiagnostic, provider)).ShouldHaveSingleItem();
         var context = new FixAllContext(firstDocument, provider, scope, single.EquivalenceKey,
-            ["PANAPP015"], new ApplicationWorkspace.SolutionDiagnostics(), ApplicationWorkspace.CancellationToken);
+            ["PAPPLICATION015"], new ApplicationWorkspace.SolutionDiagnostics(), ApplicationWorkspace.CancellationToken);
 
         var action = await provider.GetFixAllProvider().GetFixAsync(context);
         action.ShouldNotBeNull();
@@ -407,7 +437,7 @@ public sealed class ApplicationConventionCodeFixTests
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
         var provider = new ApplicationConventionCodeFixProvider();
 
-        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP001", "PANAPP018"]);
+        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PAPPLICATION001", "PAPPLICATION018"]);
         foreach (var diagnostic in diagnostics)
         {
             (await ApplicationWorkspace.ActionsAsync(document, diagnostic, provider)).ShouldBeEmpty();

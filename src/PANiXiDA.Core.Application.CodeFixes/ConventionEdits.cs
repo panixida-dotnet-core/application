@@ -8,8 +8,8 @@ using Microsoft.CodeAnalysis.FindSymbols;
 using Microsoft.CodeAnalysis.Formatting;
 using Microsoft.CodeAnalysis.Rename;
 
-using PANiXiDA.Core.Application.Generators.Architecture;
-using PANiXiDA.Core.Application.Generators.Querying.Sorting;
+using PANiXiDA.Core.Application.Analyzers.Architecture;
+using PANiXiDA.Core.Application.SourceGenerators.Querying.Sorting;
 
 namespace PANiXiDA.Core.Application.CodeFixes;
 

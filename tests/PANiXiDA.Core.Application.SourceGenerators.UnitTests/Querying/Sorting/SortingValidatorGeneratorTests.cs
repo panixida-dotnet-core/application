@@ -2,9 +2,10 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using PANiXiDA.Core.Application.Generators.Querying.Sorting;
+using Microsoft.CodeAnalysis.Diagnostics;
+using PANiXiDA.Core.Application.SourceGenerators.Querying.Sorting;
 
-namespace PANiXiDA.Core.Application.UnitTests.Generators.Querying.Sorting;
+namespace PANiXiDA.Core.Application.SourceGenerators.UnitTests.Querying.Sorting;
 
 public sealed class SortingValidatorGeneratorTests
 {
@@ -14,6 +15,28 @@ public sealed class SortingValidatorGeneratorTests
             .Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path))
     ];
+
+    [Theory(DisplayName = "Generator exposes internal read model validators only when host visibility is enabled")]
+    [InlineData(null, false)]
+    [InlineData("false", false)]
+    [InlineData("invalid", false)]
+    [InlineData("true", true)]
+    public void Generate_WhenHostVisibilityIsConfigured_UsesExpectedAccessibility(string? option, bool isPublic)
+    {
+        var compilation = CreateCompilation("internal sealed record ItemReadModel(int Id) : IReadModel;");
+        var driver = CSharpGeneratorDriver.Create([new SortingValidatorGenerator().AsSourceGenerator()],
+            optionsProvider: new GeneratorOptionsProvider(option));
+
+        driver.RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics,
+            TestContext.Current.CancellationToken);
+
+        diagnostics.ShouldBeEmpty();
+        generated.GetDiagnostics(TestContext.Current.CancellationToken).ShouldNotContain(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        var validator = generated.GetTypeByMetadataName("ItemReadModelSortingValidator");
+        validator.ShouldNotBeNull();
+        validator.DeclaredAccessibility.ShouldBe(isPublic ? Accessibility.Public : Accessibility.Internal);
+        validator.IsSealed.ShouldBeTrue();
+    }
 
     [Fact(DisplayName = "Generator emits inherited and nested CLR paths without JSON aliases")]
     public void Generate_WhenModelHasNestedProperties_UsesScalarClrPaths()
@@ -233,7 +256,7 @@ public sealed class SortingValidatorGeneratorTests
         var result = Generate(source);
 
         result.GeneratedSources.ShouldBeEmpty();
-        result.Diagnostics.ShouldHaveSingleItem().Id.ShouldBe("PANSG001");
+        AssertError(result.Diagnostics.ShouldHaveSingleItem(), "PAPPLICATION101");
     }
 
     [Theory(DisplayName = "Generator reports sorting validator name collisions")]
@@ -245,7 +268,10 @@ public sealed class SortingValidatorGeneratorTests
 
         result.GeneratedSources.ShouldBeEmpty();
         result.Diagnostics.Length.ShouldBe(count);
-        result.Diagnostics.ShouldAllBe(diagnostic => diagnostic.Id == "PANSG002");
+        foreach (var diagnostic in result.Diagnostics)
+        {
+            AssertError(diagnostic, "PAPPLICATION102");
+        }
     }
 
     [Theory(DisplayName = "Generator rejects paths that differ only by case")]
@@ -256,7 +282,7 @@ public sealed class SortingValidatorGeneratorTests
         var result = Generate(source);
 
         result.GeneratedSources.ShouldBeEmpty();
-        result.Diagnostics.ShouldHaveSingleItem().Id.ShouldBe("PANSG003");
+        AssertError(result.Diagnostics.ShouldHaveSingleItem(), "PAPPLICATION103");
     }
 
     [Fact(DisplayName = "Generator updates the field set after read model properties change")]
@@ -301,5 +327,32 @@ public sealed class SortingValidatorGeneratorTests
                 .OfType<LiteralExpressionSyntax>().Where(literal => literal.IsKind(SyntaxKind.StringLiteralExpression))
                 .Select(literal => literal.Token.ValueText)
         ];
+    }
+
+    private static void AssertError(Diagnostic diagnostic, string id)
+    {
+        diagnostic.Id.ShouldBe(id);
+        diagnostic.Descriptor.Category.ShouldBe("PApplication");
+        diagnostic.Severity.ShouldBe(DiagnosticSeverity.Error);
+    }
+
+    private sealed class GeneratorOptionsProvider(string? option) : AnalyzerConfigOptionsProvider
+    {
+        private static readonly GeneratorOptions Empty = new(null);
+
+        public override AnalyzerConfigOptions GlobalOptions { get; } = new GeneratorOptions(option);
+
+        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => Empty;
+
+        public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => Empty;
+    }
+
+    private sealed class GeneratorOptions(string? option) : AnalyzerConfigOptions
+    {
+        public override bool TryGetValue(string key, out string value)
+        {
+            value = option ?? "";
+            return key == "panixida_application.public_validators" && option is not null;
+        }
     }
 }

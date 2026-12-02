@@ -1,7 +1,6 @@
 using FluentValidation;
 using PANiXiDA.Core.Application.Messaging.Mediator.Behaviors;
 using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
-using PANiXiDA.Core.Application.Querying;
 using PANiXiDA.Core.Application.Querying.Sorting;
 using PANiXiDA.Core.Application.UnitTests.Messaging.Mediator.Behaviors.Fakes;
 using PANiXiDA.Core.ResultPattern;
@@ -11,6 +10,11 @@ namespace PANiXiDA.Core.Application.UnitTests.Querying.Sorting;
 
 public sealed class SortingParametersValidatorTests
 {
+    private static readonly IReadOnlySet<string> SupportedFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "name", "email", "createdAt", "isActive", "role", "department.name"
+    };
+
     [Theory(DisplayName = "Validate accepts empty sorting and distinct criteria without a count limit")]
     [InlineData(0)]
     [InlineData(1)]
@@ -18,9 +22,8 @@ public sealed class SortingParametersValidatorTests
     [InlineData(6)]
     public void Validate_WhenCriteriaAreValid_Succeeds(int count)
     {
-        string[] fields = ["name", "email", "createdAt", "isActive", "role", "department.name"];
-        var parameters = new SortingParameters([.. fields.Take(count).Select(field => new SortField(field))]);
-        var validator = new SortingTestReadModelSortingValidator();
+        var parameters = new SortingParameters([.. SupportedFields.Take(count).Select(field => new SortField(field))]);
+        var validator = new TestSortingValidator(SupportedFields);
 
         var result = validator.Validate(parameters);
 
@@ -32,7 +35,7 @@ public sealed class SortingParametersValidatorTests
     public void Validate_WhenArrayIsNull_ReturnsFieldFailure()
     {
         var parameters = new SortingParameters(null!);
-        var validator = new SortingTestReadModelSortingValidator();
+        var validator = new TestSortingValidator(SupportedFields);
 
         var result = validator.Validate(parameters);
 
@@ -45,7 +48,7 @@ public sealed class SortingParametersValidatorTests
     public void Validate_WhenCriterionIsNull_ReturnsIndexedFailures()
     {
         var parameters = new SortingParameters([new SortField("name"), null!, new SortField("NAME")]);
-        var validator = new SortingTestReadModelSortingValidator();
+        var validator = new TestSortingValidator(SupportedFields);
 
         var result = validator.Validate(parameters);
 
@@ -64,7 +67,7 @@ public sealed class SortingParametersValidatorTests
     public void Validate_WhenPathIsInvalid_ReturnsIndexedFailure(string? field)
     {
         var parameters = SortingParameters.Of(new SortField(field!));
-        var validator = new SortingTestReadModelSortingValidator();
+        var validator = new TestSortingValidator(SupportedFields);
 
         var result = validator.Validate(parameters);
 
@@ -78,7 +81,7 @@ public sealed class SortingParametersValidatorTests
     [InlineData(99)]
     public void Validate_WhenOrderIsInvalid_ReturnsIndexedFailure(int order)
     {
-        var validator = new SortingTestReadModelSortingValidator();
+        var validator = new TestSortingValidator(SupportedFields);
         var parameters = SortingParameters.Of(new SortField("name", (SortDirection)order));
 
         var result = validator.Validate(parameters);
@@ -92,7 +95,7 @@ public sealed class SortingParametersValidatorTests
     public void Validate_WhenFieldIsRepeated_ReturnsDuplicateFailure()
     {
         var parameters = SortingParameters.Of(new SortField("department.name"), new SortField("DEPARTMENT.Name", SortDirection.Desc));
-        var validator = new SortingTestReadModelSortingValidator();
+        var validator = new TestSortingValidator(SupportedFields);
 
         var result = validator.Validate(parameters);
 
@@ -101,50 +104,12 @@ public sealed class SortingParametersValidatorTests
         failure.ErrorMessage.ShouldBe("Sorting field 'DEPARTMENT.Name' must not occur more than once.");
     }
 
-    [Theory(DisplayName = "Read model validator accepts only fields from its generated property paths ignoring case")]
-    [InlineData("name", true)]
-    [InlineData(nameof(SortingTestReadModel.Name), true)]
-    [InlineData("DEPARTMENT.Name", true)]
-    [InlineData(nameof(SortingTestReadModel.Department) + "." + nameof(SortingDepartment.Name), true)]
-    [InlineData("SortingTestReadModel.Name", false)]
-    [InlineData("department", false)]
-    [InlineData("id", false)]
-    [InlineData("unknown", false)]
-    public void Validate_WhenReadModelIsProvided_ChecksAllowedFields(string field, bool isValid)
-    {
-        var validator = new SortingTestReadModelSortingValidator();
-
-        var result = validator.Validate(SortingParameters.Ascending(field));
-
-        result.IsValid.ShouldBe(isValid);
-        if (!isValid)
-        {
-            var failure = result.Errors.ShouldHaveSingleItem();
-            failure.PropertyName.ShouldBe("Fields[0].Field");
-            failure.ErrorMessage.ShouldBe($"Sorting field '{field}' is not supported.");
-        }
-    }
-
-    [Fact(DisplayName = "Read model validator reports malformed paths once and retains structural rules")]
-    public void Validate_WhenReadModelIsProvided_AppliesStructuralRules()
-    {
-        var validator = new SortingTestReadModelSortingValidator();
-        var parameters = SortingParameters.Of(new SortField("", (SortDirection)99), new SortField("name"));
-
-        var result = validator.Validate(parameters);
-
-        result.Errors.Select(failure => failure.PropertyName).ShouldBe(["Fields[0].Field", "Fields[0].Order"]);
-    }
-
-    [Fact(DisplayName = "Read model validator requires a field set and accepts empty sorting")]
+    [Fact(DisplayName = "Sorting validator requires a field set")]
     public void Constructor_WhenFieldSetIsMissing_Throws()
     {
         var action = () => new TestSortingValidator(null!);
-        var validator = new EmptySortingReadModelSortingValidator();
 
         action.ShouldThrow<ArgumentNullException>().ParamName.ShouldBe("fields");
-        validator.Validate(SortingParameters.None).IsValid.ShouldBeTrue();
-        validator.Validate(SortingParameters.Ascending("id")).IsValid.ShouldBeFalse();
     }
 
     [Fact(DisplayName = "SetValidator preserves nested paths for unsupported and repeated fields")]
@@ -184,19 +149,7 @@ public sealed class SortingParametersValidatorTests
         {
             RuleFor(query => query.Sorting)
                 .NotNull()
-                .SetValidator(new SortingTestReadModelSortingValidator());
+                .SetValidator(new TestSortingValidator(SupportedFields));
         }
     }
 }
-
-internal sealed record SortingTestReadModel(
-    string Name,
-    string Email,
-    DateTime CreatedAt,
-    bool IsActive,
-    string Role,
-    SortingDepartment Department) : IReadModel;
-
-internal sealed record SortingDepartment(string Name);
-
-internal sealed record EmptySortingReadModel : IReadModel;

@@ -240,5 +240,33 @@ public sealed class CleanupTransactionBehaviorTests
         unitOfWork.DisposeTransactionCalls.ShouldBe(1);
     }
 
+    [Fact(DisplayName = "Cleanup awaits rollback before disposing and awaits disposal before returning")]
+    public async Task FinallyAsync_WhenCleanupIsAsynchronous_AwaitsBothOperationsInOrder()
+    {
+        var rollback = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var disposal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var unitOfWork = new TestUnitOfWork
+        {
+            HasActiveTransaction = true,
+            RollbackCompletion = rollback.Task,
+            DisposeCompletion = disposal.Task
+        };
+        var behavior = new CleanupTransactionBehavior<TestCommand, Result, TestRequestHandler<TestCommand, Result>>(unitOfWork);
+        var result = Result.Failure(Error.Validation("Invalid command."));
+
+        var cleanup = behavior.FinallyAsync(new TestCommand(), result, null, TestContext.Current.CancellationToken);
+        var disposalStartedDuringRollback = unitOfWork.DisposeTransactionCalls > 0;
+        rollback.SetResult();
+        var completedBeforeDisposal = cleanup.IsCompleted;
+        disposal.SetResult();
+        var actual = await cleanup;
+
+        disposalStartedDuringRollback.ShouldBeFalse();
+        completedBeforeDisposal.ShouldBeFalse();
+        unitOfWork.RollbackTransactionCalls.ShouldBe(1);
+        unitOfWork.DisposeTransactionCalls.ShouldBe(1);
+        actual.ShouldBeSameAs(result);
+    }
+
     private sealed record ValueCommand : ICommand<Result<string>>;
 }

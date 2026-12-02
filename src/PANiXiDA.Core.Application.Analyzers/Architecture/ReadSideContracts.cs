@@ -1,14 +1,14 @@
 using Microsoft.CodeAnalysis;
 
-namespace PANiXiDA.Core.Application.Generators.Architecture;
+namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 internal sealed class ReadSideContracts(Compilation compilation, ApplicationSymbols symbols)
 {
     private readonly INamedTypeSymbol? _task = compilation.GetTypeByMetadataName("System.Threading.Tasks.Task`1");
     private readonly INamedTypeSymbol? _valueTask = compilation.GetTypeByMetadataName("System.Threading.Tasks.ValueTask`1");
     private readonly INamedTypeSymbol? _result = compilation.GetTypeByMetadataName("PANiXiDA.Core.ResultPattern.Result`1");
-    private readonly INamedTypeSymbol? _pagination = compilation.GetTypeByMetadataName(ApplicationSymbols.CoreAssembly + ".Querying.Pagination.PaginationResult`1");
-    private readonly INamedTypeSymbol? _cursorPagination = compilation.GetTypeByMetadataName(ApplicationSymbols.CoreAssembly + ".Querying.Cursor.CursorPaginationResult`1");
+    private readonly INamedTypeSymbol? _pagination = compilation.GetTypeByMetadataName(ApplicationConventions.CoreAssembly + ".Querying.Pagination.PaginationResult`1");
+    private readonly INamedTypeSymbol? _cursorPagination = compilation.GetTypeByMetadataName(ApplicationConventions.CoreAssembly + ".Querying.Cursor.CursorPaginationResult`1");
     private readonly INamedTypeSymbol? _cancellationToken = compilation.GetTypeByMetadataName("System.Threading.CancellationToken");
     private readonly INamedTypeSymbol _enumerable = compilation.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T);
     private readonly INamedTypeSymbol? _coreQuerying = symbols.ReadModel;
@@ -102,7 +102,7 @@ internal sealed class ReadSideContracts(Compilation compilation, ApplicationSymb
             if (state.Length == 0)
             {
                 var ns = type.ContainingNamespace.ToDisplayString();
-                const string queryingNamespace = ApplicationSymbols.CoreAssembly + ".Querying";
+                const string queryingNamespace = ApplicationConventions.CoreAssembly + ".Querying";
                 var allowed = elements.Length > 0 || (SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _coreQuerying?.ContainingAssembly)
                     && (ns == queryingNamespace || ns.StartsWith(queryingNamespace + ".", StringComparison.Ordinal)));
                 return allowed ? null : type;

@@ -1,6 +1,6 @@
 using Microsoft.CodeAnalysis;
 
-namespace PANiXiDA.Core.Application.Generators.Architecture;
+namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 internal sealed class ApplicationLayout(string assemblyName, string? projectDirectory)
 {

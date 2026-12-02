@@ -1,9 +1,23 @@
 using Microsoft.CodeAnalysis;
 
-namespace PANiXiDA.Core.Application.UnitTests.Architecture;
+using PANiXiDA.Core.Application.Analyzers.Architecture;
+using PANiXiDA.Core.Application.Tests.Shared;
+
+namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture;
 
 public sealed class ApplicationArchitectureAnalyzerTests
 {
+    [Fact(DisplayName = "Architecture rules share the Application diagnostic category and numbering")]
+    public void SupportedDiagnostics_WhenAnalyzerIsLoaded_ExposeApplicationWarnings()
+    {
+        var analyzer = new ApplicationArchitectureAnalyzer();
+
+        var rules = analyzer.SupportedDiagnostics;
+
+        rules.Select(rule => rule.Id).Order().ShouldBe(Enumerable.Range(1, 18).Select(number => $"PAPPLICATION{number:D3}"));
+        rules.ShouldAllBe(rule => rule.Category == "PApplication" && rule.DefaultSeverity == DiagnosticSeverity.Warning && rule.IsEnabledByDefault);
+    }
+
     [Fact(DisplayName = "Read contracts distinguish primitive inputs, repository outputs and query payloads")]
     public async Task Analyze_ReportsUnsupportedLeafTypes_When_ReadContractsAreDeclared()
     {
@@ -70,18 +84,18 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
-        diagnostics.Where(diagnostic => diagnostic.Id is "PANAPP006" or "PANAPP007" or "PANAPP008" or "PANAPP009")
+        diagnostics.Where(diagnostic => diagnostic.Id is "PAPPLICATION006" or "PAPPLICATION007" or "PAPPLICATION008" or "PAPPLICATION009")
             .GroupBy(diagnostic => diagnostic.Id).OrderBy(group => group.Key).ToDictionary(group => group.Key, group => group.Count())
-            .ShouldBe(new Dictionary<string, int> { ["PANAPP006"] = 1, ["PANAPP007"] = 5, ["PANAPP008"] = 5, ["PANAPP009"] = 1 });
-        diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP006").GetMessage().ShouldContain("Example.Domain.Token");
-        diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP009").GetMessage().ShouldContain("Example.Domain.Token");
-        diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP008"
+            .ShouldBe(new Dictionary<string, int> { ["PAPPLICATION006"] = 1, ["PAPPLICATION007"] = 5, ["PAPPLICATION008"] = 5, ["PAPPLICATION009"] = 1 });
+        diagnostics.Single(diagnostic => diagnostic.Id == "PAPPLICATION006").GetMessage().ShouldContain("Example.Domain.Token");
+        diagnostics.Single(diagnostic => diagnostic.Id == "PAPPLICATION009").GetMessage().ShouldContain("Example.Domain.Token");
+        diagnostics.Single(diagnostic => diagnostic.Id == "PAPPLICATION008"
             && diagnostic.GetMessage().Contains("BadText", StringComparison.Ordinal)).GetMessage().ShouldContain("found 'string'");
-        diagnostics.First(diagnostic => diagnostic.Id == "PANAPP007").Location.SourceSpan.Length.ShouldBeGreaterThan(0);
-        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP007"
+        diagnostics.First(diagnostic => diagnostic.Id == "PAPPLICATION007").Location.SourceSpan.Length.ShouldBeGreaterThan(0);
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PAPPLICATION007"
             && diagnostic.GetMessage().Contains("'inherited'", StringComparison.Ordinal)
             && diagnostic.GetMessage().Contains("Example.Domain.Token", StringComparison.Ordinal));
-        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP007"
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PAPPLICATION007"
             && diagnostic.GetMessage().Contains("'wrapped'", StringComparison.Ordinal)
             && diagnostic.GetMessage().Contains("Example.Domain.Token", StringComparison.Ordinal));
     }
@@ -121,8 +135,8 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
-        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP010", "PANAPP012", "PANAPP012", "PANAPP013", "PANAPP014"]);
-        diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP014").GetMessage().ShouldContain("IPeopleReadRepository");
+        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PAPPLICATION010", "PAPPLICATION012", "PAPPLICATION012", "PAPPLICATION013", "PAPPLICATION014"]);
+        diagnostics.Single(diagnostic => diagnostic.Id == "PAPPLICATION014").GetMessage().ShouldContain("IPeopleReadRepository");
     }
 
     [Fact(DisplayName = "Repository contracts reject Domain enums and collections of identifiers")]
@@ -171,12 +185,12 @@ public sealed class ApplicationArchitectureAnalyzerTests
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
         diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(
-            ["PANAPP006", "PANAPP007", "PANAPP008", "PANAPP008", "PANAPP008"]);
-        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP008"
+            ["PAPPLICATION006", "PAPPLICATION007", "PAPPLICATION008", "PAPPLICATION008", "PAPPLICATION008"]);
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PAPPLICATION008"
             && diagnostic.GetMessage().Contains("found 'Contracts.Domain.DomainId'", StringComparison.Ordinal));
-        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP008"
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PAPPLICATION008"
             && diagnostic.GetMessage().Contains("found 'Contracts.Domain.DomainIds'", StringComparison.Ordinal));
-        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP008"
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PAPPLICATION008"
             && diagnostic.GetMessage().Contains("FindMixedIds", StringComparison.Ordinal)
             && diagnostic.GetMessage().Contains("found 'Contracts.Domain.DomainId'", StringComparison.Ordinal));
     }
@@ -238,7 +252,7 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldHaveSingleItem();
 
-        diagnostic.Id.ShouldBe("PANAPP015");
+        diagnostic.Id.ShouldBe("PAPPLICATION015");
         diagnostic.GetMessage().ShouldContain("'ordersReadRepository'");
     }
 
@@ -274,7 +288,7 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
-        diagnostics.Any(diagnostic => diagnostic.Id == "PANAPP010").ShouldBe(!valid);
+        diagnostics.Any(diagnostic => diagnostic.Id == "PAPPLICATION010").ShouldBe(!valid);
     }
 
     [Theory(DisplayName = "Support type locations use the configured feature namespace and source file")]
@@ -294,7 +308,7 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
-        diagnostics.Any(diagnostic => diagnostic.Id == "PANAPP010").ShouldBe(!valid);
+        diagnostics.Any(diagnostic => diagnostic.Id == "PAPPLICATION010").ShouldBe(!valid);
     }
 
     [Fact(DisplayName = "Malformed or unresolved read contracts do not hide separate incompatible state")]
@@ -336,13 +350,13 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
-        var invalidInputs = diagnostics.Where(diagnostic => diagnostic.Id == "PANAPP007").Select(diagnostic => diagnostic.GetMessage()).ToArray();
+        var invalidInputs = diagnostics.Where(diagnostic => diagnostic.Id == "PAPPLICATION007").Select(diagnostic => diagnostic.GetMessage()).ToArray();
         invalidInputs.Length.ShouldBe(2);
         invalidInputs.ShouldContain(message => message.Contains("'input'", StringComparison.Ordinal) && message.Contains("System.Uri", StringComparison.Ordinal));
         invalidInputs.ShouldContain(message => message.Contains("'empty'", StringComparison.Ordinal) && message.Contains("EmptyInput", StringComparison.Ordinal));
-        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP005");
-        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP008");
-        diagnostics.ShouldNotContain(diagnostic => diagnostic.Id == "PANAPP009" || diagnostic.Id == "AD0001");
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PAPPLICATION005");
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PAPPLICATION008");
+        diagnostics.ShouldNotContain(diagnostic => diagnostic.Id == "PAPPLICATION009" || diagnostic.Id == "AD0001");
     }
 
     [Fact(DisplayName = "Repository contracts distinguish nullable parameters, scalar arrays and unsupported result wrappers")]
@@ -372,8 +386,8 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
-        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP007", "PANAPP008", "PANAPP008", "PANAPP008"]);
-        diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP007").GetMessage().ShouldContain("'badInput'");
+        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PAPPLICATION007", "PAPPLICATION008", "PAPPLICATION008", "PAPPLICATION008"]);
+        diagnostics.Single(diagnostic => diagnostic.Id == "PAPPLICATION007").GetMessage().ShouldContain("'badInput'");
     }
 
     [Fact(DisplayName = "Event handlers use the Events folder and must be sealed")]
@@ -395,8 +409,8 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
-        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP002", "PANAPP010"]);
-        diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP010").GetMessage().ShouldContain("<Feature>/Events");
+        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PAPPLICATION002", "PAPPLICATION010"]);
+        diagnostics.Single(diagnostic => diagnostic.Id == "PAPPLICATION010").GetMessage().ShouldContain("<Feature>/Events");
     }
 
     [Fact(DisplayName = "Repository diagnostics locate inherited metadata contracts in the Application source")]
@@ -422,7 +436,7 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(repository.Project);
 
-        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP007", "PANAPP008"]);
+        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PAPPLICATION007", "PAPPLICATION008"]);
         diagnostics.ShouldAllBe(diagnostic => diagnostic.Location.SourceTree!.FilePath == repository.FilePath);
     }
 
@@ -499,15 +513,15 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
-        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP007", "PANAPP007", "PANAPP008", "PANAPP008"]);
-        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP008"
+        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PAPPLICATION007", "PAPPLICATION007", "PAPPLICATION008", "PAPPLICATION008"]);
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PAPPLICATION008"
             && diagnostic.GetMessage().Contains("Current", StringComparison.Ordinal));
-        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP008"
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PAPPLICATION008"
             && diagnostic.GetMessage().Contains("WriteOnly", StringComparison.Ordinal)
             && diagnostic.GetMessage().Contains("found 'void'", StringComparison.Ordinal));
-        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP007"
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PAPPLICATION007"
             && diagnostic.GetMessage().Contains("Parameter 'lookup'", StringComparison.Ordinal));
-        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP007"
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PAPPLICATION007"
             && diagnostic.GetMessage().Contains("Parameter 'value'", StringComparison.Ordinal)
             && diagnostic.GetMessage().Contains("WriteOnly", StringComparison.Ordinal));
     }
@@ -529,7 +543,7 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
-        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP007", "PANAPP007", "PANAPP008", "PANAPP008"]);
+        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PAPPLICATION007", "PAPPLICATION007", "PAPPLICATION008", "PAPPLICATION008"]);
         diagnostics.ShouldAllBe(diagnostic => diagnostic.GetMessage().Contains("Changed", StringComparison.Ordinal));
     }
 
@@ -547,7 +561,7 @@ public sealed class ApplicationArchitectureAnalyzerTests
         if (analyzes)
         {
             var diagnostic = diagnostics.ShouldHaveSingleItem();
-            diagnostic.Id.ShouldBe("PANAPP005");
+            diagnostic.Id.ShouldBe("PAPPLICATION005");
             diagnostic.Severity.ShouldBe(DiagnosticSeverity.Warning);
         }
         else
@@ -591,10 +605,10 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
-        diagnostics.Count(diagnostic => diagnostic.Id == "PANAPP016").ShouldBe(2);
-        diagnostics.Count(diagnostic => diagnostic.Id == "PANAPP002").ShouldBe(1);
-        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP011" && diagnostic.GetMessage().Contains("exactly one handler; found 2", StringComparison.Ordinal));
-        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP011" && diagnostic.GetMessage().Contains("exactly one validator; found 0", StringComparison.Ordinal));
+        diagnostics.Count(diagnostic => diagnostic.Id == "PAPPLICATION016").ShouldBe(2);
+        diagnostics.Count(diagnostic => diagnostic.Id == "PAPPLICATION002").ShouldBe(1);
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PAPPLICATION011" && diagnostic.GetMessage().Contains("exactly one handler; found 2", StringComparison.Ordinal));
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PAPPLICATION011" && diagnostic.GetMessage().Contains("exactly one validator; found 0", StringComparison.Ordinal));
         diagnostics.ShouldNotContain(diagnostic => diagnostic.Id == "AD0001" || diagnostic.Severity == DiagnosticSeverity.Error);
     }
 
@@ -639,14 +653,14 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
-        diagnostics.Count(diagnostic => diagnostic.Id == "PANAPP016").ShouldBe(missingValidators);
+        diagnostics.Count(diagnostic => diagnostic.Id == "PAPPLICATION016").ShouldBe(missingValidators);
         if (valid)
         {
             diagnostics.ShouldBeEmpty();
         }
         else
         {
-            var participant = diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP011");
+            var participant = diagnostics.Single(diagnostic => diagnostic.Id == "PAPPLICATION011");
             participant.GetMessage().ShouldContain("exactly one validator; found 0");
         }
     }

@@ -7,6 +7,7 @@
 
     <ItemGroup>
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" PrivateAssets="all" />
-        <ProjectReference Include="../PANiXiDA.Core.Application.Generators/PANiXiDA.Core.Application.Generators.csproj" />
+        <ProjectReference Include="../PANiXiDA.Core.Application.Analyzers/PANiXiDA.Core.Application.Analyzers.csproj" />
+        <ProjectReference Include="../PANiXiDA.Core.Application.SourceGenerators/PANiXiDA.Core.Application.SourceGenerators.csproj" />
     </ItemGroup>
 </Project>

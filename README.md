@@ -39,7 +39,7 @@ It defines contracts and small reusable building blocks for commands, queries, h
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="PANiXiDA.Core.Application" Version="6.6.*" />
+  <PackageReference Include="PANiXiDA.Core.Application" Version="7.0.*" />
 </ItemGroup>
 ```
 
@@ -51,7 +51,7 @@ default. To treat these diagnostics as errors, add this to `.editorconfig`.
 
 ```ini
 [*.cs]
-dotnet_analyzer_diagnostic.category-ApplicationArchitecture.severity = error
+dotnet_analyzer_diagnostic.category-PApplication.severity = error
 ```
 
 In a `.globalconfig` with `is_global = true`, optionally set the following options to `true`.
@@ -684,9 +684,16 @@ Quality Gate succeeds.
 .
 ├── src/
 │   ├── PANiXiDA.Core.Application/
-│   └── PANiXiDA.Core.Application.Generators/
+│   ├── PANiXiDA.Core.Application.Analyzers/
+│   ├── PANiXiDA.Core.Application.CodeFixes/
+│   ├── PANiXiDA.Core.Application.SourceGenerators/
+│   └── Shared/
 ├── tests/
-│   └── PANiXiDA.Core.Application.UnitTests/
+│   ├── PANiXiDA.Core.Application.Analyzers.UnitTests/
+│   ├── PANiXiDA.Core.Application.CodeFixes.UnitTests/
+│   ├── PANiXiDA.Core.Application.SourceGenerators.UnitTests/
+│   ├── PANiXiDA.Core.Application.UnitTests/
+│   └── Shared/
 ├── Directory.Build.props
 ├── Directory.Build.targets
 ├── Directory.Packages.props
