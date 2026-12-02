@@ -18,6 +18,133 @@ public sealed class ApplicationArchitectureAnalyzerTests
         rules.ShouldAllBe(rule => rule.Category == "PApplication" && rule.DefaultSeverity == DiagnosticSeverity.Warning && rule.IsEnabledByDefault);
     }
 
+    [Fact(DisplayName = "An Application assembly without the package contracts is left alone")]
+    public async Task Analyze_WhenTheApplicationContractIsAbsent_DoesNotReportRules()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "SampleFilter.cs", "public class SampleFilter;");
+        var references = document.Project.MetadataReferences
+            .Where(reference => Path.GetFileName(reference.Display) != "PANiXiDA.Core.Application.dll");
+        var withoutContracts = document.Project.WithMetadataReferences(references);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(withoutContracts);
+
+        diagnostics.ShouldBeEmpty();
+    }
+
+    [Fact(DisplayName = "Generated validators are checked for visibility and sealing without applying source layout rules")]
+    public async Task Analyze_WhenSourceIsGenerated_OnlyChecksConcreteGeneratedConventions()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application", "panixida_application.public_validators = true",
+            "panixida_application.feature_layout = true");
+        var document = workspace.AddDocument(project, "Code.g.cs", """
+            using FluentValidation;
+            namespace Example.Application;
+            public sealed class Container
+            {
+                internal class HiddenValidator : AbstractValidator<string>;
+                public sealed class VisibleValidator : AbstractValidator<string>;
+            }
+            public class GeneratedFilter;
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        diagnostics.Select(item => item.Id).Order().ShouldBe(["PAPPLICATION001", "PAPPLICATION018"]);
+        diagnostics.ShouldAllBe(item => item.Properties.ContainsKey("GeneratedCode")
+            && item.GetMessage().Contains("HiddenValidator", StringComparison.Ordinal));
+    }
+
+    [Fact(DisplayName = "The Tactical Heroes sealed-record convention includes abstract read model and filter bases")]
+    public async Task Analyze_WhenAnAbstractBaseImplementsAModelContract_ReportsTheRecordShape()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "Models.cs", """
+            using PANiXiDA.Core.Application.Querying;
+            using PANiXiDA.Core.Application.Querying.Filtering;
+            namespace Example.Application;
+            public abstract record ModelBase : IReadModel;
+            public sealed record ItemReadModel : ModelBase;
+            public abstract record CriteriaBase : IFilter;
+            public sealed record ItemsFilter : CriteriaBase;
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        diagnostics.Length.ShouldBe(2);
+        diagnostics.ShouldAllBe(item => item.Id == "PAPPLICATION005");
+        diagnostics.ShouldContain(item => item.GetMessage().Contains("ModelBase", StringComparison.Ordinal));
+        diagnostics.ShouldContain(item => item.GetMessage().Contains("CriteriaBase", StringComparison.Ordinal));
+    }
+
+    [Theory(DisplayName = "Repository identifier rules highlight the invalid type in qualified contracts")]
+    [InlineData("global::PANiXiDA.Core.Application.Persistence.IReadRepository", "Token")]
+    [InlineData("Persistence::IReadRepository", "Token")]
+    [InlineData("IBase", "IItemsReadRepository")]
+    public async Task Analyze_WhenRepositoryIdentifierIsInvalid_HighlightsItsLocalDeclaration(string contract, string location)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var baseType = contract == "IBase" ? contract : contract + "<Token>";
+        var document = workspace.AddDocument(project, "IItemsReadRepository.cs", $$"""
+            using Persistence = PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application;
+            public readonly record struct Token(int Value);
+            public interface IBase : Persistence::IReadRepository<Token>;
+            public interface IItemsReadRepository : {{baseType}};
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        var matching = diagnostics.Where(item => item.Id == "PAPPLICATION006").OrderBy(item => item.Location.SourceSpan.Start);
+        var diagnostic = matching.Last();
+        var text = await document.GetTextAsync(ApplicationWorkspace.CancellationToken);
+        text.ToString(diagnostic.Location.SourceSpan).ShouldBe(location);
+    }
+
+    [Fact(DisplayName = "Repository naming reports that the matching Domain assembly contains no aggregates")]
+    public async Task Analyze_WhenARepositoryHasNoMatchingAggregate_LeavesItsNameForManualReview()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var domain = workspace.AddProject("Example.Domain");
+        workspace.AddDocument(domain, "Person.cs", "namespace Example.Domain; public readonly record struct Person;");
+        var project = workspace.AddProject("Example.Application");
+        workspace.AddReference(project, domain);
+        var document = workspace.AddDocument(project, "People/IPeopleReadRepository.cs", """
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application.People;
+            public interface IPeopleReadRepository : IReadRepository<System.Guid>;
+            """);
+
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldHaveSingleItem();
+
+        diagnostic.Id.ShouldBe("PAPPLICATION014");
+        diagnostic.GetMessage().ShouldContain("has no aggregates");
+        diagnostic.Properties["ExpectedName"].ShouldBeNull();
+        diagnostic.Properties["ExpectedNamespace"].ShouldBeNull();
+    }
+
+    [Theory(DisplayName = "Repository location diagnostics offer a namespace when the path supplies an unambiguous target")]
+    [InlineData("People/Abstractions/IPeopleReadRepository.cs", "Example.Application.People.Abstractions")]
+    [InlineData("People/Abstractions/IOtherReadRepository.cs", null)]
+    public async Task Analyze_WhenRepositoryIsMisplaced_UsesItsFileToDecideWhetherToOfferAMove(string path, string? expected)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application", "panixida_application.abstractions = true");
+        var document = workspace.AddDocument(project, path, """
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application.People;
+            public interface IPeopleReadRepository : IReadRepository<System.Guid>;
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        diagnostics.Single(item => item.Id == "PAPPLICATION013").Properties["ExpectedNamespace"].ShouldBe(expected);
+    }
+
     [Fact(DisplayName = "Read contracts distinguish primitive inputs, repository outputs and query payloads")]
     public async Task Analyze_ReportsUnsupportedLeafTypes_When_ReadContractsAreDeclared()
     {

@@ -64,7 +64,8 @@ Apply fixes in the IDE or run `dotnet format analyzers` from the solution root. 
 `dotnet format analyzers --verify-no-changes` to verify formatter changes and
 `dotnet build` to enforce diagnostics configured as errors. When a type name changes,
 the source file must already have the intended name. Use case participants are checked
-within each Application project.
+within each Application project. The sealed-record convention for read models and filters
+also applies to abstract base classes.
 
 ## Basic Usage
 

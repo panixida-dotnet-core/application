@@ -39,7 +39,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
 
             var options = start.Options.AnalyzerConfigOptionsProvider.GlobalOptions;
             options.TryGetValue("build_property.ProjectDir", out var directory);
-            var conventions = new Conventions(compilation, symbols, new ApplicationLayout(compilation.AssemblyName ?? "", directory),
+            var conventions = new Conventions(compilation, symbols, new ApplicationLayout(compilation.Assembly.Name, directory),
                 ApplicationConventions.Enabled(options, ApplicationConventions.PublicValidatorsOption),
                 ApplicationConventions.Enabled(options, ApplicationSymbols.FeatureLayoutOption),
                 ApplicationConventions.Enabled(options, ApplicationSymbols.AbstractionsOption),
@@ -119,7 +119,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
             var isValidator = ApplicationSymbols.Implements(type, _symbols.Validator);
             if (isValidator)
             {
-                if (_publicValidators && !ApplicationConventions.IsPublic(type))
+                if (_publicValidators && !ApplicationSymbols.IsPublic(type))
                 {
                     Report(context, ApplicationRules.ValidatorVisibility, location, type);
                 }
@@ -275,7 +275,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
             }
 
             var expected = type.Name + suffix;
-            var fileName = location.SourceTree is { } tree ? ApplicationLayout.FileName(tree) : "";
+            var fileName = ApplicationLayout.FileName(location.SourceTree!);
             var fixName = fileName == expected ? expected : null;
             ReportFix(context, ApplicationRules.RoleSuffix, location, fixName, null, type, suffix);
             return expected;
@@ -283,11 +283,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
 
         private void AnalyzeLocation(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, string? requestRole, bool isReadModel)
         {
-            if (location.SourceTree is not { } tree)
-            {
-                return;
-            }
-
+            var tree = location.SourceTree!;
             var folders = _layout.NamespaceFolders(type);
             if (_featureLayout)
             {
@@ -379,26 +375,25 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
 
             foreach (var member in GetRepositoryMembers(type))
             {
-                switch (member)
+                if (member is IMethodSymbol method)
                 {
-                    case IMethodSymbol method:
-                        AnalyzeRepositoryParameters(context, method, method.Parameters, location);
-                        AnalyzeRepositoryResult(context, method, method.ReturnType, identifiers, location);
-                        break;
-                    case IPropertySymbol property:
-                        var propertyLocation = RepositoryMemberTypeLocation(context, property) ?? location;
-                        AnalyzeRepositoryParameters(context, property, property.Parameters, propertyLocation);
-                        if (property.SetMethod is { DeclaredAccessibility: Accessibility.Public } setter)
-                        {
-                            AnalyzeRepositoryParameters(context, property, [setter.Parameters.Last()], propertyLocation);
-                            AnalyzeRepositoryResult(context, setter, setter.ReturnType, identifiers, propertyLocation);
-                        }
+                    AnalyzeRepositoryParameters(context, method, method.Parameters, location);
+                    AnalyzeRepositoryResult(context, method, method.ReturnType, identifiers, location);
+                    continue;
+                }
 
-                        if (property.GetMethod?.DeclaredAccessibility == Accessibility.Public)
-                        {
-                            AnalyzeRepositoryResult(context, property, property.Type, identifiers, propertyLocation);
-                        }
-                        break;
+                var property = (IPropertySymbol)member;
+                var propertyLocation = RepositoryMemberTypeLocation(context, property) ?? location;
+                AnalyzeRepositoryParameters(context, property, property.Parameters, propertyLocation);
+                if (property.SetMethod is { DeclaredAccessibility: Accessibility.Public } setter)
+                {
+                    AnalyzeRepositoryParameters(context, property, [setter.Parameters.Last()], propertyLocation);
+                    AnalyzeRepositoryResult(context, setter, setter.ReturnType, identifiers, propertyLocation);
+                }
+
+                if (property.GetMethod?.DeclaredAccessibility == Accessibility.Public)
+                {
+                    AnalyzeRepositoryResult(context, property, property.Type, identifiers, propertyLocation);
                 }
             }
 

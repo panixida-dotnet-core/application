@@ -31,7 +31,7 @@ internal sealed class ApplicationSymbols(Compilation compilation)
 
     internal static bool Same(ITypeSymbol? left, ITypeSymbol? right)
     {
-        return left is not null && right is not null && SymbolEqualityComparer.Default.Equals(left, right);
+        return left is not null && SymbolEqualityComparer.Default.Equals(left, right);
     }
 
     internal static bool Implements(ITypeSymbol type, INamedTypeSymbol? contract)

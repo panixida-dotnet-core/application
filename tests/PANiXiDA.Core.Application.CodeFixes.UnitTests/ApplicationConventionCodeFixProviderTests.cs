@@ -1,6 +1,9 @@
+using System.Reflection;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 
 using PANiXiDA.Core.Application.SourceGenerators.Querying.Sorting;
 using PANiXiDA.Core.Application.Tests.Shared;
@@ -48,6 +51,78 @@ public sealed class ApplicationConventionCodeFixProviderTests
         actions.ShouldBeEmpty();
     }
 
+    [Theory(DisplayName = "A read model rename preserves references to its generated sorting validator")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Fix_WhenASortingValidatorHasBeenGenerated_OnlyRenamesUnreferencedModels(bool hasReference)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "ItemReadModel.cs", """
+            using PANiXiDA.Core.Application.Querying;
+            namespace Example.Application;
+            public sealed record Item(int Id) : IReadModel;
+            """);
+        if (hasReference)
+        {
+            workspace.AddDocument(project, "Consumer.cs", """
+                namespace Example.Application;
+                public sealed class Consumer
+                {
+                    public object Create() => new ItemSortingValidator();
+                }
+                """);
+        }
+        var reference = new AnalyzerFileReference(typeof(SortingValidatorGenerator).Assembly.Location, new SortingAnalyzerLoader());
+        var withGenerator = workspace.Current.GetProject(project.Id)!.AddAnalyzerReference(reference);
+        document = withGenerator.GetDocument(document.Id)!;
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+        var diagnostic = diagnostics.Single(item => item.Id == "PAPPLICATION003");
+        var provider = new ApplicationConventionCodeFixProvider();
+
+        var actions = await ApplicationWorkspace.ActionsAsync(document, diagnostic, provider);
+
+        if (hasReference)
+        {
+            actions.ShouldBeEmpty();
+        }
+        else
+        {
+            var updated = await ApplicationWorkspace.ApplyAsync(actions.ShouldHaveSingleItem());
+            var compilation = await updated.GetProject(project.Id)!.GetCompilationAsync(ApplicationWorkspace.CancellationToken);
+            compilation!.GetTypeByMetadataName("Example.Application.ItemReadModelSortingValidator").ShouldNotBeNull();
+        }
+    }
+
+    [Theory(DisplayName = "Sealing inserts the modifier before partial and avoids declarations split across files")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Fix_WhenRecordHasPartialDeclarations_RespectsDeclarationBoundaries(bool hasSecondDeclaration)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "ItemFilter.cs", "public partial record ItemFilter;");
+        if (hasSecondDeclaration)
+        {
+            workspace.AddDocument(project, "ItemFilter.Extra.cs", "public partial record ItemFilter { public int Value { get; init; } }");
+        }
+        document = workspace.Current.GetDocument(document.Id)!;
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldHaveSingleItem();
+        var provider = new ApplicationConventionCodeFixProvider();
+
+        var actions = await ApplicationWorkspace.ActionsAsync(document, diagnostic, provider);
+
+        if (hasSecondDeclaration)
+        {
+            actions.ShouldBeEmpty();
+        }
+        else
+        {
+            var updated = await ApplicationWorkspace.ApplyAsync(actions.ShouldHaveSingleItem());
+            (await ApplicationWorkspace.TextAsync(updated, document)).ShouldBe("public sealed partial record ItemFilter;");
+        }
+    }
+
     [Fact(DisplayName = "A namespace fix updates qualified type and static member references in consuming projects")]
     public async Task Fix_WhenServiceMovesFromAnotherNamespace_RebindsQualifiedReferences()
     {
@@ -86,6 +161,47 @@ public sealed class ApplicationConventionCodeFixProviderTests
         var compilation = await updated.GetProject(host.Id)!.GetCompilationAsync(ApplicationWorkspace.CancellationToken);
         compilation!.GetDiagnostics(ApplicationWorkspace.CancellationToken)
             .ShouldNotContain(item => item.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Fact(DisplayName = "A namespace fix is skipped when the destination already contains the type name")]
+    public async Task Fix_WhenDestinationContainsACompetingType_LeavesTheServiceInPlace()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application", "panixida_application.feature_layout = true");
+        var service = workspace.AddDocument(project, "Items/Services/LookupService.cs", """
+            namespace Example.Application.Legacy;
+            public sealed class LookupService;
+            """);
+        workspace.AddDocument(project, "Items/Services/Existing.cs", """
+            namespace Example.Application.Items.Services;
+            public sealed class LookupService;
+            """);
+        service = workspace.Current.GetDocument(service.Id)!;
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(service.Project))
+            .Single(item => item.Location.SourceTree!.FilePath == service.FilePath);
+        var provider = new ApplicationConventionCodeFixProvider();
+
+        var actions = await ApplicationWorkspace.ActionsAsync(service, diagnostic, provider);
+
+        actions.ShouldBeEmpty();
+    }
+
+    [Fact(DisplayName = "A safe modifier fix can run while an unrelated source file contains compiler errors")]
+    public async Task Fix_WhenAnotherDocumentHasTheSameErrors_AppliesTheLocalEdit()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var filter = workspace.AddDocument(project, "ItemFilter.cs", "public record ItemFilter;");
+        var unrelated = workspace.AddDocument(project, "Incomplete.cs", "public sealed class Incomplete { public Unknown Value; }");
+        filter = workspace.Current.GetDocument(filter.Id)!;
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(filter.Project)).ShouldHaveSingleItem();
+        var provider = new ApplicationConventionCodeFixProvider();
+
+        var action = (await ApplicationWorkspace.ActionsAsync(filter, diagnostic, provider)).ShouldHaveSingleItem();
+        var solution = await ApplicationWorkspace.ApplyAsync(action);
+
+        (await ApplicationWorkspace.TextAsync(solution, filter)).ShouldBe("public sealed record ItemFilter;");
+        (await ApplicationWorkspace.TextAsync(solution, unrelated)).ShouldBe("public sealed class Incomplete { public Unknown Value; }");
     }
 
     [Theory(DisplayName = "Fix All composes constructor parameter renames across the solution")]
@@ -509,5 +625,14 @@ public sealed class ApplicationConventionCodeFixProviderTests
                 public object? Repo { get; } = repo;
             }
             """);
+    }
+
+    private sealed class SortingAnalyzerLoader : IAnalyzerAssemblyLoader
+    {
+        public void AddDependencyLocation(string fullPath)
+        {
+        }
+
+        public Assembly LoadFromPath(string fullPath) => typeof(SortingValidatorGenerator).Assembly;
     }
 }
