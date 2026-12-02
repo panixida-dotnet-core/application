@@ -460,6 +460,71 @@ public sealed class ApplicationArchitectureAnalyzerTests
         (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldBeEmpty();
     }
 
+    [Fact(DisplayName = "Read repository properties and indexers validate public instance inputs and results")]
+    public async Task Analyze_ValidatesAccessors_When_RepositoryInheritsPropertiesAndIndexers()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var domain = workspace.AddProject("Contracts.Domain");
+        workspace.AddDocument(domain, "DomainValue.cs", "namespace Contracts.Domain; public sealed class DomainValue;");
+        var project = workspace.AddProject("Example.Application");
+        workspace.AddReference(project, domain);
+        var document = workspace.AddDocument(project, "IItemsReadRepository.cs", """
+            using System;
+            using Contracts.Domain;
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application;
+
+            public interface IItemsReadRepository : IReadRepository<Guid>, IInheritedProperties
+            {
+                Guid CurrentId { get; }
+                static DomainValue Ignored => new();
+            }
+
+            public interface IInheritedProperties
+            {
+                DomainValue Current { get; }
+                Guid this[DomainValue lookup] { get; }
+                DomainValue WriteOnly { set; }
+                Guid this[int index] { get; }
+            }
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP007", "PANAPP007", "PANAPP008", "PANAPP008"]);
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP008"
+            && diagnostic.GetMessage().Contains("Current", StringComparison.Ordinal));
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP008"
+            && diagnostic.GetMessage().Contains("WriteOnly", StringComparison.Ordinal)
+            && diagnostic.GetMessage().Contains("found 'void'", StringComparison.Ordinal));
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP007"
+            && diagnostic.GetMessage().Contains("Parameter 'lookup'", StringComparison.Ordinal));
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP007"
+            && diagnostic.GetMessage().Contains("Parameter 'value'", StringComparison.Ordinal)
+            && diagnostic.GetMessage().Contains("WriteOnly", StringComparison.Ordinal));
+    }
+
+    [Fact(DisplayName = "Repository event accessors are checked as public instance contracts")]
+    public async Task Analyze_ReportsInputAndResultViolations_When_RepositoryDeclaresAnEvent()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "IItemsReadRepository.cs", """
+            using System;
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application;
+            public interface IItemsReadRepository : IReadRepository<Guid>
+            {
+                event Action Changed;
+            }
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP007", "PANAPP007", "PANAPP008", "PANAPP008"]);
+        diagnostics.ShouldAllBe(diagnostic => diagnostic.GetMessage().Contains("Changed", StringComparison.Ordinal));
+    }
+
     [Theory(DisplayName = "Architecture diagnostics are warnings by default in Application assemblies")]
     [InlineData("Example.Application", true)]
     [InlineData("Example.Domain", false)]

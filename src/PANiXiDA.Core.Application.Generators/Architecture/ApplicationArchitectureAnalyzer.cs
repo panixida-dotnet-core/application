@@ -377,25 +377,28 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                 }
             }
 
-            foreach (var method in GetRepositoryMethods(type))
+            foreach (var member in GetRepositoryMembers(type))
             {
-                foreach (var parameter in method.Parameters)
+                switch (member)
                 {
-                    if (_readSide.InvalidInput(parameter.Type, context.CancellationToken) is { } invalid)
-                    {
-                        Report(context, ApplicationRules.RepositoryInput, LocalLocation(context.Compilation, parameter) ?? location,
-                            parameter.Name, method, invalid);
-                    }
-                }
+                    case IMethodSymbol method:
+                        AnalyzeRepositoryParameters(context, method, method.Parameters, location);
+                        AnalyzeRepositoryResult(context, method, method.ReturnType, identifiers, location);
+                        break;
+                    case IPropertySymbol property:
+                        var propertyLocation = RepositoryMemberTypeLocation(context, property) ?? location;
+                        AnalyzeRepositoryParameters(context, property, property.Parameters, propertyLocation);
+                        if (property.SetMethod is { DeclaredAccessibility: Accessibility.Public } setter)
+                        {
+                            AnalyzeRepositoryParameters(context, property, [setter.Parameters.Last()], propertyLocation);
+                            AnalyzeRepositoryResult(context, setter, setter.ReturnType, identifiers, propertyLocation);
+                        }
 
-                if (_readSide.InvalidRepositoryResult(method.ReturnType, identifiers, context.CancellationToken) is { } result)
-                {
-                    var reference = method.DeclaringSyntaxReferences.FirstOrDefault(candidate =>
-                        context.Compilation.ContainsSyntaxTree(candidate.SyntaxTree));
-                    var resultLocation = reference?.GetSyntax(context.CancellationToken) is MethodDeclarationSyntax declaration
-                        ? declaration.ReturnType.GetLocation()
-                        : LocalLocation(context.Compilation, method) ?? location;
-                    Report(context, ApplicationRules.RepositoryResult, resultLocation, method, result, method.ReturnType);
+                        if (property.GetMethod?.DeclaredAccessibility == Accessibility.Public)
+                        {
+                            AnalyzeRepositoryResult(context, property, property.Type, identifiers, propertyLocation);
+                        }
+                        break;
                 }
             }
 
@@ -431,13 +434,49 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        private IEnumerable<IMethodSymbol> GetRepositoryMethods(INamedTypeSymbol repository)
+        private void AnalyzeRepositoryParameters(SymbolAnalysisContext context, ISymbol member,
+            IEnumerable<IParameterSymbol> parameters, Location location)
+        {
+            foreach (var parameter in parameters)
+            {
+                if (_readSide.InvalidInput(parameter.Type, context.CancellationToken) is { } invalid)
+                {
+                    Report(context, ApplicationRules.RepositoryInput, LocalLocation(context.Compilation, parameter) ?? location,
+                        parameter.Name, member, invalid);
+                }
+            }
+        }
+
+        private void AnalyzeRepositoryResult(SymbolAnalysisContext context, ISymbol member, ITypeSymbol result,
+            IReadOnlyList<ITypeSymbol> identifiers, Location location)
+        {
+            if (_readSide.InvalidRepositoryResult(result, identifiers, context.CancellationToken) is { } invalid)
+            {
+                Report(context, ApplicationRules.RepositoryResult, RepositoryMemberTypeLocation(context, member) ?? location,
+                    member, invalid, result);
+            }
+        }
+
+        private static Location? RepositoryMemberTypeLocation(SymbolAnalysisContext context, ISymbol member)
+        {
+            var reference = member.DeclaringSyntaxReferences.FirstOrDefault(candidate =>
+                context.Compilation.ContainsSyntaxTree(candidate.SyntaxTree));
+            return reference?.GetSyntax(context.CancellationToken) switch
+            {
+                MethodDeclarationSyntax method => method.ReturnType.GetLocation(),
+                BasePropertyDeclarationSyntax property => property.Type.GetLocation(),
+                _ => LocalLocation(context.Compilation, member)
+            };
+        }
+
+        private IEnumerable<ISymbol> GetRepositoryMembers(INamedTypeSymbol repository)
         {
             return repository.AllInterfaces.Where(contract => !ApplicationSymbols.Same(contract.OriginalDefinition, _symbols.ReadRepository))
-                .Append(repository).SelectMany(contract => contract.GetMembers().OfType<IMethodSymbol>())
-                .Where(method => method.DeclaredAccessibility == Accessibility.Public && !method.IsStatic
-                    && method.MethodKind == MethodKind.Ordinary)
-                .Distinct<IMethodSymbol>(SymbolEqualityComparer.Default);
+                .Append(repository).SelectMany(contract => contract.GetMembers())
+                .Where(member => member.DeclaredAccessibility == Accessibility.Public && !member.IsStatic
+                    && member is IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.EventAdd or MethodKind.EventRemove }
+                        or IPropertySymbol)
+                .Distinct(SymbolEqualityComparer.Default);
         }
 
         private string[]? GetAggregateFeatures(Compilation compilation, CancellationToken cancellationToken)

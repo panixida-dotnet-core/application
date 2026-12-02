@@ -29,7 +29,7 @@ internal static class ApplicationRules
     internal static readonly DiagnosticDescriptor RepositoryInput = Create("PANAPP007", "Use primitive read repository inputs",
         "Parameter '{0}' in '{1}' contains unsupported input type '{2}'");
     internal static readonly DiagnosticDescriptor RepositoryResult = Create("PANAPP008", "Use a read repository result type",
-        "Read repository method '{0}' must return a read model, its repository identifier, or a predicate; found '{1}' in '{2}'");
+        "Read repository member '{0}' must return a read model, its repository identifier, or a predicate; found '{1}' in '{2}'");
     internal static readonly DiagnosticDescriptor QueryResult = Create("PANAPP009", "Use a query handler result type",
         "Query handler '{0}' must return a read model or a Core Application type; found '{1}' in '{2}'");
     internal static readonly DiagnosticDescriptor FeatureLayout = Create("PANAPP010", "Use the Application feature layout",
