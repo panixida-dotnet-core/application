@@ -125,21 +125,30 @@ public sealed class ApplicationArchitectureAnalyzerTests
         diagnostics.Single(diagnostic => diagnostic.Id == "PANAPP014").GetMessage().ShouldContain("IPeopleReadRepository");
     }
 
-    [Fact(DisplayName = "Repository identifiers and contracts reject Domain enums and allow Application enums")]
-    public async Task Analyze_DistinguishesEnumOrigins_When_RepositoryUsesEnumTypes()
+    [Fact(DisplayName = "Repository contracts reject Domain enums and collections of identifiers")]
+    public async Task Analyze_DistinguishesTypeOrigins_When_RepositoriesUseEnumsAndCollections()
     {
         using var workspace = new ApplicationWorkspace();
         var domain = workspace.AddProject("Contracts.Domain");
-        workspace.AddDocument(domain, "DomainId.cs", "namespace Contracts.Domain; public enum DomainId { None }");
+        workspace.AddDocument(domain, "DomainTypes.cs", """
+            using System;
+            using System.Collections.Generic;
+            namespace Contracts.Domain;
+            public enum DomainId { None }
+            public sealed class DomainIds : List<Guid>;
+            """);
         var project = workspace.AddProject("Example.Application");
         workspace.AddReference(project, domain);
         var document = workspace.AddDocument(project, "Repositories.cs", """
+            using System;
+            using System.Collections.Generic;
             using System.Threading.Tasks;
             using Contracts.Domain;
             using PANiXiDA.Core.Application.Persistence;
             namespace Example.Application;
 
             public enum ReadId { None }
+            public sealed class ReadIds : List<Guid>;
             public interface IValidReadRepository : IReadRepository<ReadId>
             {
                 Task<ReadId?> Find(ReadId id);
@@ -148,12 +157,20 @@ public sealed class ApplicationArchitectureAnalyzerTests
             {
                 Task<DomainId> Find(DomainId? id);
             }
+            public interface ICollectionReadRepository : IReadRepository<Guid>
+            {
+                Task<ReadIds> Find();
+                Task<DomainIds> FindDomainIds();
+            }
             """);
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
-        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP006", "PANAPP007", "PANAPP008"]);
-        diagnostics.ShouldAllBe(diagnostic => diagnostic.GetMessage().Contains("Contracts.Domain.DomainId", StringComparison.Ordinal));
+        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP006", "PANAPP007", "PANAPP008", "PANAPP008"]);
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP008"
+            && diagnostic.GetMessage().Contains("found 'Contracts.Domain.DomainId'", StringComparison.Ordinal));
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP008"
+            && diagnostic.GetMessage().Contains("found 'Contracts.Domain.DomainIds'", StringComparison.Ordinal));
     }
 
     [Fact(DisplayName = "Repository naming honors the optional Abstractions layout")]

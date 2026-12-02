@@ -39,7 +39,7 @@ internal sealed class ReadSideContracts(Compilation compilation, ApplicationSymb
             ? task.TypeArguments[0]
             : type;
         if (unwrapped.SpecialType == SpecialType.System_Boolean
-            || (identifiers.Count > 0 && identifiers.All(identifier =>
+            || (!IsDomainType(unwrapped) && identifiers.Count > 0 && identifiers.All(identifier =>
                 IsRepositoryIdentifier(identifier) && IsIdentifierResult(unwrapped, identifier))))
         {
             return null;
@@ -121,7 +121,17 @@ internal sealed class ReadSideContracts(Compilation compilation, ApplicationSymb
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (type.TypeKind == TypeKind.Error || ApplicationSymbols.Implements(type, symbols.ReadModel))
+        if (type.TypeKind == TypeKind.Error)
+        {
+            return null;
+        }
+
+        if (IsDomainType(type))
+        {
+            return type;
+        }
+
+        if (ApplicationSymbols.Implements(type, symbols.ReadModel))
         {
             return null;
         }
