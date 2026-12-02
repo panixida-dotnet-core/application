@@ -60,9 +60,12 @@ public sealed class ReadSideContractsTests
     }
 
     [Theory(DisplayName = "Recursive result types terminate when collection elements repeat or expand")]
-    [InlineData("Chain<int>", true)]
-    [InlineData("Repeated", true)]
-    public async Task InvalidQueryResult_WhenCollectionRecurses_ReportsTheUnsupportedElement(string typeName, bool invalid)
+    [InlineData("Chain<int>", false, true)]
+    [InlineData("Repeated", false, true)]
+    [InlineData("Chain<int>", true, true)]
+    [InlineData("Repeated", true, false)]
+    public async Task InvalidType_WhenCollectionRecurses_ReportsTheUnsupportedElement(string typeName,
+        bool isInput, bool invalid)
     {
         var sample = await GetTypesAsync($$"""
             using System;
@@ -85,7 +88,9 @@ public sealed class ReadSideContractsTests
             """);
         var contracts = new ReadSideContracts(sample.Compilation, new ApplicationSymbols(sample.Compilation));
 
-        var result = contracts.InvalidQueryResult(sample.Type, ApplicationWorkspace.CancellationToken);
+        var result = isInput
+            ? contracts.InvalidInput(sample.Type, ApplicationWorkspace.CancellationToken)
+            : contracts.InvalidQueryResult(sample.Type, ApplicationWorkspace.CancellationToken);
 
         (result is not null).ShouldBe(invalid);
     }

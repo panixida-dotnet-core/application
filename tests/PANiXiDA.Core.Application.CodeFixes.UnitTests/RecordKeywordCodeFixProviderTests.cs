@@ -1,11 +1,29 @@
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeFixes;
+using Microsoft.CodeAnalysis.Text;
 
+using PANiXiDA.Core.Application.Analyzers.Architecture;
 using PANiXiDA.Core.Application.Tests.Shared;
 
 namespace PANiXiDA.Core.Application.CodeFixes.UnitTests;
 
 public sealed class RecordKeywordCodeFixProviderTests
 {
+    [Fact(DisplayName = "The record keyword fix skips diagnostics from an older snapshot")]
+    public async Task Fix_WhenDiagnosticIsStale_DoesNotEditTheReplacementDeclaration()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("First.Application");
+        var document = workspace.AddDocument(project, "Filter.cs", "public sealed record class FirstFilter;");
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldHaveSingleItem();
+        var edited = document.WithText(SourceText.From("public sealed record class OtherFilter;"));
+        var provider = new RecordKeywordCodeFixProvider();
+
+        var actions = await ApplicationWorkspace.ActionsAsync(edited, diagnostic, provider);
+
+        actions.ShouldBeEmpty();
+    }
+
     [Fact(DisplayName = "The record keyword fix leaves preprocessor directives in place")]
     public async Task Fix_WhenClassKeywordContainsADirective_OffersNoAction()
     {
@@ -24,6 +42,25 @@ public sealed class RecordKeywordCodeFixProviderTests
         var actions = await ApplicationWorkspace.ActionsAsync(document, diagnostic, provider);
 
         diagnostic.Id.ShouldBe("PAPPLICATION017");
+        actions.ShouldBeEmpty();
+    }
+
+    [Theory(DisplayName = "The record keyword fix applies only to the class keyword of a record")]
+    [InlineData("public class ItemFilter;", "class")]
+    [InlineData("public sealed record class ItemFilter;", "ItemFilter")]
+    public async Task Fix_WhenDiagnosticPointsAtAnotherToken_OffersNoAction(string source, string token)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("First.Application");
+        var document = workspace.AddDocument(project, "ItemFilter.cs", source);
+        var tree = await document.GetSyntaxTreeAsync(ApplicationWorkspace.CancellationToken);
+        var descriptor = new ApplicationArchitectureAnalyzer().SupportedDiagnostics.Single(rule => rule.Id == "PAPPLICATION017");
+        var span = new TextSpan(source.IndexOf(token, StringComparison.Ordinal), token.Length);
+        var diagnostic = Diagnostic.Create(descriptor, Location.Create(tree!, span), "ItemFilter");
+        var provider = new RecordKeywordCodeFixProvider();
+
+        var actions = await ApplicationWorkspace.ActionsAsync(document, diagnostic, provider);
+
         actions.ShouldBeEmpty();
     }
 

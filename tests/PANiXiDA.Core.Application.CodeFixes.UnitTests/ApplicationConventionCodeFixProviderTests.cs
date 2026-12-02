@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
 
 using PANiXiDA.Core.Application.SourceGenerators.Querying.Sorting;
 using PANiXiDA.Core.Application.Tests.Shared;
@@ -12,6 +13,21 @@ namespace PANiXiDA.Core.Application.CodeFixes.UnitTests;
 
 public sealed class ApplicationConventionCodeFixProviderTests
 {
+    [Fact(DisplayName = "A modifier fix skips diagnostics for an older source snapshot")]
+    public async Task Fix_WhenDiagnosticIsStale_DoesNotEditTheReplacementDeclaration()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "Filter.cs", "public record FirstFilter;");
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldHaveSingleItem();
+        var edited = document.WithText(SourceText.From("public record OtherFilter;"));
+        var provider = new ApplicationConventionCodeFixProvider();
+
+        var actions = await ApplicationWorkspace.ActionsAsync(edited, diagnostic, provider);
+
+        actions.ShouldBeEmpty();
+    }
+
     [Theory(DisplayName = "Fix All skips unsupported equivalence keys and diagnostics requiring manual changes")]
     [InlineData(null)]
     [InlineData("DifferentAction")]
@@ -120,6 +136,57 @@ public sealed class ApplicationConventionCodeFixProviderTests
         {
             var updated = await ApplicationWorkspace.ApplyAsync(actions.ShouldHaveSingleItem());
             (await ApplicationWorkspace.TextAsync(updated, document)).ShouldBe("public sealed partial record ItemFilter;");
+        }
+    }
+
+    [Theory(DisplayName = "Record shape fixes stay manual when sealing would change the type contract")]
+    [InlineData("public abstract record ItemFilter;")]
+    [InlineData("public record struct ItemFilter;")]
+    [InlineData("file record ItemFilter;")]
+    [InlineData("public record ItemFilter { public virtual int Version => 1; }")]
+    [InlineData("public record ItemFilter { protected int Version => 1; }")]
+    public async Task Fix_WhenRecordCannotSafelyBeSealed_LeavesTheDeclarationForManualCorrection(string source)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "ItemFilter.cs", source);
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldHaveSingleItem();
+        var provider = new ApplicationConventionCodeFixProvider();
+
+        var actions = await ApplicationWorkspace.ActionsAsync(document, diagnostic, provider);
+
+        diagnostic.Id.ShouldBe("PAPPLICATION005");
+        actions.ShouldBeEmpty();
+    }
+
+    [Theory(DisplayName = "A validator can be made public when every containing type is already public")]
+    [InlineData("public", true)]
+    [InlineData("internal", false)]
+    public async Task Fix_WhenAValidatorIsNested_PublishesItOnlyInAPublicContainer(string containerVisibility, bool offersFix)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application", "panixida_application.public_validators = true");
+        var document = workspace.AddDocument(project, "Container.cs", $$"""
+            using FluentValidation;
+            {{containerVisibility}} class Container
+            {
+                private sealed class ItemValidator : AbstractValidator<string>;
+            }
+            """);
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldHaveSingleItem();
+        var provider = new ApplicationConventionCodeFixProvider();
+
+        var actions = await ApplicationWorkspace.ActionsAsync(document, diagnostic, provider);
+
+        diagnostic.Id.ShouldBe("PAPPLICATION001");
+        if (offersFix)
+        {
+            var solution = await ApplicationWorkspace.ApplyAsync(actions.ShouldHaveSingleItem());
+            (await ApplicationWorkspace.TextAsync(solution, document)).ShouldContain("public sealed class ItemValidator");
+        }
+        else
+        {
+            actions.ShouldBeEmpty();
         }
     }
 

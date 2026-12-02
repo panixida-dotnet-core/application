@@ -145,6 +145,67 @@ public sealed class ApplicationArchitectureAnalyzerTests
         diagnostics.Single(item => item.Id == "PAPPLICATION013").Properties["ExpectedNamespace"].ShouldBe(expected);
     }
 
+    [Theory(DisplayName = "Query diagnostics highlight the handler for an inherited result contract")]
+    [InlineData("IInherited", "Evidence")]
+    [InlineData("IQueryHandler<LoadQuery, Result<string>>", "Result<string>")]
+    public async Task Analyze_WhenQueryResultIsUnsupported_ChoosesTheTypeArgumentOrHandlerLocation(string contract, string target)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "Evidence.cs", $$"""
+            using System.Threading;
+            using System.Threading.Tasks;
+            using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
+            using PANiXiDA.Core.Application.Messaging.Mediator.Handlers;
+            using PANiXiDA.Core.ResultPattern;
+            namespace Example.Application;
+            public sealed record LoadQuery : IQuery<Result<string>>;
+            public interface IInherited : IQueryHandler<LoadQuery, Result<string>>;
+            public sealed class Evidence : {{contract}}
+            {
+                public Task<Result<string>> HandleAsync(LoadQuery query, CancellationToken token) =>
+                    Task.FromResult(Result.Success(string.Empty));
+            }
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        var diagnostic = diagnostics.Single(item => item.Id == "PAPPLICATION009");
+        var text = await document.GetTextAsync(ApplicationWorkspace.CancellationToken);
+        text.ToString(diagnostic.Location.SourceSpan).ShouldBe(target);
+    }
+
+    [Theory(DisplayName = "A misplaced use case participant gets a rename only when its file gives the expected name")]
+    [InlineData("LoadHandler.cs", "LoadHandler")]
+    [InlineData("Evidence.cs", null)]
+    public async Task Analyze_WhenAHandlerHasNoRoleSuffix_UsesItsFileToDecideAName(string file, string? expected)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        workspace.AddDocument(project, "LoadCommand.cs", """
+            using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
+            using PANiXiDA.Core.ResultPattern;
+            namespace Example.Application;
+            public readonly record struct LoadCommand : ICommand<Result>;
+            """);
+        var document = workspace.AddDocument(project, file, """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using PANiXiDA.Core.Application.Messaging.Mediator.Handlers;
+            using PANiXiDA.Core.ResultPattern;
+            namespace Example.Application;
+            public sealed class Evidence : ICommandHandler<LoadCommand, Result>
+            {
+                public Task<Result> HandleAsync(LoadCommand command, CancellationToken token) => Task.FromResult(Result.Success());
+            }
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        var diagnostic = diagnostics.Single(item => item.Id == "PAPPLICATION003");
+        diagnostic.Properties["ExpectedName"].ShouldBe(expected);
+    }
+
     [Fact(DisplayName = "Read contracts distinguish primitive inputs, repository outputs and query payloads")]
     public async Task Analyze_ReportsUnsupportedLeafTypes_When_ReadContractsAreDeclared()
     {

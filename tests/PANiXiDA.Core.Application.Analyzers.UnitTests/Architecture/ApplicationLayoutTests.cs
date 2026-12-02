@@ -5,6 +5,23 @@ namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture;
 
 public sealed class ApplicationLayoutTests
 {
+    [Theory(DisplayName = "Repository feature inference follows the Abstractions option")]
+    [InlineData(null, false, null)]
+    [InlineData("", false, null)]
+    [InlineData("Items", true, null)]
+    [InlineData("Items", false, "Items")]
+    [InlineData("Items/Common/Abstractions", true, "Common")]
+    [InlineData("Items/Abstractions", true, "Items")]
+    public void RepositoryFeature_WhenFoldersAreKnown_UsesTheConfiguredLocation(string? location,
+        bool requireAbstractions, string? expected)
+    {
+        string[]? folders = location is "" ? [] : location?.Split('/');
+
+        var result = ApplicationLayout.RepositoryFeature(folders, requireAbstractions);
+
+        result.ShouldBe(expected);
+    }
+
     [Theory(DisplayName = "Namespace candidates use the project directory and verify valid C# folders")]
     [InlineData(@"C:\repo\App\", "c:/REPO/App/Items/Read/List/ListQuery.cs", "Example.Application.Items.Read.List")]
     [InlineData("/repo/App", "/repo/App/Items/Read/invalid-name/ListQuery.cs", null)]

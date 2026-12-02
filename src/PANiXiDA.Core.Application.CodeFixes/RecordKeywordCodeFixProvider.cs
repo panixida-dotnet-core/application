@@ -40,6 +40,11 @@ public sealed class RecordKeywordCodeFixProvider : CodeFixProvider
 
         foreach (var diagnostic in context.Diagnostics)
         {
+            if (diagnostic.Location.SourceTree != root.SyntaxTree || !root.FullSpan.Contains(diagnostic.Location.SourceSpan))
+            {
+                continue;
+            }
+
             var keyword = root.FindToken(diagnostic.Location.SourceSpan.Start);
             if (!keyword.IsKind(SyntaxKind.ClassKeyword) || keyword.Parent is not RecordDeclarationSyntax record
                 || keyword.LeadingTrivia.Concat(keyword.TrailingTrivia).Any(trivia => trivia.IsDirective))

@@ -34,7 +34,7 @@ internal static class ConventionEdits
         }
         else
         {
-            updated = await EditNameAsync(document, node, symbol, edit, cancellationToken).ConfigureAwait(false);
+            updated = await EditNameAsync(document, node, symbol, model.Compilation, edit, cancellationToken).ConfigureAwait(false);
         }
 
         if (updated is null)
@@ -93,7 +93,7 @@ internal static class ConventionEdits
         {
             var marker = compilation.GetTypeByMetadataName(ApplicationSymbols.ReadModelName);
             if (marker is null || !type.IsRecord || ApplicationSymbols.Implements(type, marker)
-                || !CanGenerateValidator(type, compilation, marker, cancellationToken)
+                || !CanGenerateValidator(type, marker, cancellationToken)
                 || (!type.IsSealed && await HasDerivedClassAsync(document, type, cancellationToken).ConfigureAwait(false)))
             {
                 return null;
@@ -103,12 +103,12 @@ internal static class ConventionEdits
                 SyntaxFactory.ParseTypeName("global::" + ApplicationSymbols.ReadModelName)));
         }
 
-        var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
-        return root is null ? null : document.WithSyntaxRoot(root.ReplaceNode(declaration, updated
+        var root = declaration.SyntaxTree.GetRoot(cancellationToken);
+        return document.WithSyntaxRoot(root.ReplaceNode(declaration, updated
             .WithLeadingTrivia(declaration.GetLeadingTrivia()).WithAdditionalAnnotations(Formatter.Annotation))).Project.Solution;
     }
 
-    private static async Task<Solution?> EditNameAsync(Document document, SyntaxNode node, ISymbol symbol, ConventionEdit edit,
+    private static async Task<Solution?> EditNameAsync(Document document, SyntaxNode node, ISymbol symbol, Compilation compilation, ConventionEdit edit,
         CancellationToken cancellationToken)
     {
         var solution = document.Project.Solution;
@@ -141,20 +141,13 @@ internal static class ConventionEdits
             return null;
         }
 
-        var compilation = await document.Project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
-        if (compilation is null
-            || !await CanChangeSortingNamesAsync(document, type, compilation, name, edit.Namespace, cancellationToken).ConfigureAwait(false))
+        if (!await CanChangeSortingNamesAsync(document, type, compilation, name, edit.Namespace, cancellationToken).ConfigureAwait(false))
         {
             return null;
         }
 
         var annotation = new SyntaxAnnotation();
-        var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
-        if (root is null)
-        {
-            return null;
-        }
-
+        var root = node.SyntaxTree.GetRoot(cancellationToken);
         document = document.WithSyntaxRoot(root.ReplaceNode(node, node.WithAdditionalAnnotations(annotation)));
         if (moveNamespace)
         {
@@ -340,7 +333,7 @@ internal static class ConventionEdits
         return true;
     }
 
-    private static bool CanGenerateValidator(INamedTypeSymbol model, Compilation compilation, INamedTypeSymbol marker,
+    private static bool CanGenerateValidator(INamedTypeSymbol model, INamedTypeSymbol marker,
         CancellationToken cancellationToken)
     {
         for (var type = model; type is not null; type = type.ContainingType)

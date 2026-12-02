@@ -71,7 +71,8 @@ public sealed class ApplicationConventionCodeFixProvider : CodeFixProvider
         }
 
         var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
-        if (root is null || !root.FullSpan.Contains(diagnostic.Location.SourceSpan))
+        if (root is null || diagnostic.Location.SourceTree != root.SyntaxTree
+            || !root.FullSpan.Contains(diagnostic.Location.SourceSpan))
         {
             return null;
         }
