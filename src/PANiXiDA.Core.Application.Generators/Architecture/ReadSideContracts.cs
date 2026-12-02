@@ -162,7 +162,7 @@ internal sealed class ReadSideContracts(Compilation compilation, ApplicationSymb
             }
 
             var elements = Elements(type).ToArray();
-            return elements.Length == 0 ? type : elements
+            return elements.Length == 0 ? type : elements.FirstOrDefault(IsDomainType) ?? elements
                 .Select(element => InvalidResult(element, allowCoreTypes, ancestors, cancellationToken))
                 .FirstOrDefault(invalid => invalid is not null);
         }
@@ -200,7 +200,8 @@ internal sealed class ReadSideContracts(Compilation compilation, ApplicationSymb
             return true;
         }
 
-        return CollectionElements(type).Any(element => ApplicationSymbols.Same(UnwrapNullable(element), identifier));
+        var elements = CollectionElements(type).ToArray();
+        return elements.Length > 0 && elements.All(element => ApplicationSymbols.Same(UnwrapNullable(element), identifier));
     }
 
     private bool IsResultWrapper(INamedTypeSymbol type)

@@ -149,6 +149,8 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
             public enum ReadId { None }
             public sealed class ReadIds : List<Guid>;
+            public interface INullableReadIds : IEnumerable<Guid>, IEnumerable<Guid?>;
+            public interface IMixedIds : IEnumerable<Guid>, IEnumerable<DomainId>;
             public interface IValidReadRepository : IReadRepository<ReadId>
             {
                 Task<ReadId?> Find(ReadId id);
@@ -160,17 +162,23 @@ public sealed class ApplicationArchitectureAnalyzerTests
             public interface ICollectionReadRepository : IReadRepository<Guid>
             {
                 Task<ReadIds> Find();
+                Task<INullableReadIds> FindNullableIds();
+                Task<IMixedIds> FindMixedIds();
                 Task<DomainIds> FindDomainIds();
             }
             """);
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
-        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PANAPP006", "PANAPP007", "PANAPP008", "PANAPP008"]);
+        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(
+            ["PANAPP006", "PANAPP007", "PANAPP008", "PANAPP008", "PANAPP008"]);
         diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP008"
             && diagnostic.GetMessage().Contains("found 'Contracts.Domain.DomainId'", StringComparison.Ordinal));
         diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP008"
             && diagnostic.GetMessage().Contains("found 'Contracts.Domain.DomainIds'", StringComparison.Ordinal));
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PANAPP008"
+            && diagnostic.GetMessage().Contains("FindMixedIds", StringComparison.Ordinal)
+            && diagnostic.GetMessage().Contains("found 'Contracts.Domain.DomainId'", StringComparison.Ordinal));
     }
 
     [Fact(DisplayName = "Repository naming honors the optional Abstractions layout")]
