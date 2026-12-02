@@ -112,20 +112,24 @@ internal static class ConventionEdits
         CancellationToken cancellationToken)
     {
         var solution = document.Project.Solution;
+        var readRepository = compilation.GetTypeByMetadataName(ApplicationSymbols.ReadRepositoryName);
+        if (symbol is IParameterSymbol parameter)
+        {
+            return edit.Name is not null && edit.Namespace is null
+                && ApplicationSymbols.Implements(parameter.Type, readRepository)
+                && ApplicationSymbols.RepositoryParameterName(parameter.Type) is { } parameterName
+                && CanRenameParameter(parameter, parameterName)
+                ? await Renamer.RenameSymbolAsync(solution, parameter, default(SymbolRenameOptions), parameterName, cancellationToken)
+                    .ConfigureAwait(false)
+                : null;
+        }
+
         var rename = edit.Name is { } expectedName && expectedName != symbol.Name;
         var moveNamespace = edit.Namespace is { } expectedNamespace
             && expectedNamespace != symbol.ContainingNamespace.ToDisplayString();
         if (!rename && !moveNamespace)
         {
             return null;
-        }
-
-        if (symbol is IParameterSymbol parameter)
-        {
-            return rename && !moveNamespace && CanRenameParameter(parameter, edit.Name!)
-                ? await Renamer.RenameSymbolAsync(solution, parameter, default(SymbolRenameOptions), edit.Name!, cancellationToken)
-                    .ConfigureAwait(false)
-                : null;
         }
 
         if (symbol is not INamedTypeSymbol type || type.IsFileLocal)
@@ -173,7 +177,7 @@ internal static class ConventionEdits
             document = solution.GetDocument(document.Id)!;
         }
 
-        if (rename && ApplicationSymbols.Implements(type, new ApplicationSymbols(compilation).ReadRepository)
+        if (rename && ApplicationSymbols.Implements(type, readRepository)
             && type.TypeKind == TypeKind.Interface
             && ApplicationSymbols.RepositoryParameterName(type) is { } oldParameterName)
         {

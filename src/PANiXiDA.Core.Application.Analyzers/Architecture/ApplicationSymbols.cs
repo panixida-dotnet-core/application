@@ -6,6 +6,7 @@ namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 internal sealed class ApplicationSymbols(Compilation compilation)
 {
     internal const string ReadModelName = ApplicationConventions.ReadModelName;
+    internal const string ReadRepositoryName = CoreAssembly + ".Persistence.IReadRepository`1";
     internal const string ApplicationSuffix = ".Application";
     internal const string SortingValidatorName = CoreAssembly + ".Querying.Sorting.SortingParametersValidator";
     internal const string FeatureLayoutOption = "panixida_application.feature_layout";
@@ -19,7 +20,7 @@ internal sealed class ApplicationSymbols(Compilation compilation)
     internal INamedTypeSymbol? Validator { get; } = compilation.GetTypeByMetadataName("FluentValidation.IValidator`1");
     internal INamedTypeSymbol? AbstractValidator { get; } = compilation.GetTypeByMetadataName("FluentValidation.AbstractValidator`1");
     internal INamedTypeSymbol? SortingValidator { get; } = compilation.GetTypeByMetadataName(SortingValidatorName);
-    internal INamedTypeSymbol? ReadRepository { get; } = compilation.GetTypeByMetadataName(CoreAssembly + ".Persistence.IReadRepository`1");
+    internal INamedTypeSymbol? ReadRepository { get; } = compilation.GetTypeByMetadataName(ReadRepositoryName);
     internal INamedTypeSymbol? ReadModel { get; } = compilation.GetTypeByMetadataName(ReadModelName);
     internal INamedTypeSymbol? Filter { get; } = compilation.GetTypeByMetadataName(CoreAssembly + ".Querying.Filtering.IFilter");
     internal INamedTypeSymbol? AggregateRoot { get; } = compilation.GetTypeByMetadataName("PANiXiDA.Core.Domain.AggregateRoots.IAggregateRoot");

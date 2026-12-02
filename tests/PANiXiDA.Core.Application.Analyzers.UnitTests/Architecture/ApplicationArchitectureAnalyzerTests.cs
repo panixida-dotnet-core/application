@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 using PANiXiDA.Core.Application.Analyzers.Architecture;
 using PANiXiDA.Core.Application.Tests.Shared;
@@ -31,6 +32,24 @@ public sealed class ApplicationArchitectureAnalyzerTests
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(withoutContracts);
 
         diagnostics.ShouldBeEmpty();
+    }
+
+    [Fact(DisplayName = "Implicit top-level program symbols do not hide diagnostics on explicit Application types")]
+    public async Task Analyze_WhenApplicationHasTopLevelStatements_OnlyReportsExplicitTypes()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "Program.cs", """
+            System.Console.WriteLine("Ready");
+            public class ItemFilter;
+            """);
+        var options = ((CSharpCompilationOptions)document.Project.CompilationOptions!).WithOutputKind(OutputKind.ConsoleApplication);
+        var application = document.Project.WithCompilationOptions(options);
+
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(application)).ShouldHaveSingleItem();
+
+        diagnostic.Id.ShouldBe("PAPPLICATION005");
+        diagnostic.GetMessage().ShouldContain("ItemFilter");
     }
 
     [Fact(DisplayName = "Generated validators are checked for visibility and sealing without applying source layout rules")]
@@ -103,6 +122,30 @@ public sealed class ApplicationArchitectureAnalyzerTests
         var diagnostic = matching.Last();
         var text = await document.GetTextAsync(ApplicationWorkspace.CancellationToken);
         text.ToString(diagnostic.Location.SourceSpan).ShouldBe(location);
+    }
+
+    [Fact(DisplayName = "Invalid repository identifiers are located in the part that declares the contract")]
+    public async Task Analyze_WhenRepositoryIsPartial_HighlightsTheContractInItsDeclaringFile()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        workspace.AddDocument(project, "IItemsReadRepository.cs", """
+            namespace Example.Application;
+            public partial interface IItemsReadRepository;
+            """);
+        var declaration = workspace.AddDocument(project, "IItemsReadRepository.Contract.cs", """
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application;
+            public readonly record struct Token;
+            public partial interface IItemsReadRepository : IReadRepository<Token>;
+            """);
+
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(declaration.Project)).ShouldHaveSingleItem();
+
+        diagnostic.Id.ShouldBe("PAPPLICATION006");
+        diagnostic.Location.SourceTree!.FilePath.ShouldBe(declaration.FilePath);
+        var text = await declaration.GetTextAsync(ApplicationWorkspace.CancellationToken);
+        text.ToString(diagnostic.Location.SourceSpan).ShouldBe("Token");
     }
 
     [Fact(DisplayName = "Repository naming reports that the matching Domain assembly contains no aggregates")]
@@ -204,6 +247,42 @@ public sealed class ApplicationArchitectureAnalyzerTests
 
         var diagnostic = diagnostics.Single(item => item.Id == "PAPPLICATION003");
         diagnostic.Properties["ExpectedName"].ShouldBe(expected);
+    }
+
+    [Fact(DisplayName = "A validator with a covariant constraint satisfies matching closed request handlers")]
+    public async Task Analyze_WhenGenericValidatorUsesCovariance_ReportsOnlyTheIncompatibleHandler()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "FindQuery.cs", """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using FluentValidation;
+            using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
+            using PANiXiDA.Core.Application.Messaging.Mediator.Handlers;
+            using PANiXiDA.Core.Application.Storage.Models;
+            using PANiXiDA.Core.ResultPattern;
+            namespace Example.Application;
+            public sealed record FindQuery<T> : IQuery<Result<FileMetadata>>;
+            public sealed class FindQueryValidator<T> : AbstractValidator<FindQuery<T>> where T : IEnumerable<object>;
+            public sealed class FindStringsHandler : IQueryHandler<FindQuery<List<string>>, Result<FileMetadata>>
+            {
+                public Task<Result<FileMetadata>> HandleAsync(FindQuery<List<string>> query, CancellationToken token) =>
+                    throw new NotImplementedException();
+            }
+            public sealed class FindNumbersHandler : IQueryHandler<FindQuery<List<int>>, Result<FileMetadata>>
+            {
+                public Task<Result<FileMetadata>> HandleAsync(FindQuery<List<int>> query, CancellationToken token) =>
+                    throw new NotImplementedException();
+            }
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        var missingValidator = diagnostics.Single(item => item.Id == "PAPPLICATION016");
+        missingValidator.GetMessage().ShouldContain("FindNumbersHandler");
     }
 
     [Fact(DisplayName = "Read contracts distinguish primitive inputs, repository outputs and query payloads")]

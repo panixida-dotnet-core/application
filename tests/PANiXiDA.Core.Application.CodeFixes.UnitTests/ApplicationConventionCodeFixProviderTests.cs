@@ -28,6 +28,34 @@ public sealed class ApplicationConventionCodeFixProviderTests
         actions.ShouldBeEmpty();
     }
 
+    [Fact(DisplayName = "A constructor parameter fix escapes a target name that is a C# keyword")]
+    public async Task Fix_WhenRepositoryNameProducesAKeyword_EscapesTheNameAndItsReferences()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "Consumer.cs", """
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application;
+            public interface IClass : IReadRepository<System.Guid>;
+            public sealed class Consumer(IClass repo)
+            {
+                public IClass Repository { get; } = repo;
+                public static Consumer Create(IClass repository) => new(repo: repository);
+            }
+            """);
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldHaveSingleItem();
+        var provider = new ApplicationConventionCodeFixProvider();
+
+        var action = (await ApplicationWorkspace.ActionsAsync(document, diagnostic, provider)).ShouldHaveSingleItem();
+        var solution = await ApplicationWorkspace.ApplyAsync(action);
+
+        diagnostic.Id.ShouldBe("PAPPLICATION015");
+        var updated = await ApplicationWorkspace.TextAsync(solution, document);
+        updated.ShouldContain("IClass @class");
+        updated.ShouldContain("= @class;");
+        updated.ShouldContain("new(@class: repository)");
+    }
+
     [Theory(DisplayName = "Fix All skips unsupported equivalence keys and diagnostics requiring manual changes")]
     [InlineData(null)]
     [InlineData("DifferentAction")]
@@ -44,6 +72,81 @@ public sealed class ApplicationConventionCodeFixProviderTests
         var action = await provider.GetFixAllProvider().GetFixAsync(context);
 
         action.ShouldBeNull();
+    }
+
+    [Fact(DisplayName = "Fix All applies multiple compatible changes to the same declaration")]
+    public async Task FixAll_WhenReadModelNeedsSealingAndAMarker_AppliesBothChanges()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var safe = workspace.AddDocument(project, "ItemReadModel.cs", "public record ItemReadModel;");
+        var manual = workspace.AddDocument(project, "LegacyReadModel.cs", "public class LegacyReadModel;");
+        safe = workspace.Current.GetDocument(safe.Id)!;
+        var provider = new ApplicationConventionCodeFixProvider();
+        var context = new FixAllContext(safe, provider, FixAllScope.Solution, null, provider.FixableDiagnosticIds,
+            new ApplicationWorkspace.SolutionDiagnostics(), ApplicationWorkspace.CancellationToken);
+
+        var action = await provider.GetFixAllProvider().GetFixAsync(context);
+        action.ShouldNotBeNull();
+        var solution = await ApplicationWorkspace.ApplyAsync(action);
+
+        (await ApplicationWorkspace.TextAsync(solution, safe)).ShouldContain("public sealed record ItemReadModel :");
+        (await ApplicationWorkspace.TextAsync(solution, safe)).ShouldContain(".IReadModel");
+        (await ApplicationWorkspace.TextAsync(solution, manual)).ShouldBe("public class LegacyReadModel;");
+        (await ApplicationWorkspace.DiagnosticsAsync(solution.GetProject(project.Id)!))
+            .ShouldAllBe(item => item.Location.SourceTree!.FilePath == manual.FilePath);
+    }
+
+    [Fact(DisplayName = "Fix All uses the renamed repository type when fixing injected parameter names")]
+    public async Task FixAll_WhenARepositoryAndItsParameterAreRenamed_UsesTheFinalRepositoryName()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var domain = workspace.AddProject("Example.Domain");
+        workspace.AddDocument(domain, "Person.cs", """
+            using System.Collections.Generic;
+            using PANiXiDA.Core.Domain.AggregateRoots;
+            using PANiXiDA.Core.Domain.DomainEvents;
+            namespace Example.Domain;
+            public sealed class Person : IAggregateRoot
+            {
+                public IReadOnlyCollection<DomainEvent> GetDomainEvents() => [];
+                public void ClearDomainEvents() { }
+            }
+            """);
+        var application = workspace.AddProject("Example.Application");
+        var host = workspace.AddProject("Example.Host");
+        workspace.AddReference(application, domain);
+        workspace.AddReference(host, application);
+        var repository = workspace.AddDocument(application, "People/IPeopleReadRepository.cs", """
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application.People;
+            public interface IPersonReadRepository : IReadRepository<System.Guid>;
+            public sealed class Consumer(IPersonReadRepository repo)
+            {
+                public object Repository { get; } = repo;
+            }
+            """);
+        var usage = workspace.AddDocument(host, "Factory.cs", """
+            using Example.Application.People;
+            public sealed class Factory
+            {
+                public Consumer Create(IPersonReadRepository repository) => new(repo: repository);
+            }
+            """);
+        repository = workspace.Current.GetDocument(repository.Id)!;
+        var provider = new ApplicationConventionCodeFixProvider();
+        var context = new FixAllContext(repository, provider, FixAllScope.Solution, null, ["PAPPLICATION014", "PAPPLICATION015"],
+            new ApplicationWorkspace.SolutionDiagnostics(), ApplicationWorkspace.CancellationToken);
+
+        var action = await provider.GetFixAllProvider().GetFixAsync(context);
+        action.ShouldNotBeNull();
+        var solution = await ApplicationWorkspace.ApplyAsync(action);
+
+        var repositoryText = await ApplicationWorkspace.TextAsync(solution, repository);
+        repositoryText.ShouldContain("IPeopleReadRepository peopleReadRepository");
+        repositoryText.ShouldContain("= peopleReadRepository;");
+        (await ApplicationWorkspace.TextAsync(solution, usage)).ShouldContain("new(peopleReadRepository: repository)");
+        (await ApplicationWorkspace.DiagnosticsAsync(solution.GetProject(application.Id)!)).ShouldBeEmpty();
     }
 
     [Theory(DisplayName = "The read model marker is skipped when it would generate a colliding validator")]

@@ -69,7 +69,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
             _featureLayout = featureLayout;
             _abstractions = abstractions;
             _participants = new Lazy<UseCaseParticipants>(() => new UseCaseParticipants(
-                ApplicationSymbols.Types(compilation.Assembly.GlobalNamespace, cancellationToken), symbols));
+                (CSharpCompilation)compilation, ApplicationSymbols.Types(compilation.Assembly.GlobalNamespace, cancellationToken), symbols));
             _aggregateFeatures = new Lazy<string[]?>(() => GetAggregateFeatures(compilation, cancellationToken));
         }
 
@@ -555,11 +555,13 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
 
     private sealed class UseCaseParticipants
     {
+        private readonly CSharpCompilation _compilation;
         private readonly Dictionary<ITypeSymbol, List<Participant>> _handlers = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<ITypeSymbol, List<Participant>> _validators = new(SymbolEqualityComparer.Default);
 
-        internal UseCaseParticipants(IEnumerable<INamedTypeSymbol> types, ApplicationSymbols symbols)
+        internal UseCaseParticipants(CSharpCompilation compilation, IEnumerable<INamedTypeSymbol> types, ApplicationSymbols symbols)
         {
+            _compilation = compilation;
             foreach (var type in types.Where(ApplicationSymbols.IsConcreteClass))
             {
                 Index(_handlers, type, symbols.RequestHandlers(type));
@@ -577,10 +579,10 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
             return Find(_validators, request);
         }
 
-        private static IReadOnlyList<INamedTypeSymbol> Find(Dictionary<ITypeSymbol, List<Participant>> index, ITypeSymbol request)
+        private IReadOnlyList<INamedTypeSymbol> Find(Dictionary<ITypeSymbol, List<Participant>> index, ITypeSymbol request)
         {
             return index.TryGetValue(request.OriginalDefinition, out var participants)
-                ? participants.Where(participant => RequestTypeMatcher.Matches(participant.Request, request))
+                ? participants.Where(participant => RequestTypeMatcher.Matches(_compilation, participant.Request, request))
                     .Select(participant => participant.Type).Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).ToArray()
                 : [];
         }

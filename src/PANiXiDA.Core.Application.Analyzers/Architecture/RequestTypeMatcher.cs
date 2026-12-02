@@ -1,10 +1,11 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 internal static class RequestTypeMatcher
 {
-    internal static bool Matches(ITypeSymbol pattern, ITypeSymbol request)
+    internal static bool Matches(CSharpCompilation compilation, ITypeSymbol pattern, ITypeSymbol request)
     {
         if (ApplicationSymbols.Same(pattern, request))
         {
@@ -12,23 +13,18 @@ internal static class RequestTypeMatcher
         }
 
         var bindings = new Dictionary<ITypeParameterSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
-        return Match(pattern, request, bindings, infer: true)
-            && bindings.All(binding => SatisfiesConstraints(binding.Key, binding.Value, bindings));
+        return Match(pattern, request, bindings)
+            && bindings.All(binding => SatisfiesConstraints(compilation, binding.Key, binding.Value, bindings));
     }
 
     private static bool Match(ITypeSymbol pattern, ITypeSymbol actual,
-        Dictionary<ITypeParameterSymbol, ITypeSymbol> bindings, bool infer)
+        Dictionary<ITypeParameterSymbol, ITypeSymbol> bindings)
     {
         if (pattern is ITypeParameterSymbol parameter)
         {
             if (bindings.TryGetValue(parameter, out var bound))
             {
                 return ApplicationSymbols.Same(bound, actual);
-            }
-
-            if (!infer)
-            {
-                return ApplicationSymbols.Same(parameter, actual);
             }
 
             bindings.Add(parameter, actual);
@@ -38,22 +34,22 @@ internal static class RequestTypeMatcher
         if (pattern is IArrayTypeSymbol array)
         {
             return actual is IArrayTypeSymbol matched && array.Rank == matched.Rank
-                && Match(array.ElementType, matched.ElementType, bindings, infer);
+                && Match(array.ElementType, matched.ElementType, bindings);
         }
 
         if (pattern is INamedTypeSymbol named && actual is INamedTypeSymbol match)
         {
             return ApplicationSymbols.Same(named.OriginalDefinition, match.OriginalDefinition)
                 && (named.ContainingType is not { } containing
-                    || match.ContainingType is { } actualContaining && Match(containing, actualContaining, bindings, infer))
-                && named.TypeArguments.Zip(match.TypeArguments, (expected, found) => Match(expected, found, bindings, infer))
+                    || match.ContainingType is { } actualContaining && Match(containing, actualContaining, bindings))
+                && named.TypeArguments.Zip(match.TypeArguments, (expected, found) => Match(expected, found, bindings))
                     .All(matches => matches);
         }
 
         return ApplicationSymbols.Same(pattern, actual);
     }
 
-    private static bool SatisfiesConstraints(ITypeParameterSymbol parameter, ITypeSymbol argument,
+    private static bool SatisfiesConstraints(CSharpCompilation compilation, ITypeParameterSymbol parameter, ITypeSymbol argument,
         Dictionary<ITypeParameterSymbol, ITypeSymbol> bindings)
     {
         var argumentParameter = argument as ITypeParameterSymbol;
@@ -74,9 +70,31 @@ internal static class RequestTypeMatcher
             return false;
         }
 
-        return parameter.ConstraintTypes.All(constraint =>
-            ConstraintCandidates(argument, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default))
-                .Any(candidate => Match(constraint, candidate, bindings, infer: false)));
+        foreach (var constraint in parameter.ConstraintTypes)
+        {
+            var required = Substitute(compilation, constraint, bindings);
+            if (!SatisfiesTypeConstraint(compilation, argument, required, nullable))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool SatisfiesTypeConstraint(CSharpCompilation compilation, ITypeSymbol argument, ITypeSymbol required, bool nullable)
+    {
+        var conversion = compilation.ClassifyConversion(argument, required);
+        if (conversion.IsImplicit && (conversion.IsIdentity || conversion.IsReference || conversion.IsBoxing && !nullable))
+        {
+            return true;
+        }
+
+        return argument.IsRefLikeType && required.TypeKind == TypeKind.Interface && argument.AllInterfaces.Any(contract =>
+        {
+            var interfaceConversion = compilation.ClassifyConversion(contract, required);
+            return interfaceConversion.IsImplicit && (interfaceConversion.IsIdentity || interfaceConversion.IsReference);
+        });
     }
 
     private static bool HasPublicConstructor(ITypeSymbol type)
@@ -100,29 +118,36 @@ internal static class RequestTypeMatcher
             || argumentParameter.ConstraintTypes.Any(constraint => constraint.IsReferenceType && constraint.NullableAnnotation == NullableAnnotation.NotAnnotated);
     }
 
-    private static IEnumerable<ITypeSymbol> ConstraintCandidates(ITypeSymbol type, HashSet<ITypeSymbol> visited)
+    private static ITypeSymbol Substitute(CSharpCompilation compilation, ITypeSymbol type,
+        Dictionary<ITypeParameterSymbol, ITypeSymbol> bindings)
     {
-        if (!visited.Add(type))
+        if (type is ITypeParameterSymbol parameter && bindings.TryGetValue(parameter, out var bound))
         {
-            yield break;
+            return type.NullableAnnotation == NullableAnnotation.Annotated ? bound.WithNullableAnnotation(NullableAnnotation.Annotated) : bound;
         }
 
-        for (var candidate = type; candidate is not null; candidate = candidate.BaseType)
+        if (type is IArrayTypeSymbol array)
         {
-            yield return candidate;
+            var element = Substitute(compilation, array.ElementType, bindings);
+            return compilation.CreateArrayTypeSymbol(element, array.Rank, element.NullableAnnotation);
         }
 
-        foreach (var contract in type.AllInterfaces)
+        if (type is not INamedTypeSymbol { TypeKind: not TypeKind.Error } named)
         {
-            yield return contract;
+            return type;
         }
 
-        if (type is ITypeParameterSymbol parameter)
+        var definition = named.ConstructedFrom;
+        if (named.ContainingType is { } containing
+            && Substitute(compilation, containing, bindings) is INamedTypeSymbol target
+            && !ApplicationSymbols.Same(containing, target))
         {
-            foreach (var candidate in parameter.ConstraintTypes.SelectMany(constraint => ConstraintCandidates(constraint, visited)))
-            {
-                yield return candidate;
-            }
+            definition = target.GetTypeMembers(named.Name, named.Arity)
+                .FirstOrDefault(member => ApplicationSymbols.Same(member.OriginalDefinition, named.OriginalDefinition)) ?? definition;
         }
+
+        return named.Arity == 0
+            ? definition
+            : definition.Construct(named.TypeArguments.Select(argument => Substitute(compilation, argument, bindings)).ToArray());
     }
 }

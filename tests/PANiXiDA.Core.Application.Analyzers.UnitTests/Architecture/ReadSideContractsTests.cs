@@ -8,6 +8,18 @@ namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture;
 
 public sealed class ReadSideContractsTests
 {
+    [Fact(DisplayName = "Unresolved result types are ignored until the compiler can bind their symbols")]
+    public async Task InvalidQueryResult_WhenTypeIsUnresolved_WaitsForCompilation()
+    {
+        var sample = await GetTypesAsync("public class Sample { public Unknown Value; }", allowUnresolvedType: true);
+        var contracts = new ReadSideContracts(sample.Compilation, new ApplicationSymbols(sample.Compilation));
+
+        var invalid = contracts.InvalidQueryResult(sample.Type, ApplicationWorkspace.CancellationToken);
+
+        sample.Type.TypeKind.ShouldBe(TypeKind.Error);
+        invalid.ShouldBeNull();
+    }
+
     [Theory(DisplayName = "Repository inputs distinguish stateless infrastructure contracts from Application query markers")]
     [InlineData("PANiXiDA.Core.Application.Querying.Filtering.IFilter", true)]
     [InlineData("PANiXiDA.Core.Application.Messaging.Mediator.Contracts.IRequest<PANiXiDA.Core.ResultPattern.Result>", false)]
@@ -95,7 +107,7 @@ public sealed class ReadSideContractsTests
         (result is not null).ShouldBe(invalid);
     }
 
-    private static async Task<(Compilation Compilation, ITypeSymbol Type)> GetTypesAsync(string source)
+    private static async Task<(Compilation Compilation, ITypeSymbol Type)> GetTypesAsync(string source, bool allowUnresolvedType = false)
     {
         using var workspace = new ApplicationWorkspace();
         var project = workspace.AddProject("Example.Application");
@@ -103,9 +115,12 @@ public sealed class ReadSideContractsTests
         var options = ((CSharpCompilationOptions)document.Project.CompilationOptions!).WithAllowUnsafe(true);
         var compilation = await document.Project.WithCompilationOptions(options)
             .GetCompilationAsync(ApplicationWorkspace.CancellationToken);
-        compilation!.GetDiagnostics(ApplicationWorkspace.CancellationToken)
-            .ShouldNotContain(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-        var sample = compilation.GetTypeByMetadataName("Sample")!;
+        if (!allowUnresolvedType)
+        {
+            compilation!.GetDiagnostics(ApplicationWorkspace.CancellationToken)
+                .ShouldNotContain(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        }
+        var sample = compilation!.GetTypeByMetadataName("Sample")!;
         var member = sample.GetMembers("Value").OfType<IFieldSymbol>().ShouldHaveSingleItem();
         return (compilation, member.Type);
     }
