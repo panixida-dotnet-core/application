@@ -7,6 +7,24 @@ namespace PANiXiDA.Core.Application.CodeFixes.UnitTests;
 
 public sealed class NamespaceReferenceEditsTests
 {
+    [Fact(DisplayName = "Namespace tracking leaves an unqualified outer type for Roslyn to resolve")]
+    public async Task Track_WhenTheTypeQualifiesANestedType_LeavesTheOuterNameUnannotated()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var container = workspace.AddDocument(project, "Container.cs", """
+            public class Container { public class Nested; }
+            public class Consumer { public Container.Nested Value { get; } = new(); }
+            """);
+        var compilation = await container.Project.GetCompilationAsync(ApplicationWorkspace.CancellationToken);
+        var symbol = compilation!.GetTypeByMetadataName("Container")!;
+
+        var tracked = await NamespaceReferenceEdits.TrackAsync(container.Project.Solution, symbol,
+            ApplicationWorkspace.CancellationToken);
+
+        tracked.Solution.ShouldBeSameAs(container.Project.Solution);
+    }
+
     [Theory(DisplayName = "Qualified reference repair rewrites names only when their original binding changed")]
     [InlineData(false)]
     [InlineData(true)]

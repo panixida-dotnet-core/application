@@ -41,9 +41,15 @@ public sealed class ApplicationConventionCodeFixProvider : CodeFixProvider
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
+        var root = await ConventionEdits.GetEditableRootAsync(context.Document, context.CancellationToken).ConfigureAwait(false);
+        if (root is null)
+        {
+            return;
+        }
+
         foreach (var diagnostic in context.Diagnostics)
         {
-            if (await GetCandidateAsync(context.Document, diagnostic, context.CancellationToken).ConfigureAwait(false) is not { } candidate)
+            if (GetCandidate(root, diagnostic) is not { } candidate)
             {
                 continue;
             }
@@ -63,22 +69,16 @@ public sealed class ApplicationConventionCodeFixProvider : CodeFixProvider
         }
     }
 
-    private static async Task<Candidate?> GetCandidateAsync(Document document, Diagnostic diagnostic, CancellationToken cancellationToken)
+    private static Candidate? GetCandidate(SyntaxNode root, Diagnostic diagnostic)
     {
-        if (!ConventionEdit.TryCreate(diagnostic, out var edit) || document is SourceGeneratedDocument)
-        {
-            return null;
-        }
-
-        var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
-        if (root is null || diagnostic.Location.SourceTree != root.SyntaxTree
+        if (!ConventionEdit.TryCreate(diagnostic, out var edit) || diagnostic.Location.SourceTree != root.SyntaxTree
             || !root.FullSpan.Contains(diagnostic.Location.SourceSpan))
         {
             return null;
         }
 
         var token = root.FindToken(diagnostic.Location.SourceSpan.Start);
-        var node = token.Parent?.AncestorsAndSelf()
+        var node = token.Parent!.AncestorsAndSelf()
             .FirstOrDefault(candidate => candidate is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax or ParameterSyntax);
         return node is null ? null : new Candidate(node, edit);
     }
@@ -89,11 +89,34 @@ public sealed class ApplicationConventionCodeFixProvider : CodeFixProvider
         internal ConventionEdit Edit { get; } = edit;
     }
 
-    private sealed class TrackedEdit(DocumentId documentId, SyntaxAnnotation annotation, ConventionEdit edit)
+    internal sealed class TrackedEdit(DocumentId documentId, SyntaxAnnotation annotation, ConventionEdit edit)
     {
         internal DocumentId DocumentId { get; } = documentId;
         internal SyntaxAnnotation Annotation { get; } = annotation;
         internal ConventionEdit Edit { get; } = edit;
+    }
+
+    internal static async Task<Solution?> ApplyEditsAsync(Solution solution, List<TrackedEdit> edits, CancellationToken cancellationToken)
+    {
+        var changed = false;
+        foreach (var item in edits.OrderBy(item => item.Edit.Order))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var document = solution.GetDocument(item.DocumentId)!;
+            var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
+            if (root!.GetAnnotatedNodes(item.Annotation).SingleOrDefault() is not { } node)
+            {
+                continue;
+            }
+
+            if (await ConventionEdits.ApplyAsync(document, node, item.Edit, cancellationToken).ConfigureAwait(false) is { } updated)
+            {
+                solution = updated;
+                changed = true;
+            }
+        }
+
+        return changed ? solution : null;
     }
 
     private sealed class ConventionFixAll : FixAllProvider
@@ -114,7 +137,7 @@ public sealed class ApplicationConventionCodeFixProvider : CodeFixProvider
                 .GroupBy(diagnostic => diagnostic.Location.SourceTree))
             {
                 if (context.Solution.GetDocument(group.Key) is not { } document
-                    || await document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false) is not { } root)
+                    || await ConventionEdits.GetEditableRootAsync(document, context.CancellationToken).ConfigureAwait(false) is not { } root)
                 {
                     continue;
                 }
@@ -122,7 +145,7 @@ public sealed class ApplicationConventionCodeFixProvider : CodeFixProvider
                 var annotations = new Dictionary<SyntaxNode, SyntaxAnnotation>();
                 foreach (var diagnostic in group.OrderBy(diagnostic => diagnostic.Location.SourceSpan.Start))
                 {
-                    if (await GetCandidateAsync(document, diagnostic, context.CancellationToken).ConfigureAwait(false) is not { } candidate)
+                    if (GetCandidate(root, diagnostic) is not { } candidate)
                     {
                         continue;
                     }
@@ -151,30 +174,6 @@ public sealed class ApplicationConventionCodeFixProvider : CodeFixProvider
 
             var updatedSolution = await ApplyEditsAsync(solution, edits, context.CancellationToken).ConfigureAwait(false);
             return updatedSolution is null ? null : CodeAction.Create(Title, _ => Task.FromResult(updatedSolution), EquivalenceKey);
-        }
-
-        private static async Task<Solution?> ApplyEditsAsync(Solution solution, List<TrackedEdit> edits, CancellationToken cancellationToken)
-        {
-            var changed = false;
-            foreach (var item in edits.OrderBy(item => item.Edit.Order))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var document = solution.GetDocument(item.DocumentId);
-                if (document is null
-                    || await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false) is not { } root
-                    || root.GetAnnotatedNodes(item.Annotation).SingleOrDefault() is not { } node)
-                {
-                    continue;
-                }
-
-                if (await ConventionEdits.ApplyAsync(document, node, item.Edit, cancellationToken).ConfigureAwait(false) is { } updated)
-                {
-                    solution = updated;
-                    changed = true;
-                }
-            }
-
-            return changed ? solution : null;
         }
 
         private static async Task<ImmutableArray<Diagnostic>> GetDiagnosticsAsync(FixAllContext context)

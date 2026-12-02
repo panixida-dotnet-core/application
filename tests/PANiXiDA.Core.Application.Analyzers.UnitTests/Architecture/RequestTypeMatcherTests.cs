@@ -8,6 +8,27 @@ namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture;
 
 public sealed class RequestTypeMatcherTests
 {
+    [Theory(DisplayName = "Generic matching preserves the types of dynamic and nested declarations")]
+    [InlineData("Pair<dynamic, T>", "Pair<string, int>", false)]
+    [InlineData("Pair<string, T>", "Pair<object, int>", false)]
+    [InlineData("Pair<dynamic, T>", "Pair<dynamic, int>", true)]
+    [InlineData("Outer<T>.Inner<T>", "Outer<int>.Other<int>", false)]
+    public async Task Matches_WhenConstructedTypesHaveDifferentShapes_ChecksEveryComponent(string pattern, string request, bool matches)
+    {
+        var source = $$"""
+            public class Pair<T, U>;
+            public class Outer<T> { public class Inner<U>; public class Other<U>; }
+            public class Cases<T>
+            {
+                public void Match({{pattern}} pattern, {{request}} request) { }
+            }
+            """;
+
+        var actual = await MatchAsync(source);
+
+        actual.ShouldBe(matches);
+    }
+
     [Theory(DisplayName = "Matching a generic request preserves array rank and consistent inference")]
     [InlineData("Pair<T[], T>", "Pair<int[], int>", true)]
     [InlineData("Pair<T[], T>", "Pair<int[,], int>", false)]

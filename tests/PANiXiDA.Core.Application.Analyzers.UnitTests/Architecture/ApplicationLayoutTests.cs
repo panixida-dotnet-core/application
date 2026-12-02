@@ -5,6 +5,15 @@ namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture;
 
 public sealed class ApplicationLayoutTests
 {
+    [Fact(DisplayName = "Linked or mismatched namespaces cannot satisfy layout requirements on their own")]
+    public void Layout_WhenNamespaceCannotBeResolved_DoesNotMatch()
+    {
+        ApplicationLayout.IsUseCase(null, "Command").ShouldBeFalse();
+        ApplicationLayout.IsUseCase(["Items", "Unexpected", "List"], "Command").ShouldBeFalse();
+        ApplicationLayout.IsSupportType(null, ["Services"]).ShouldBeFalse();
+        ApplicationLayout.HasAbstractions(null).ShouldBeFalse();
+    }
+
     [Theory(DisplayName = "Repository feature inference follows the Abstractions option")]
     [InlineData(null, false, null)]
     [InlineData("", false, null)]

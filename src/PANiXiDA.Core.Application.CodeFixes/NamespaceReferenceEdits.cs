@@ -49,24 +49,17 @@ internal sealed class NamespaceReferenceEdits(Solution solution, IReadOnlyDictio
         foreach (var entry in tracked)
         {
             var document = solution.GetDocument(entry.Key)!;
-            var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
-            var model = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
-            if (root is null || model is null)
-            {
-                continue;
-            }
+            var root = (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))!;
+            var model = (await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false))!;
 
             var qualifiedNames = root.GetAnnotatedNodes(entry.Value).OfType<SimpleNameSyntax>()
                 .Select(name => Qualifier(name)).OfType<SyntaxNode>().Distinct().ToArray();
             var unresolved = qualifiedNames.Where(node => !RefersTo(model.GetSymbolInfo(node, cancellationToken).Symbol, target));
             var updated = root.ReplaceNodes(unresolved, (_, node) =>
             {
-                var replacement = node switch
-                {
-                    QualifiedNameSyntax name => name.WithLeft(SyntaxFactory.ParseName(qualifierText)),
-                    MemberAccessExpressionSyntax access => access.WithExpression(SyntaxFactory.ParseExpression(qualifierText)),
-                    _ => node
-                };
+                var replacement = node is QualifiedNameSyntax name
+                    ? (SyntaxNode)name.WithLeft(SyntaxFactory.ParseName(qualifierText))
+                    : ((MemberAccessExpressionSyntax)node).WithExpression(SyntaxFactory.ParseExpression(qualifierText));
                 return replacement.WithTriviaFrom(node).WithAdditionalAnnotations(Formatter.Annotation);
             });
             solution = solution.WithDocumentSyntaxRoot(document.Id, updated);

@@ -187,9 +187,10 @@ internal sealed class ReadSideContracts(Compilation compilation, ApplicationSymb
     private bool IsPrimitive(ITypeSymbol type)
     {
         type = UnwrapNullable(type);
+        var specialType = type.SpecialType;
         return type.TypeKind == TypeKind.Enum
-            || type.SpecialType is >= SpecialType.System_Boolean and <= SpecialType.System_Double
-                or SpecialType.System_String or SpecialType.System_DateTime or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
+            || (specialType >= SpecialType.System_Boolean && specialType <= SpecialType.System_Double)
+            || specialType is SpecialType.System_String or SpecialType.System_DateTime or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
             || _scalars.Any(scalar => ApplicationSymbols.Same(type, scalar));
     }
 

@@ -9,6 +9,21 @@ namespace PANiXiDA.Core.Application.CodeFixes.UnitTests;
 
 public sealed class RecordKeywordCodeFixProviderTests
 {
+    [Fact(DisplayName = "Fix All queries project diagnostics through the original context")]
+    public async Task FixAll_WhenTheOriginalProjectHasNoProjectDiagnostics_ReturnsAnEmptySequence()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("First.Application");
+        var provider = new RecordKeywordCodeFixProvider();
+        var context = new FixAllContext(project, provider, FixAllScope.Project, null, provider.FixableDiagnosticIds,
+            new ApplicationWorkspace.SolutionDiagnostics(), ApplicationWorkspace.CancellationToken);
+        var diagnostics = new RecordKeywordCodeFixProvider.ContextDiagnostics(context);
+
+        var actual = await diagnostics.GetProjectDiagnosticsAsync(project, ApplicationWorkspace.CancellationToken);
+
+        actual.ShouldBeEmpty();
+    }
+
     [Fact(DisplayName = "The record keyword fix skips diagnostics from an older snapshot")]
     public async Task Fix_WhenDiagnosticIsStale_DoesNotEditTheReplacementDeclaration()
     {

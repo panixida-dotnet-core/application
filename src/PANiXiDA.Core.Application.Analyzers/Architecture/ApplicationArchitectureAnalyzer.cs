@@ -15,6 +15,8 @@ namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
 {
+    private static readonly Func<string[], bool> IsAbstractionsFolder = ApplicationLayout.HasAbstractions;
+
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ApplicationRules.All;
 
@@ -76,10 +78,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
         internal void Analyze(SymbolAnalysisContext context)
         {
             var type = (INamedTypeSymbol)context.Symbol;
-            if (type.IsImplicitlyDeclared || SourceLocation(type) is not { } location)
-            {
-                return;
-            }
+            var location = type.Locations.First(candidate => candidate.IsInSource);
 
             if (ApplicationSymbols.IsConcreteClass(type))
             {
@@ -96,7 +95,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
             if (requestRole is not null)
             {
                 var requestName = AnalyzeSuffix(context, type, location, requestRole);
-                if (!type.IsAbstract && type.TypeKind is TypeKind.Class or TypeKind.Struct)
+                if (!type.IsAbstract && type.TypeKind != TypeKind.Interface)
                 {
                     AnalyzeUseCase(context, type, location, requestName, requestRole);
                 }
@@ -243,10 +242,8 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                 : requestNamespace;
             foreach (var part in parts)
             {
-                if (SourceLocation(part) is not { SourceTree: { } tree } partLocation)
-                {
-                    continue;
-                }
+                var partLocation = part.Locations.First(location => location.IsInSource);
+                var tree = partLocation.SourceTree!;
 
                 var contracts = label == "handler" ? _symbols.RequestHandlers(part) : ApplicationSymbols.Contracts(part, _symbols.Validator);
                 var unambiguous = parts.Count == 1 && contracts.Select(contract => contract.TypeArguments[0])
@@ -301,7 +298,8 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                         "<Feature>/<Operation>/<UseCase> or <Feature>/Common/ReadModels", requireFile: true);
                 }
 
-                if (GetSupportTypeFolders(type) is { Length: > 0 } support)
+                var support = GetSupportTypeFolders(type);
+                if (support.Length > 0)
                 {
                     AnalyzeFeatureLocation(context, type, location, folders,
                         candidate => ApplicationLayout.IsSupportType(candidate, support), "<Feature>/" + string.Join("/", support),
@@ -316,7 +314,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                 if (!allowed || !ApplicationLayout.HasAbstractions(folders) || !_layout.HasMatchingFile(type))
                 {
                     var expectedNamespace = allowed && ApplicationLayout.FileName(tree) == type.Name
-                        ? _layout.NamespaceFromFile(tree, ApplicationLayout.HasAbstractions)
+                        ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder)
                         : null;
                     ReportFix(context, ApplicationRules.Abstractions, location, null, expectedNamespace, type);
                 }
@@ -402,7 +400,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
             if (_abstractions && (!ApplicationLayout.HasAbstractions(folders) || !_layout.HasMatchingFile(type)))
             {
                 var targetNamespace = ApplicationLayout.FileName(tree) == type.Name
-                    ? _layout.NamespaceFromFile(tree, ApplicationLayout.HasAbstractions)
+                    ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder)
                     : null;
                 ReportFix(context, ApplicationRules.RepositoryLocation, location, null, targetNamespace, type);
             }
@@ -420,7 +418,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                     var inferredName = $"I{inferredFeature}ReadRepository";
                     var unambiguous = inferredFeature is not null && fileName == inferredName
                         && (!validFeature || feature == inferredFeature) && features.Count(candidate => candidate == inferredFeature) == 1;
-                    var targetNamespace = _abstractions && unambiguous ? _layout.NamespaceFromFile(tree, ApplicationLayout.HasAbstractions) : null;
+                    var targetNamespace = _abstractions && unambiguous ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder) : null;
                     var name = unambiguous && (!_abstractions || targetNamespace is not null) ? inferredName : null;
                     var names = features.Distinct(StringComparer.Ordinal).Select(candidate => $"I{candidate}ReadRepository");
                     ReportFix(context, ApplicationRules.RepositoryName, location, name, targetNamespace, type,
@@ -495,7 +493,8 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
         {
             foreach (var reference in type.DeclaringSyntaxReferences)
             {
-                if (reference.GetSyntax(context.CancellationToken) is not TypeDeclarationSyntax { BaseList: { } list })
+                var declaration = (TypeDeclarationSyntax)reference.GetSyntax(context.CancellationToken);
+                if (declaration.BaseList is not { } list)
                 {
                     continue;
                 }

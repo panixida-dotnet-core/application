@@ -1,11 +1,14 @@
+using System.Collections.Immutable;
 using System.Reflection;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
 
+using PANiXiDA.Core.Application.Analyzers.Architecture;
 using PANiXiDA.Core.Application.SourceGenerators.Querying.Sorting;
 using PANiXiDA.Core.Application.Tests.Shared;
 
@@ -13,6 +16,62 @@ namespace PANiXiDA.Core.Application.CodeFixes.UnitTests;
 
 public sealed class ApplicationConventionCodeFixProviderTests
 {
+    [Fact(DisplayName = "Fix All ignores read-only source generator documents and edits normal source")]
+    public async Task FixAll_WhenTheGeneratorEmitsAnInvalidValidator_ExcludesItsSyntaxTree()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application", "panixida_application.public_validators = true");
+        var document = workspace.AddDocument(project, "ManualValidator.cs", """
+            using FluentValidation;
+            internal sealed class ManualValidator : AbstractValidator<int>;
+            """);
+        var withGenerator = document.Project.AddAnalyzerReference(new ValidatorGeneratorReference());
+        document = withGenerator.GetDocument(document.Id)!;
+        var generated = (await withGenerator.GetSourceGeneratedDocumentsAsync(ApplicationWorkspace.CancellationToken)).ShouldHaveSingleItem();
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(withGenerator);
+        var generatedDiagnostic = diagnostics.Single(item => item.GetMessage().Contains("GeneratedValidator", StringComparison.Ordinal) && item.Id == "PAPPLICATION018");
+        var provider = new ApplicationConventionCodeFixProvider();
+        var context = new FixAllContext(document, provider, FixAllScope.Solution, null, provider.FixableDiagnosticIds,
+            new ApplicationWorkspace.SolutionDiagnostics(), ApplicationWorkspace.CancellationToken);
+
+        var generatedRoot = await generated.GetSyntaxRootAsync(ApplicationWorkspace.CancellationToken);
+        var declaration = generatedRoot!.DescendantNodes().OfType<RecordDeclarationSyntax>().ShouldHaveSingleItem();
+        var recordProvider = new RecordKeywordCodeFixProvider();
+        var recordRule = new ApplicationArchitectureAnalyzer().SupportedDiagnostics.Single(rule => rule.Id == "PAPPLICATION017");
+        var recordDiagnostic = Diagnostic.Create(recordRule, declaration.ClassOrStructKeyword.GetLocation(), "GeneratedFilter");
+
+        var actions = await ApplicationWorkspace.ActionsAsync(generated, generatedDiagnostic, provider);
+        var recordActions = await ApplicationWorkspace.ActionsAsync(generated, recordDiagnostic, recordProvider);
+        var fixAll = await provider.GetFixAllProvider().GetFixAsync(context);
+
+        actions.ShouldBeEmpty();
+        recordActions.ShouldBeEmpty();
+        fixAll.ShouldNotBeNull();
+        var solution = await ApplicationWorkspace.ApplyAsync(fixAll);
+        (await ApplicationWorkspace.TextAsync(solution, document)).ShouldContain("public sealed class ManualValidator");
+        (await ApplicationWorkspace.DiagnosticsAsync(solution.GetProject(project.Id)!)).ShouldAllBe(item => item.Properties.ContainsKey("GeneratedCode"));
+    }
+
+    [Theory(DisplayName = "A code fix ignores diagnostic spans that do not point at an editable declaration")]
+    [InlineData("namespace", false)]
+    [InlineData("ItemFilter", true)]
+    public async Task Fix_WhenTheDiagnosticNoLongerIdentifiesADeclaration_OffersNoAction(string token, bool outsideFile)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        const string source = "namespace Example.Application; public record ItemFilter;";
+        var document = workspace.AddDocument(project, "ItemFilter.cs", source);
+        var tree = await document.GetSyntaxTreeAsync(ApplicationWorkspace.CancellationToken);
+        var descriptor = new ApplicationArchitectureAnalyzer().SupportedDiagnostics.Single(rule => rule.Id == "PAPPLICATION005");
+        var position = outsideFile ? source.Length + 1 : source.IndexOf(token, StringComparison.Ordinal);
+        var diagnostic = Diagnostic.Create(descriptor, Location.Create(tree!, new TextSpan(position, token.Length)), "Filter", "ItemFilter");
+        var provider = new ApplicationConventionCodeFixProvider();
+
+        var actions = await ApplicationWorkspace.ActionsAsync(document, diagnostic, provider);
+
+        actions.ShouldBeEmpty();
+    }
+
     [Fact(DisplayName = "A modifier fix skips diagnostics for an older source snapshot")]
     public async Task Fix_WhenDiagnosticIsStale_DoesNotEditTheReplacementDeclaration()
     {
@@ -72,6 +131,54 @@ public sealed class ApplicationConventionCodeFixProviderTests
         var action = await provider.GetFixAllProvider().GetFixAsync(context);
 
         action.ShouldBeNull();
+    }
+
+    [Theory(DisplayName = "Fix All applies eligible participant renames and skips missing participants")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FixAll_WhenUseCaseHasOnlySomeParticipants_RenamesOnlyExistingDeclarations(bool hasHandler)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var query = workspace.AddDocument(project, "LoadQuery.cs", """
+            using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
+            using PANiXiDA.Core.Application.Storage.Models;
+            using PANiXiDA.Core.ResultPattern;
+            namespace Example.Application;
+            public sealed record LoadQuery : IQuery<Result<FileMetadata>>;
+            """);
+        var handler = hasHandler ? workspace.AddDocument(project, "LoadHandler.cs", """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using PANiXiDA.Core.Application.Messaging.Mediator.Handlers;
+            using PANiXiDA.Core.Application.Storage.Models;
+            using PANiXiDA.Core.ResultPattern;
+            namespace Example.Application;
+            public sealed class Existing : IQueryHandler<LoadQuery, Result<FileMetadata>>
+            {
+                public Task<Result<FileMetadata>> HandleAsync(LoadQuery query, CancellationToken token) =>
+                    throw new NotImplementedException();
+            }
+            """) : null;
+        query = workspace.Current.GetDocument(query.Id)!;
+        var provider = new ApplicationConventionCodeFixProvider();
+        var context = new FixAllContext(query, provider, FixAllScope.Solution, null, ["PAPPLICATION003", "PAPPLICATION011"],
+            new ApplicationWorkspace.SolutionDiagnostics(), ApplicationWorkspace.CancellationToken);
+
+        var action = await provider.GetFixAllProvider().GetFixAsync(context);
+
+        if (handler is not null)
+        {
+            action.ShouldNotBeNull();
+            var solution = await ApplicationWorkspace.ApplyAsync(action);
+            (await ApplicationWorkspace.TextAsync(solution, handler)).ShouldContain("sealed class LoadHandler");
+            (await ApplicationWorkspace.TextAsync(solution, query)).ShouldContain("sealed record LoadQuery");
+        }
+        else
+        {
+            action.ShouldBeNull();
+        }
     }
 
     [Fact(DisplayName = "Fix All applies multiple compatible changes to the same declaration")]
@@ -331,6 +438,78 @@ public sealed class ApplicationConventionCodeFixProviderTests
         var compilation = await updated.GetProject(host.Id)!.GetCompilationAsync(ApplicationWorkspace.CancellationToken);
         compilation!.GetDiagnostics(ApplicationWorkspace.CancellationToken)
             .ShouldNotContain(item => item.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Theory(DisplayName = "Moving a containing namespace preserves the names of generated sorting validators")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Fix_WhenAServiceContainsANestedReadModel_RejectsSortingNameConflicts(bool hasConflict)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application", "panixida_application.feature_layout = true");
+        var service = workspace.AddDocument(project, "Items/Services/LookupService.cs", """
+            using PANiXiDA.Core.Application.Querying;
+            namespace Example.Application.Legacy;
+            public sealed class LookupService
+            {
+                public sealed record HitReadModel : IReadModel;
+            }
+            """);
+        if (hasConflict)
+        {
+            workspace.AddDocument(project, "Existing.cs", """
+                namespace Example.Application.Items.Services;
+                public sealed class LookupService_HitReadModelSortingValidator;
+                """);
+        }
+        service = workspace.Current.GetDocument(service.Id)!;
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(service.Project);
+        var diagnostic = diagnostics.Single(item => item.Id == "PAPPLICATION010"
+            && item.Properties["ExpectedNamespace"] == "Example.Application.Items.Services");
+        var provider = new ApplicationConventionCodeFixProvider();
+
+        var actions = await ApplicationWorkspace.ActionsAsync(service, diagnostic, provider);
+
+        if (hasConflict)
+        {
+            actions.ShouldBeEmpty();
+        }
+        else
+        {
+            var updated = await ApplicationWorkspace.ApplyAsync(actions.ShouldHaveSingleItem());
+            (await ApplicationWorkspace.TextAsync(updated, service)).ShouldContain("namespace Example.Application.Items.Services;");
+        }
+    }
+
+    [Theory(DisplayName = "A type rename respects namespaces and types of other generic arity")]
+    [InlineData("namespace Example.Application.ItemReadModel { public sealed class Existing; }", false)]
+    [InlineData("namespace Example.Application { public sealed class ItemReadModel<T>; }", true)]
+    public async Task Fix_WhenTheDestinationNameIsUsed_OnlyMovesIfTheNameIsAvailable(string conflict, bool expected)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var readModel = workspace.AddDocument(project, "ItemReadModel.cs", """
+            using PANiXiDA.Core.Application.Querying;
+            namespace Example.Application;
+            public sealed record Item : IReadModel;
+            """);
+        workspace.AddDocument(project, "Existing.cs", conflict);
+        readModel = workspace.Current.GetDocument(readModel.Id)!;
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(readModel.Project);
+        var diagnostic = diagnostics.Single(item => item.Id == "PAPPLICATION003");
+        var provider = new ApplicationConventionCodeFixProvider();
+
+        var actions = await ApplicationWorkspace.ActionsAsync(readModel, diagnostic, provider);
+
+        if (expected)
+        {
+            var updated = await ApplicationWorkspace.ApplyAsync(actions.ShouldHaveSingleItem());
+            (await ApplicationWorkspace.TextAsync(updated, readModel)).ShouldContain("sealed record ItemReadModel");
+        }
+        else
+        {
+            actions.ShouldBeEmpty();
+        }
     }
 
     [Fact(DisplayName = "A namespace fix is skipped when the destination already contains the type name")]
@@ -795,6 +974,35 @@ public sealed class ApplicationConventionCodeFixProviderTests
                 public object? Repo { get; } = repo;
             }
             """);
+    }
+
+    private sealed class ValidatorGeneratorReference : AnalyzerReference
+    {
+        private static readonly ImmutableArray<ISourceGenerator> Generators = [new ValidatorGenerator().AsSourceGenerator()];
+
+        public override string? FullPath => null;
+
+        public override object Id => typeof(ValidatorGenerator);
+
+        public override ImmutableArray<DiagnosticAnalyzer> GetAnalyzersForAllLanguages() => [];
+
+        public override ImmutableArray<DiagnosticAnalyzer> GetAnalyzers(string language) => [];
+
+        public override ImmutableArray<ISourceGenerator> GetGeneratorsForAllLanguages() => Generators;
+
+        public override ImmutableArray<ISourceGenerator> GetGenerators(string language) => Generators;
+    }
+
+    private sealed class ValidatorGenerator : IIncrementalGenerator
+    {
+        public void Initialize(IncrementalGeneratorInitializationContext context)
+        {
+            context.RegisterPostInitializationOutput(static output => output.AddSource("GeneratedValidator.g.cs", """
+                using FluentValidation;
+                internal class GeneratedValidator : AbstractValidator<int>;
+                public sealed record class GeneratedFilter;
+                """));
+        }
     }
 
     private sealed class SortingAnalyzerLoader : IAnalyzerAssemblyLoader

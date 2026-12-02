@@ -41,7 +41,7 @@ internal static class RequestTypeMatcher
         {
             return ApplicationSymbols.Same(named.OriginalDefinition, match.OriginalDefinition)
                 && (named.ContainingType is not { } containing
-                    || match.ContainingType is { } actualContaining && Match(containing, actualContaining, bindings))
+                    || Match(containing, match.ContainingType!, bindings))
                 && named.TypeArguments.Zip(match.TypeArguments, (expected, found) => Match(expected, found, bindings))
                     .All(matches => matches);
         }
@@ -90,11 +90,8 @@ internal static class RequestTypeMatcher
             return true;
         }
 
-        return argument.IsRefLikeType && required.TypeKind == TypeKind.Interface && argument.AllInterfaces.Any(contract =>
-        {
-            var interfaceConversion = compilation.ClassifyConversion(contract, required);
-            return interfaceConversion.IsImplicit && (interfaceConversion.IsIdentity || interfaceConversion.IsReference);
-        });
+        return argument.IsRefLikeType && required.TypeKind == TypeKind.Interface
+            && argument.AllInterfaces.Any(contract => compilation.ClassifyConversion(contract, required).IsImplicit);
     }
 
     private static bool HasPublicConstructor(ITypeSymbol type)
@@ -138,12 +135,11 @@ internal static class RequestTypeMatcher
         }
 
         var definition = named.ConstructedFrom;
-        if (named.ContainingType is { } containing
-            && Substitute(compilation, containing, bindings) is INamedTypeSymbol target
-            && !ApplicationSymbols.Same(containing, target))
+        if (named.ContainingType is { } containing)
         {
+            var target = (INamedTypeSymbol)Substitute(compilation, containing, bindings);
             definition = target.GetTypeMembers(named.Name, named.Arity)
-                .FirstOrDefault(member => ApplicationSymbols.Same(member.OriginalDefinition, named.OriginalDefinition)) ?? definition;
+                .First(member => ApplicationSymbols.Same(member.OriginalDefinition, named.OriginalDefinition));
         }
 
         return named.Arity == 0

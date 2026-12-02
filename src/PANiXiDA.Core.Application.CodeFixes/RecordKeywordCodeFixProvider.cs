@@ -32,7 +32,7 @@ public sealed class RecordKeywordCodeFixProvider : CodeFixProvider
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
-        var root = await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
+        var root = await ConventionEdits.GetEditableRootAsync(context.Document, context.CancellationToken).ConfigureAwait(false);
         if (root is null)
         {
             return;
@@ -87,23 +87,23 @@ public sealed class RecordKeywordCodeFixProvider : CodeFixProvider
                     diagnostics, context.CancellationToken);
             return WellKnownFixAllProviders.BatchFixer.GetFixAsync(batchContext);
         }
+    }
 
-        private sealed class ContextDiagnostics(FixAllContext context) : FixAllContext.DiagnosticProvider
+    internal sealed class ContextDiagnostics(FixAllContext context) : FixAllContext.DiagnosticProvider
+    {
+        public override async Task<IEnumerable<Diagnostic>> GetDocumentDiagnosticsAsync(Document document, CancellationToken cancellationToken)
         {
-            public override async Task<IEnumerable<Diagnostic>> GetDocumentDiagnosticsAsync(Document document, CancellationToken cancellationToken)
-            {
-                return await context.GetDocumentDiagnosticsAsync(document).ConfigureAwait(false);
-            }
+            return await context.GetDocumentDiagnosticsAsync(document).ConfigureAwait(false);
+        }
 
-            public override async Task<IEnumerable<Diagnostic>> GetProjectDiagnosticsAsync(Project project, CancellationToken cancellationToken)
-            {
-                return await context.GetProjectDiagnosticsAsync(project).ConfigureAwait(false);
-            }
+        public override async Task<IEnumerable<Diagnostic>> GetProjectDiagnosticsAsync(Project project, CancellationToken cancellationToken)
+        {
+            return await context.GetProjectDiagnosticsAsync(project).ConfigureAwait(false);
+        }
 
-            public override async Task<IEnumerable<Diagnostic>> GetAllDiagnosticsAsync(Project project, CancellationToken cancellationToken)
-            {
-                return await context.GetAllDiagnosticsAsync(project).ConfigureAwait(false);
-            }
+        public override async Task<IEnumerable<Diagnostic>> GetAllDiagnosticsAsync(Project project, CancellationToken cancellationToken)
+        {
+            return await context.GetAllDiagnosticsAsync(project).ConfigureAwait(false);
         }
     }
 }
