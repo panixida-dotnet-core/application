@@ -26,9 +26,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
         context.RegisterCompilationStartAction(static start =>
         {
             var compilation = start.Compilation;
-            var options = start.Options.AnalyzerConfigOptionsProvider.GlobalOptions;
-            if (!ApplicationSymbols.IsApplication(compilation.Assembly)
-                || !ApplicationSymbols.Enabled(options, ApplicationSymbols.ArchitectureOption))
+            if (!ApplicationSymbols.IsApplication(compilation.Assembly))
             {
                 return;
             }
@@ -39,6 +37,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
+            var options = start.Options.AnalyzerConfigOptionsProvider.GlobalOptions;
             options.TryGetValue("build_property.ProjectDir", out var directory);
             var conventions = new Conventions(compilation, symbols, new ApplicationLayout(compilation.AssemblyName ?? "", directory),
                 ApplicationSymbols.Enabled(options, ApplicationSymbols.PublicValidatorsOption),

@@ -45,16 +45,17 @@ It defines contracts and small reusable building blocks for commands, queries, h
 
 ## Application conventions
 
-The package includes Roslyn analyzers and code fixes for projects whose assembly names end in
-`.Application`. Add a `.globalconfig` at the solution root to enable them.
+Reference the package directly in each project you want to analyze. The architecture analyzer
+runs automatically in assemblies whose names end in `.Application` and reports warnings by
+default. To treat these diagnostics as errors, add this to `.editorconfig`.
 
 ```ini
-is_global = true
-panixida_application.architecture = true
+[*.cs]
 dotnet_analyzer_diagnostic.category-ApplicationArchitecture.severity = error
 ```
 
-Enable `panixida_application.feature_layout` to enforce vertical slice folders and namespaces,
+In a `.globalconfig` with `is_global = true`, optionally set the following options to `true`.
+Use `panixida_application.feature_layout` to enforce vertical slice folders and namespaces,
 `panixida_application.abstractions` to enforce Abstractions layout, and
 `panixida_application.public_validators` to require validators visible to an external host.
 The last option also makes generated sorting validators public for internal read models.

@@ -23,7 +23,7 @@ internal sealed class ApplicationWorkspace : IDisposable
 
     internal static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
-    internal Project AddProject(string name, bool enable = true, params string[] options)
+    internal Project AddProject(string name, params string[] options)
     {
         var root = Path.Combine(Path.GetTempPath(), name);
         var project = _workspace.AddProject(name, LanguageNames.CSharp)
@@ -33,7 +33,6 @@ internal sealed class ApplicationWorkspace : IDisposable
         var config = string.Join("\n", new[]
         {
             "is_global = true",
-            $"panixida_application.architecture = {enable}",
             $"build_property.ProjectDir = {root}"
         }.Concat(options));
 

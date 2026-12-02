@@ -9,7 +9,6 @@ internal sealed class ApplicationSymbols(Compilation compilation)
     internal const string ApplicationSuffix = ".Application";
     internal const string ReadModelName = CoreAssembly + ".Querying.IReadModel";
     internal const string SortingValidatorName = CoreAssembly + ".Querying.Sorting.SortingParametersValidator";
-    internal const string ArchitectureOption = "panixida_application.architecture";
     internal const string PublicValidatorsOption = "panixida_application.public_validators";
     internal const string FeatureLayoutOption = "panixida_application.feature_layout";
     internal const string AbstractionsOption = "panixida_application.abstractions";

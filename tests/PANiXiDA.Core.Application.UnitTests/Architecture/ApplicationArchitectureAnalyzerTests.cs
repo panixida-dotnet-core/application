@@ -102,7 +102,7 @@ public sealed class ApplicationArchitectureAnalyzerTests
                 public void ClearDomainEvents() { }
             }
             """);
-        var project = workspace.AddProject("Example.Application", true,
+        var project = workspace.AddProject("Example.Application",
             "panixida_application.feature_layout = true", "panixida_application.abstractions = true");
         workspace.AddReference(project, domain);
         workspace.AddDocument(project, "People/Abstractions/IPeopleReadRepository.cs", """
@@ -201,7 +201,7 @@ public sealed class ApplicationArchitectureAnalyzerTests
     public async Task Analyze_ValidatesRoleSpecificFolders_When_FeatureLayoutIsEnabled(string contract, string folder, bool valid)
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", true, "panixida_application.feature_layout = true");
+        var project = workspace.AddProject("Example.Application", "panixida_application.feature_layout = true");
         var name = contract switch
         {
             "IReadModel" => "SampleReadModel",
@@ -230,7 +230,7 @@ public sealed class ApplicationArchitectureAnalyzerTests
     public async Task Analyze_ValidatesSupportFolders_When_ConventionsMatchTypeSuffixes(string name, string folder, bool valid)
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", true, "panixida_application.feature_layout = true");
+        var project = workspace.AddProject("Example.Application", "panixida_application.feature_layout = true");
         var document = workspace.AddDocument(project, $"{folder}/{name}.cs", $$"""
             namespace Example.Application.{{folder.Replace('/', '.')}};
             public sealed class {{name}};
@@ -324,7 +324,7 @@ public sealed class ApplicationArchitectureAnalyzerTests
     public async Task Analyze_ReportsUnsealedAndMisplacedEventHandler_When_ItUsesTheEventContract()
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", true, "panixida_application.feature_layout = true");
+        var project = workspace.AddProject("Example.Application", "panixida_application.feature_layout = true");
         var document = workspace.AddDocument(project, "Things/Events/Observer.cs", """
             using System.Threading;
             using System.Threading.Tasks;
@@ -412,15 +412,34 @@ public sealed class ApplicationArchitectureAnalyzerTests
         (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldBeEmpty();
     }
 
-    [Fact(DisplayName = "Architecture opt-in and local participant multiplicity are enforced")]
-    public async Task Analyze_DistinguishesDisabledProjectAndMissingOrDuplicateParts_When_RequestsAreDeclared()
+    [Theory(DisplayName = "Architecture diagnostics are warnings by default in Application assemblies")]
+    [InlineData("Example.Application", true)]
+    [InlineData("Example.Domain", false)]
+    public async Task Analyze_UsesDefaultAssemblyScope_When_NoConventionOptionsAreConfigured(string assemblyName, bool analyzes)
     {
         using var workspace = new ApplicationWorkspace();
-        var disabled = workspace.AddProject("Disabled.Application", enable: false);
-        var document = workspace.AddDocument(disabled, "BadReadModel.cs", "public class BadReadModel;");
-        (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldBeEmpty();
+        var project = workspace.AddProject(assemblyName);
+        var document = workspace.AddDocument(project, "BadFilter.cs", "public class BadFilter;");
 
-        var project = workspace.AddProject("Example.Application", true, "panixida_application.public_validators = true");
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        if (analyzes)
+        {
+            var diagnostic = diagnostics.ShouldHaveSingleItem();
+            diagnostic.Id.ShouldBe("PANAPP005");
+            diagnostic.Severity.ShouldBe(DiagnosticSeverity.Warning);
+        }
+        else
+        {
+            diagnostics.ShouldBeEmpty();
+        }
+    }
+
+    [Fact(DisplayName = "Local use case participants must have a single handler and validator")]
+    public async Task Analyze_ReportsMissingOrDuplicateParts_When_RequestsAreDeclared()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application", "panixida_application.public_validators = true");
         workspace.AddDocument(project, "OpenCommand.cs", """
             using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
             namespace Example.Application;
@@ -438,7 +457,7 @@ public sealed class ApplicationArchitectureAnalyzerTests
             }
             public class OpenHandler : BaseHandler;
             """);
-        document = workspace.AddDocument(project, "AlternateHandler.cs", """
+        var document = workspace.AddDocument(project, "AlternateHandler.cs", """
             using System.Threading;
             using System.Threading.Tasks;
             using PANiXiDA.Core.Application.Messaging.Mediator.Handlers;

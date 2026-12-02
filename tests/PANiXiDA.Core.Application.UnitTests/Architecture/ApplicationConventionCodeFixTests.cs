@@ -64,7 +64,7 @@ public sealed class ApplicationConventionCodeFixTests
     public async Task Fix_UpdatesExistingParticipant_When_TheFileGivesOneDestination()
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", true, "panixida_application.feature_layout = true");
+        var project = workspace.AddProject("Example.Application", "panixida_application.feature_layout = true");
         workspace.AddDocument(project, "Items/Read/Get/GetItemsQuery.cs", """
             using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
             using PANiXiDA.Core.Application.Storage.Models;
@@ -186,7 +186,7 @@ public sealed class ApplicationConventionCodeFixTests
                 public void ClearDomainEvents() { }
             }
             """);
-        var application = workspace.AddProject("Example.Application", true, "panixida_application.abstractions = true");
+        var application = workspace.AddProject("Example.Application", "panixida_application.abstractions = true");
         var caller = workspace.AddProject("Example.Host");
         workspace.AddReference(application, domain);
         workspace.AddReference(caller, application);
@@ -266,7 +266,7 @@ public sealed class ApplicationConventionCodeFixTests
     public async Task Fix_ChangesSafeModifiers_When_ValidatorHasNoAccessibilityOrInheritanceConflicts()
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", true, "panixida_application.public_validators = true");
+        var project = workspace.AddProject("Example.Application", "panixida_application.public_validators = true");
         var good = workspace.AddDocument(project, "GoodValidator.cs", """
             using FluentValidation;
             namespace Example.Application;
@@ -307,7 +307,7 @@ public sealed class ApplicationConventionCodeFixTests
     public async Task Generate_ExposesSortingValidator_When_HostVisibilityIsEnabled()
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", true, "panixida_application.public_validators = true");
+        var project = workspace.AddProject("Example.Application", "panixida_application.public_validators = true");
         var document = workspace.AddDocument(project, "ItemReadModel.cs", """
             using PANiXiDA.Core.Application.Querying;
             namespace Example.Application;
@@ -366,7 +366,7 @@ public sealed class ApplicationConventionCodeFixTests
     public async Task Fix_LeavesDiagnosticsUnchanged_When_PublicationOrRenameWouldIntroduceConflicts()
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", true, "panixida_application.public_validators = true");
+        var project = workspace.AddProject("Example.Application", "panixida_application.public_validators = true");
         var validator = workspace.AddDocument(project, "FirstValidator.cs", """
             using FluentValidation;
             namespace Example.Application;
@@ -398,7 +398,7 @@ public sealed class ApplicationConventionCodeFixTests
     public async Task Fix_LeavesGeneratedValidatorSourceUntouched_When_ItViolatesVisibilityAndSealing()
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", true, "panixida_application.public_validators = true");
+        var project = workspace.AddProject("Example.Application", "panixida_application.public_validators = true");
         var document = workspace.AddDocument(project, "HiddenValidator.g.cs", """
             using FluentValidation;
             namespace Example.Application;
@@ -443,7 +443,7 @@ public sealed class ApplicationConventionCodeFixTests
     public async Task Fix_PreservesUnrelatedTypes_When_TheFileGivesAPossibleNamespace(bool multipleMembers)
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", true, "panixida_application.abstractions = true");
+        var project = workspace.AddProject("Example.Application", "panixida_application.abstractions = true");
         var suffix = multipleMembers ? "public interface IOther;" : "";
         var document = workspace.AddDocument(project, "People/Abstractions/IMember.cs", $$"""
             namespace Example.Application.People;
