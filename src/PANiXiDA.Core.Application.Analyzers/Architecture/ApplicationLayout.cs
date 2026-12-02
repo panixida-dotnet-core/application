@@ -29,7 +29,7 @@ internal sealed class ApplicationLayout(string assemblyName, string? projectDire
         }
 
         var parts = path.Substring(_projectPrefix.Length).Split('/');
-        return parts.Take(parts.Length - 1).ToArray();
+        return [.. parts.Take(parts.Length - 1)];
     }
 
     internal bool HasMatchingFile(INamedTypeSymbol type)

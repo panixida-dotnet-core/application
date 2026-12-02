@@ -22,7 +22,18 @@ internal readonly struct ConventionEdit
     internal bool Publish { get; }
     internal bool MarkReadModel { get; }
     internal bool RecordOnly { get; }
-    internal int Order => Seal || Publish ? 0 : MarkReadModel ? 2 : 1;
+    internal int Order
+    {
+        get
+        {
+            if (Seal || Publish)
+            {
+                return 0;
+            }
+
+            return MarkReadModel ? 2 : 1;
+        }
+    }
 
     internal static bool TryCreate(Diagnostic diagnostic, out ConventionEdit edit)
     {

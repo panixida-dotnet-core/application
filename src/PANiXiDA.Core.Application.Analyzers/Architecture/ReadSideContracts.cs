@@ -85,36 +85,41 @@ internal sealed class ReadSideContracts(Compilation compilation, ApplicationSymb
                 return InvalidInput(underlying, ancestors, cancellationToken);
             }
 
-            var elements = Elements(type).ToArray();
-            var invalidElement = elements.Select(element => InvalidInput(element, ancestors, cancellationToken))
-                .FirstOrDefault(invalid => invalid is not null);
-            if (invalidElement is not null)
-            {
-                return invalidElement;
-            }
-
-            if (type is not INamedTypeSymbol model || !ApplicationSymbols.IsApplication(model.ContainingAssembly))
-            {
-                return elements.Length > 0 ? null : type;
-            }
-
-            var state = GetPublicState(model).Distinct<ITypeSymbol>(SymbolEqualityComparer.Default).ToArray();
-            if (state.Length == 0)
-            {
-                var ns = type.ContainingNamespace.ToDisplayString();
-                const string queryingNamespace = ApplicationConventions.CoreAssembly + ".Querying";
-                var allowed = elements.Length > 0 || (SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _coreQuerying?.ContainingAssembly)
-                    && (ns == queryingNamespace || ns.StartsWith(queryingNamespace + ".", StringComparison.Ordinal)));
-                return allowed ? null : type;
-            }
-
-            return state.Select(member => InvalidInput(member, ancestors, cancellationToken))
-                .FirstOrDefault(invalid => invalid is not null);
+            return InvalidInputState(type, ancestors, cancellationToken);
         }
         finally
         {
             ancestors.Remove(type);
         }
+    }
+
+    private ITypeSymbol? InvalidInputState(ITypeSymbol type, HashSet<ITypeSymbol> ancestors, CancellationToken cancellationToken)
+    {
+        var elements = Elements(type).ToArray();
+        var invalidElement = elements.Select(element => InvalidInput(element, ancestors, cancellationToken))
+            .FirstOrDefault(invalid => invalid is not null);
+        if (invalidElement is not null)
+        {
+            return invalidElement;
+        }
+
+        if (type is not INamedTypeSymbol model || !ApplicationSymbols.IsApplication(model.ContainingAssembly))
+        {
+            return elements.Length > 0 ? null : type;
+        }
+
+        var state = GetPublicState(model).Distinct<ITypeSymbol>(SymbolEqualityComparer.Default).ToArray();
+        if (state.Length == 0)
+        {
+            var ns = type.ContainingNamespace.ToDisplayString();
+            const string queryingNamespace = ApplicationConventions.CoreAssembly + ".Querying";
+            var allowed = elements.Length > 0 || (SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _coreQuerying?.ContainingAssembly)
+                && (ns == queryingNamespace || ns.StartsWith(queryingNamespace + ".", StringComparison.Ordinal)));
+            return allowed ? null : type;
+        }
+
+        return state.Select(member => InvalidInput(member, ancestors, cancellationToken))
+            .FirstOrDefault(invalid => invalid is not null);
     }
 
     private ITypeSymbol? InvalidResult(ITypeSymbol type, bool allowCoreTypes, HashSet<ITypeSymbol> ancestors,

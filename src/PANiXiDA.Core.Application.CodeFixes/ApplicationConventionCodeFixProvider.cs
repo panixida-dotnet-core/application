@@ -123,42 +123,26 @@ public sealed class ApplicationConventionCodeFixProvider : CodeFixProvider
     {
         internal static ConventionFixAll Instance { get; } = new();
 
-        public override async Task<CodeAction?> GetFixAsync(FixAllContext context)
+        public override async Task<CodeAction?> GetFixAsync(FixAllContext fixAllContext)
         {
-            if (context.CodeActionEquivalenceKey is not (null or EquivalenceKey))
+            if (fixAllContext.CodeActionEquivalenceKey is not (null or EquivalenceKey))
             {
                 return null;
             }
 
-            var diagnostics = await GetDiagnosticsAsync(context).ConfigureAwait(false);
-            var solution = context.Solution;
+            var diagnostics = await GetDiagnosticsAsync(fixAllContext).ConfigureAwait(false);
+            var solution = fixAllContext.Solution;
             var edits = new List<TrackedEdit>();
             foreach (var group in diagnostics.Where(diagnostic => diagnostic.Location.SourceTree is not null)
                 .GroupBy(diagnostic => diagnostic.Location.SourceTree))
             {
-                if (context.Solution.GetDocument(group.Key) is not { } document
-                    || await ConventionEdits.GetEditableRootAsync(document, context.CancellationToken).ConfigureAwait(false) is not { } root)
+                if (fixAllContext.Solution.GetDocument(group.Key) is not { } document
+                    || await ConventionEdits.GetEditableRootAsync(document, fixAllContext.CancellationToken).ConfigureAwait(false) is not { } root)
                 {
                     continue;
                 }
 
-                var annotations = new Dictionary<SyntaxNode, SyntaxAnnotation>();
-                foreach (var diagnostic in group.OrderBy(diagnostic => diagnostic.Location.SourceSpan.Start))
-                {
-                    if (GetCandidate(root, diagnostic) is not { } candidate)
-                    {
-                        continue;
-                    }
-
-                    if (!annotations.TryGetValue(candidate.Node, out var annotation))
-                    {
-                        annotation = new SyntaxAnnotation();
-                        annotations.Add(candidate.Node, annotation);
-                    }
-
-                    edits.Add(new TrackedEdit(document.Id, annotation, candidate.Edit));
-                }
-
+                var annotations = TrackEdits(root, document.Id, group, edits);
                 if (annotations.Count > 0)
                 {
                     var annotated = root.ReplaceNodes(annotations.Keys,
@@ -172,8 +156,31 @@ public sealed class ApplicationConventionCodeFixProvider : CodeFixProvider
                 return null;
             }
 
-            var updatedSolution = await ApplyEditsAsync(solution, edits, context.CancellationToken).ConfigureAwait(false);
+            var updatedSolution = await ApplyEditsAsync(solution, edits, fixAllContext.CancellationToken).ConfigureAwait(false);
             return updatedSolution is null ? null : CodeAction.Create(Title, _ => Task.FromResult(updatedSolution), EquivalenceKey);
+        }
+
+        private static Dictionary<SyntaxNode, SyntaxAnnotation> TrackEdits(SyntaxNode root, DocumentId documentId,
+            IEnumerable<Diagnostic> diagnostics, List<TrackedEdit> edits)
+        {
+            var annotations = new Dictionary<SyntaxNode, SyntaxAnnotation>();
+            foreach (var diagnostic in diagnostics.OrderBy(diagnostic => diagnostic.Location.SourceSpan.Start))
+            {
+                if (GetCandidate(root, diagnostic) is not { } candidate)
+                {
+                    continue;
+                }
+
+                if (!annotations.TryGetValue(candidate.Node, out var annotation))
+                {
+                    annotation = new SyntaxAnnotation();
+                    annotations.Add(candidate.Node, annotation);
+                }
+
+                edits.Add(new TrackedEdit(documentId, annotation, candidate.Edit));
+            }
+
+            return annotations;
         }
 
         private static async Task<ImmutableArray<Diagnostic>> GetDiagnosticsAsync(FixAllContext context)
@@ -186,7 +193,7 @@ public sealed class ApplicationConventionCodeFixProvider : CodeFixProvider
             var projects = context.Scope == FixAllScope.Solution ? context.Solution.Projects : [context.Project];
             var diagnostics = await Task.WhenAll(projects.Where(project => project.Language == LanguageNames.CSharp)
                 .Select(project => context.GetAllDiagnosticsAsync(project))).ConfigureAwait(false);
-            return diagnostics.SelectMany(project => project).ToImmutableArray();
+            return [.. diagnostics.SelectMany(project => project)];
         }
     }
 }

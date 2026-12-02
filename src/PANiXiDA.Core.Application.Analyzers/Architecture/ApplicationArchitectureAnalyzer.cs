@@ -15,8 +15,6 @@ namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
 {
-    private static readonly Func<string[], bool> IsAbstractionsFolder = ApplicationLayout.HasAbstractions;
-
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ApplicationRules.All;
 
@@ -52,6 +50,8 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
 
     private sealed class Conventions
     {
+        private static readonly Func<string[], bool> IsAbstractionsFolder = ApplicationLayout.HasAbstractions;
+
         private readonly ApplicationSymbols _symbols;
         private readonly ApplicationLayout _layout;
         private readonly ReadSideContracts _readSide;
@@ -140,6 +140,13 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
+            AnalyzeHandlerContracts(context, type, location, handlers);
+            AnalyzeInjectedRepositories(context, type);
+        }
+
+        private void AnalyzeHandlerContracts(SymbolAnalysisContext context, INamedTypeSymbol type, Location location,
+            INamedTypeSymbol[] handlers)
+        {
             foreach (var handler in handlers)
             {
                 var request = handler.TypeArguments[0];
@@ -156,7 +163,10 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                         GetTypeArgumentLocation(context, type, handler, 1) ?? location, type, invalid, handler.TypeArguments[1]);
                 }
             }
+        }
 
+        private void AnalyzeInjectedRepositories(SymbolAnalysisContext context, INamedTypeSymbol type)
+        {
             foreach (var parameter in type.InstanceConstructors.SelectMany(constructor => constructor.Parameters))
             {
                 if (ApplicationSymbols.Implements(parameter.Type, _symbols.ReadRepository)
@@ -200,6 +210,11 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                 Report(context, ApplicationRules.RecordShape, location, isReadModel || hasReadModelSuffix ? "Read model" : "Filter", type);
             }
 
+            AnalyzeRecordKeyword(context, type);
+        }
+
+        private static void AnalyzeRecordKeyword(SymbolAnalysisContext context, INamedTypeSymbol type)
+        {
             foreach (var reference in type.DeclaringSyntaxReferences)
             {
                 if (reference.GetSyntax(context.CancellationToken) is RecordDeclarationSyntax declaration
@@ -242,29 +257,35 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                 : requestNamespace;
             foreach (var part in parts)
             {
-                var partLocation = part.Locations.First(location => location.IsInSource);
-                var tree = partLocation.SourceTree!;
-
-                var contracts = label == "handler" ? _symbols.RequestHandlers(part) : ApplicationSymbols.Contracts(part, _symbols.Validator);
-                var unambiguous = parts.Count == 1 && contracts.Select(contract => contract.TypeArguments[0])
-                    .Distinct<ITypeSymbol>(SymbolEqualityComparer.Default).Count() == 1;
-                var canRename = unambiguous && ApplicationLayout.FileName(tree) == expected;
-                if (!HasSuffix(part.Name, suffix))
-                {
-                    ReportFix(context, ApplicationRules.RoleSuffix, partLocation, canRename ? expected : null, null, part, suffix);
-                }
-
-                if (part.Name != expected || part.ContainingNamespace.ToDisplayString() != requestNamespace || !_layout.HasMatchingFile(part))
-                {
-                    var expectedNamespace = _layout.NamespaceFromFile(tree, _ => true) == targetNamespace ? targetNamespace : null;
-                    ReportFix(context, ApplicationRules.UseCaseParts, partLocation, canRename ? expected : null,
-                        unambiguous ? expectedNamespace : null, request,
-                        $"requires {label} '{expected}' in namespace '{requestNamespace}' and its matching file; found '{part}'");
-                }
+                AnalyzePart(context, request, part, parts.Count == 1, (label, suffix, expected), (requestNamespace, targetNamespace));
             }
         }
 
-        private string AnalyzeSuffix(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, string suffix)
+        private void AnalyzePart(SymbolAnalysisContext context, INamedTypeSymbol request, INamedTypeSymbol part, bool unique,
+            (string Label, string Suffix, string Name) expected, (string Current, string Target) namespaces)
+        {
+            var partLocation = part.Locations.First(location => location.IsInSource);
+            var tree = partLocation.SourceTree!;
+            var contracts = expected.Label == "handler"
+                ? _symbols.RequestHandlers(part)
+                : ApplicationSymbols.Contracts(part, _symbols.Validator);
+            var unambiguous = unique && contracts.Select(contract => contract.TypeArguments[0])
+                .Distinct<ITypeSymbol>(SymbolEqualityComparer.Default).Count() == 1;
+            var fixName = unambiguous && ApplicationLayout.FileName(tree) == expected.Name ? expected.Name : null;
+            if (!HasSuffix(part.Name, expected.Suffix))
+            {
+                ReportFix(context, ApplicationRules.RoleSuffix, partLocation, fixName, null, part, expected.Suffix);
+            }
+
+            if (part.Name != expected.Name || part.ContainingNamespace.ToDisplayString() != namespaces.Current || !_layout.HasMatchingFile(part))
+            {
+                var expectedNamespace = _layout.NamespaceFromFile(tree, _ => true) == namespaces.Target ? namespaces.Target : null;
+                ReportFix(context, ApplicationRules.UseCaseParts, partLocation, fixName, unambiguous ? expectedNamespace : null, request,
+                    $"requires {expected.Label} '{expected.Name}' in namespace '{namespaces.Current}' and its matching file; found '{part}'");
+            }
+        }
+
+        private static string AnalyzeSuffix(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, string suffix)
         {
             if (HasSuffix(type.Name, suffix))
             {
@@ -284,27 +305,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
             var folders = _layout.NamespaceFolders(type);
             if (_featureLayout)
             {
-                if (requestRole is not null)
-                {
-                    AnalyzeFeatureLocation(context, type, location, folders,
-                        candidate => ApplicationLayout.IsUseCase(candidate, requestRole),
-                        requestRole == "Query" ? "<Feature>/Read/<UseCase>" : "<Feature>/(Write|Recurring|Deferred)/<UseCase>",
-                        requireFile: false);
-                }
-
-                if (isReadModel)
-                {
-                    AnalyzeFeatureLocation(context, type, location, folders, ApplicationLayout.IsReadModel,
-                        "<Feature>/<Operation>/<UseCase> or <Feature>/Common/ReadModels", requireFile: true);
-                }
-
-                var support = GetSupportTypeFolders(type);
-                if (support.Length > 0)
-                {
-                    AnalyzeFeatureLocation(context, type, location, folders,
-                        candidate => ApplicationLayout.IsSupportType(candidate, support), "<Feature>/" + string.Join("/", support),
-                        requireFile: true);
-                }
+                AnalyzeFeatureLocations(context, type, location, folders, requestRole, isReadModel);
             }
 
             if (_abstractions && (ApplicationLayout.HasAbstractions(folders)
@@ -318,6 +319,32 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                         : null;
                     ReportFix(context, ApplicationRules.Abstractions, location, null, expectedNamespace, type);
                 }
+            }
+        }
+
+        private void AnalyzeFeatureLocations(SymbolAnalysisContext context, INamedTypeSymbol type, Location location,
+            string[]? folders, string? requestRole, bool isReadModel)
+        {
+            if (requestRole is not null)
+            {
+                AnalyzeFeatureLocation(context, type, location, folders,
+                    candidate => ApplicationLayout.IsUseCase(candidate, requestRole),
+                    requestRole == "Query" ? "<Feature>/Read/<UseCase>" : "<Feature>/(Write|Recurring|Deferred)/<UseCase>",
+                    requireFile: false);
+            }
+
+            if (isReadModel)
+            {
+                AnalyzeFeatureLocation(context, type, location, folders, ApplicationLayout.IsReadModel,
+                    "<Feature>/<Operation>/<UseCase> or <Feature>/Common/ReadModels", requireFile: true);
+            }
+
+            var support = GetSupportTypeFolders(type);
+            if (support.Length > 0)
+            {
+                AnalyzeFeatureLocation(context, type, location, folders,
+                    candidate => ApplicationLayout.IsSupportType(candidate, support), "<Feature>/" + string.Join("/", support),
+                    requireFile: true);
             }
         }
 
@@ -371,6 +398,13 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                 }
             }
 
+            AnalyzeRepositoryMembers(context, type, location, identifiers);
+            AnalyzeRepositoryPlacement(context, type, location);
+        }
+
+        private void AnalyzeRepositoryMembers(SymbolAnalysisContext context, INamedTypeSymbol type, Location location,
+            ITypeSymbol[] identifiers)
+        {
             foreach (var member in GetRepositoryMembers(type))
             {
                 if (member is IMethodSymbol method)
@@ -394,7 +428,10 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                     AnalyzeRepositoryResult(context, property, property.Type, identifiers, propertyLocation);
                 }
             }
+        }
 
+        private void AnalyzeRepositoryPlacement(SymbolAnalysisContext context, INamedTypeSymbol type, Location location)
+        {
             var folders = _layout.NamespaceFolders(type);
             var tree = location.SourceTree!;
             if (_abstractions && (!ApplicationLayout.HasAbstractions(folders) || !_layout.HasMatchingFile(type)))
@@ -407,24 +444,37 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
 
             if (_aggregateFeatures.Value is { } features)
             {
-                var feature = ApplicationLayout.RepositoryFeature(folders, _abstractions);
-                var fileFeature = _abstractions ? ApplicationLayout.RepositoryFeature(_layout.SourceFolders(tree), requireAbstractions: true) : null;
-                var validFeature = feature is not null && features.Contains(feature, StringComparer.Ordinal);
-                var expected = validFeature ? "I" + feature + "ReadRepository" : null;
-                if (expected != type.Name || (fileFeature is not null && fileFeature != feature))
-                {
-                    var fileName = ApplicationLayout.FileName(tree);
-                    var inferredFeature = _abstractions ? fileFeature : feature;
-                    var inferredName = $"I{inferredFeature}ReadRepository";
-                    var unambiguous = inferredFeature is not null && fileName == inferredName
-                        && (!validFeature || feature == inferredFeature) && features.Count(candidate => candidate == inferredFeature) == 1;
-                    var targetNamespace = _abstractions && unambiguous ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder) : null;
-                    var name = unambiguous && (!_abstractions || targetNamespace is not null) ? inferredName : null;
-                    var names = features.Distinct(StringComparer.Ordinal).Select(candidate => $"I{candidate}ReadRepository");
-                    ReportFix(context, ApplicationRules.RepositoryName, location, name, targetNamespace, type,
-                        features.Length == 0 ? "the corresponding Domain project has no aggregates" : string.Join(", ", names));
-                }
+                AnalyzeRepositoryName(context, type, location, folders, tree, features);
             }
+        }
+
+        private void AnalyzeRepositoryName(SymbolAnalysisContext context, INamedTypeSymbol type, Location location,
+            string[]? folders, SyntaxTree tree, string[] features)
+        {
+            var feature = ApplicationLayout.RepositoryFeature(folders, _abstractions);
+            var fileFeature = _abstractions ? ApplicationLayout.RepositoryFeature(_layout.SourceFolders(tree), requireAbstractions: true) : null;
+            var validFeature = feature is not null && features.Contains(feature, StringComparer.Ordinal);
+            var expected = validFeature ? "I" + feature + "ReadRepository" : null;
+            if (expected != type.Name || (fileFeature is not null && fileFeature != feature))
+            {
+                var (name, targetNamespace) = GetRepositoryFix(tree, feature, fileFeature, validFeature, features);
+                var names = features.Distinct(StringComparer.Ordinal).Select(candidate => $"I{candidate}ReadRepository");
+                ReportFix(context, ApplicationRules.RepositoryName, location, name, targetNamespace, type,
+                    features.Length == 0 ? "the corresponding Domain project has no aggregates" : string.Join(", ", names));
+            }
+        }
+
+        private (string? Name, string? Namespace) GetRepositoryFix(SyntaxTree tree, string? feature, string? fileFeature,
+            bool validFeature, string[] features)
+        {
+            var fileName = ApplicationLayout.FileName(tree);
+            var inferredFeature = _abstractions ? fileFeature : feature;
+            var inferredName = $"I{inferredFeature}ReadRepository";
+            var unambiguous = inferredFeature is not null && fileName == inferredName
+                && (!validFeature || feature == inferredFeature) && features.Count(candidate => candidate == inferredFeature) == 1;
+            var targetNamespace = _abstractions && unambiguous ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder) : null;
+            var name = unambiguous && (!_abstractions || targetNamespace is not null) ? inferredName : null;
+            return (name, targetNamespace);
         }
 
         private void AnalyzeRepositoryParameters(SymbolAnalysisContext context, ISymbol member,
@@ -482,10 +532,13 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                 return null;
             }
 
-            return ApplicationSymbols.Types(domains[0].GlobalNamespace, cancellationToken)
-                .Where(type => ApplicationSymbols.IsConcreteClass(type) && ApplicationSymbols.Implements(type, _symbols.AggregateRoot))
-                .Select(type => type.Name.Pluralize(inputIsKnownToBeSingular: true))
-                .OrderBy(feature => feature, StringComparer.Ordinal).ToArray();
+            return
+            [
+                .. ApplicationSymbols.Types(domains[0].GlobalNamespace, cancellationToken)
+                    .Where(type => ApplicationSymbols.IsConcreteClass(type) && ApplicationSymbols.Implements(type, _symbols.AggregateRoot))
+                    .Select(type => type.Name.Pluralize(inputIsKnownToBeSingular: true))
+                    .OrderBy(feature => feature, StringComparer.Ordinal)
+            ];
         }
 
         private static Location? GetTypeArgumentLocation(SymbolAnalysisContext context, INamedTypeSymbol type,
@@ -500,16 +553,16 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                 }
 
                 var model = context.Compilation.GetSemanticModel(reference.SyntaxTree);
-                foreach (var baseType in list.Types)
+                foreach (var baseType in list.Types.Select(baseType => baseType.Type))
                 {
-                    var name = baseType.Type switch
+                    var name = baseType switch
                     {
                         QualifiedNameSyntax qualified => qualified.Right,
                         AliasQualifiedNameSyntax alias => alias.Name,
                         SimpleNameSyntax simple => simple,
                         _ => null
                     };
-                    if (ApplicationSymbols.Same(model.GetTypeInfo(baseType.Type, context.CancellationToken).Type, contract)
+                    if (ApplicationSymbols.Same(model.GetTypeInfo(baseType, context.CancellationToken).Type, contract)
                         && name is GenericNameSyntax generic
                         && generic.TypeArgumentList.Arguments.Count == contract.Arity)
                     {
@@ -520,36 +573,36 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
 
             return null;
         }
-    }
 
-    private static bool HasSuffix(string name, string suffix)
-    {
-        return name.EndsWith(suffix, StringComparison.Ordinal);
-    }
+        private static bool HasSuffix(string name, string suffix)
+        {
+            return name.EndsWith(suffix, StringComparison.Ordinal);
+        }
 
-    private static Location? SourceLocation(ISymbol symbol)
-    {
-        return symbol.Locations.FirstOrDefault(location => location.IsInSource);
-    }
+        private static Location? SourceLocation(ISymbol symbol)
+        {
+            return symbol.Locations.FirstOrDefault(location => location.IsInSource);
+        }
 
-    private static Location? LocalLocation(Compilation compilation, ISymbol symbol)
-    {
-        return symbol.Locations.FirstOrDefault(location => location.SourceTree is { } tree && compilation.ContainsSyntaxTree(tree));
-    }
+        private static Location? LocalLocation(Compilation compilation, ISymbol symbol)
+        {
+            return symbol.Locations.FirstOrDefault(location => location.SourceTree is { } tree && compilation.ContainsSyntaxTree(tree));
+        }
 
-    private static void Report(SymbolAnalysisContext context, DiagnosticDescriptor rule, Location location, params object[] arguments)
-    {
-        var properties = context.IsGeneratedCode ? ApplicationRules.GeneratedProperties : null;
-        context.ReportDiagnostic(Diagnostic.Create(rule, location, properties, arguments));
-    }
+        private static void Report(SymbolAnalysisContext context, DiagnosticDescriptor rule, Location location, params object[] arguments)
+        {
+            var properties = context.IsGeneratedCode ? ApplicationRules.GeneratedProperties : null;
+            context.ReportDiagnostic(Diagnostic.Create(rule, location, properties, arguments));
+        }
 
-    private static void ReportFix(SymbolAnalysisContext context, DiagnosticDescriptor rule, Location location,
-        string? expectedName, string? expectedNamespace, params object[] arguments)
-    {
-        var properties = ImmutableDictionary<string, string?>.Empty
-            .Add(ApplicationRules.ExpectedName, expectedName)
-            .Add(ApplicationRules.ExpectedNamespace, expectedNamespace);
-        context.ReportDiagnostic(Diagnostic.Create(rule, location, properties, arguments));
+        private static void ReportFix(SymbolAnalysisContext context, DiagnosticDescriptor rule, Location location,
+            string? expectedName, string? expectedNamespace, params object[] arguments)
+        {
+            var properties = ImmutableDictionary<string, string?>.Empty
+                .Add(ApplicationRules.ExpectedName, expectedName)
+                .Add(ApplicationRules.ExpectedNamespace, expectedNamespace);
+            context.ReportDiagnostic(Diagnostic.Create(rule, location, properties, arguments));
+        }
     }
 
     private sealed class UseCaseParticipants
@@ -578,7 +631,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
             return Find(_validators, request);
         }
 
-        private IReadOnlyList<INamedTypeSymbol> Find(Dictionary<ITypeSymbol, List<Participant>> index, ITypeSymbol request)
+        private INamedTypeSymbol[] Find(Dictionary<ITypeSymbol, List<Participant>> index, ITypeSymbol request)
         {
             return index.TryGetValue(request.OriginalDefinition, out var participants)
                 ? participants.Where(participant => RequestTypeMatcher.Matches(_compilation, participant.Request, request))

@@ -65,43 +65,29 @@ internal static class ConventionEdits
         var updated = declaration.WithoutLeadingTrivia();
         if (edit.Seal)
         {
-            if (type.IsSealed || type.GetMembers().Any(member => !member.IsImplicitlyDeclared && !member.IsOverride
-                && (member.IsVirtual || member.DeclaredAccessibility is Accessibility.Protected or Accessibility.ProtectedAndInternal or Accessibility.ProtectedOrInternal))
-                || await HasDerivedClassAsync(document, type, cancellationToken).ConfigureAwait(false))
+            var sealedDeclaration = await SealDeclarationAsync(document, updated, type, cancellationToken).ConfigureAwait(false);
+            if (sealedDeclaration is null)
             {
                 return null;
             }
 
-            var index = updated.Modifiers.IndexOf(SyntaxKind.PartialKeyword);
-            updated = updated.WithModifiers(updated.Modifiers.Insert(index >= 0 ? index : updated.Modifiers.Count,
-                SyntaxFactory.Token(SyntaxKind.SealedKeyword)));
+            updated = sealedDeclaration;
         }
 
         if (edit.Publish)
         {
-            if (type.DeclaredAccessibility == Accessibility.Public || type.ContainingType is { } containing && !ApplicationSymbols.IsPublic(containing))
+            var publicDeclaration = PublishDeclaration(updated, type);
+            if (publicDeclaration is null)
             {
                 return null;
             }
 
-            var accessibility = updated.Modifiers.Where(IsAccessibility).ToArray();
-            if (accessibility.SelectMany(token => token.LeadingTrivia.Concat(token.TrailingTrivia))
-                .Any(trivia => trivia.Kind() is not (SyntaxKind.WhitespaceTrivia or SyntaxKind.EndOfLineTrivia)))
-            {
-                return null;
-            }
-
-            var modifiers = updated.Modifiers.Where(token => !IsAccessibility(token));
-            var publicKeyword = SyntaxFactory.Token(SyntaxKind.PublicKeyword);
-            updated = updated.WithModifiers(SyntaxFactory.TokenList(new[] { publicKeyword }.Concat(modifiers)));
+            updated = publicDeclaration;
         }
 
         if (edit.MarkReadModel)
         {
-            var marker = compilation.GetTypeByMetadataName(ApplicationSymbols.ReadModelName);
-            if (marker is null || !type.IsRecord || ApplicationSymbols.Implements(type, marker)
-                || !CanGenerateValidator(type, marker, cancellationToken)
-                || (!type.IsSealed && await HasDerivedClassAsync(document, type, cancellationToken).ConfigureAwait(false)))
+            if (!await CanMarkReadModelAsync(document, type, compilation, cancellationToken).ConfigureAwait(false))
             {
                 return null;
             }
@@ -110,9 +96,52 @@ internal static class ConventionEdits
                 SyntaxFactory.ParseTypeName("global::" + ApplicationSymbols.ReadModelName)));
         }
 
-        var root = declaration.SyntaxTree.GetRoot(cancellationToken);
+        var root = await declaration.SyntaxTree.GetRootAsync(cancellationToken).ConfigureAwait(false);
         return document.WithSyntaxRoot(root.ReplaceNode(declaration, updated
             .WithLeadingTrivia(declaration.GetLeadingTrivia()).WithAdditionalAnnotations(Formatter.Annotation))).Project.Solution;
+    }
+
+    private static async Task<TypeDeclarationSyntax?> SealDeclarationAsync(Document document, TypeDeclarationSyntax declaration,
+        INamedTypeSymbol type, CancellationToken cancellationToken)
+    {
+        if (type.IsSealed || type.GetMembers().Any(member => !member.IsImplicitlyDeclared && !member.IsOverride
+            && (member.IsVirtual || member.DeclaredAccessibility is Accessibility.Protected or Accessibility.ProtectedAndInternal or Accessibility.ProtectedOrInternal))
+            || await HasDerivedClassAsync(document, type, cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        var index = declaration.Modifiers.IndexOf(SyntaxKind.PartialKeyword);
+        return declaration.WithModifiers(declaration.Modifiers.Insert(index >= 0 ? index : declaration.Modifiers.Count,
+            SyntaxFactory.Token(SyntaxKind.SealedKeyword)));
+    }
+
+    private static TypeDeclarationSyntax? PublishDeclaration(TypeDeclarationSyntax declaration, INamedTypeSymbol type)
+    {
+        if (type.DeclaredAccessibility == Accessibility.Public || type.ContainingType is { } containing && !ApplicationSymbols.IsPublic(containing))
+        {
+            return null;
+        }
+
+        var accessibility = declaration.Modifiers.Where(IsAccessibility).ToArray();
+        if (accessibility.SelectMany(token => token.LeadingTrivia.Concat(token.TrailingTrivia))
+            .Any(trivia => trivia.Kind() is not (SyntaxKind.WhitespaceTrivia or SyntaxKind.EndOfLineTrivia)))
+        {
+            return null;
+        }
+
+        var modifiers = declaration.Modifiers.Where(token => !IsAccessibility(token));
+        var publicKeyword = SyntaxFactory.Token(SyntaxKind.PublicKeyword);
+        return declaration.WithModifiers(SyntaxFactory.TokenList(new[] { publicKeyword }.Concat(modifiers)));
+    }
+
+    private static async Task<bool> CanMarkReadModelAsync(Document document, INamedTypeSymbol type, Compilation compilation,
+        CancellationToken cancellationToken)
+    {
+        var marker = compilation.GetTypeByMetadataName(ApplicationSymbols.ReadModelName);
+        return marker is not null && type.IsRecord && !ApplicationSymbols.Implements(type, marker)
+            && CanGenerateValidator(type, marker, cancellationToken)
+            && (type.IsSealed || !await HasDerivedClassAsync(document, type, cancellationToken).ConfigureAwait(false));
     }
 
     private static async Task<Solution?> EditNameAsync(Document document, SyntaxNode node, ISymbol symbol, Compilation compilation, ConventionEdit edit,
@@ -122,13 +151,7 @@ internal static class ConventionEdits
         var readRepository = compilation.GetTypeByMetadataName(ApplicationSymbols.ReadRepositoryName);
         if (symbol is IParameterSymbol parameter)
         {
-            return edit.Name is not null && edit.Namespace is null
-                && ApplicationSymbols.Implements(parameter.Type, readRepository)
-                && ApplicationSymbols.RepositoryParameterName(parameter.Type) is { } parameterName
-                && CanRenameParameter(parameter, parameterName)
-                ? await Renamer.RenameSymbolAsync(solution, parameter, default(SymbolRenameOptions), parameterName, cancellationToken)
-                    .ConfigureAwait(false)
-                : null;
+            return await EditParameterAsync(solution, parameter, readRepository, edit, cancellationToken).ConfigureAwait(false);
         }
 
         var rename = edit.Name is { } expectedName && expectedName != symbol.Name;
@@ -158,7 +181,7 @@ internal static class ConventionEdits
         }
 
         var annotation = new SyntaxAnnotation();
-        var root = node.SyntaxTree.GetRoot(cancellationToken);
+        var root = await node.SyntaxTree.GetRootAsync(cancellationToken).ConfigureAwait(false);
         document = document.WithSyntaxRoot(root.ReplaceNode(node, node.WithAdditionalAnnotations(annotation)));
         if (moveNamespace)
         {
@@ -174,7 +197,7 @@ internal static class ConventionEdits
         if (rename)
         {
             var annotatedType = await GetAnnotatedTypeAsync(document, annotation, cancellationToken).ConfigureAwait(false);
-            solution = await Renamer.RenameSymbolAsync(document.Project.Solution, annotatedType!, default(SymbolRenameOptions), name, cancellationToken)
+            solution = await Renamer.RenameSymbolAsync(document.Project.Solution, annotatedType!, default, name, cancellationToken)
                 .ConfigureAwait(false);
             document = solution.GetDocument(document.Id)!;
         }
@@ -187,6 +210,17 @@ internal static class ConventionEdits
         }
 
         return document.Project.Solution;
+    }
+
+    private static async Task<Solution?> EditParameterAsync(Solution solution, IParameterSymbol parameter,
+        INamedTypeSymbol? repository, ConventionEdit edit, CancellationToken cancellationToken)
+    {
+        return edit.Name is not null && edit.Namespace is null
+            && ApplicationSymbols.Implements(parameter.Type, repository)
+            && ApplicationSymbols.RepositoryParameterName(parameter.Type) is { } parameterName
+            && CanRenameParameter(parameter, parameterName)
+            ? await Renamer.RenameSymbolAsync(solution, parameter, default, parameterName, cancellationToken).ConfigureAwait(false)
+            : null;
     }
 
     private static async Task<Document?> MoveNamespaceAsync(Document document, SyntaxAnnotation annotation, Compilation compilation, string targetNamespace,
@@ -218,7 +252,7 @@ internal static class ConventionEdits
         var references = await NamespaceReferenceEdits.TrackAsync(project.Solution, type, cancellationToken).ConfigureAwait(false);
         var working = references.Solution.WithProjectDefaultNamespace(project.Id, assemblyName)
             .WithDocumentFolders(document.Id, []).GetDocument(document.Id)!;
-        var actionSet = await Renamer.RenameDocumentAsync(working, default(DocumentRenameOptions), newDocumentName: null, newDocumentFolders: targetFolders,
+        var actionSet = await Renamer.RenameDocumentAsync(working, default, newDocumentName: null, newDocumentFolders: targetFolders,
             cancellationToken: cancellationToken).ConfigureAwait(false);
         if (actionSet.ApplicableActions.IsEmpty)
         {
@@ -311,7 +345,7 @@ internal static class ConventionEdits
                 return null;
             }
 
-            solution = await Renamer.RenameSymbolAsync(solution, symbol, default(SymbolRenameOptions), expectedName, cancellationToken)
+            solution = await Renamer.RenameSymbolAsync(solution, symbol, default, expectedName, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -467,20 +501,30 @@ internal static class ConventionEdits
 
             var before = (await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false))!;
             var after = (await updated.GetProject(id)!.GetCompilationAsync(cancellationToken).ConfigureAwait(false))!;
-            var oldErrors = CompilerErrors(before, cancellationToken).GroupBy(ErrorKey).ToDictionary(group => group.Key, group => group.Count());
-            foreach (var error in CompilerErrors(after, cancellationToken))
+            if (IntroducesCompilerErrors(before, after, cancellationToken))
             {
-                var key = ErrorKey(error);
-                if (!oldErrors.TryGetValue(key, out var count) || count == 0)
-                {
-                    return false;
-                }
-
-                oldErrors[key] = count - 1;
+                return false;
             }
         }
 
         return true;
+    }
+
+    private static bool IntroducesCompilerErrors(Compilation before, Compilation after, CancellationToken cancellationToken)
+    {
+        var oldErrors = CompilerErrors(before, cancellationToken).GroupBy(ErrorKey).ToDictionary(group => group.Key, group => group.Count());
+        foreach (var error in CompilerErrors(after, cancellationToken))
+        {
+            var key = ErrorKey(error);
+            if (!oldErrors.TryGetValue(key, out var count) || count == 0)
+            {
+                return true;
+            }
+
+            oldErrors[key] = count - 1;
+        }
+
+        return false;
     }
 
     private static IEnumerable<Diagnostic> CompilerErrors(Compilation compilation, CancellationToken cancellationToken)

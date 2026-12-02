@@ -54,11 +54,7 @@ internal static class RequestTypeMatcher
     {
         var argumentParameter = argument as ITypeParameterSymbol;
         var nullable = argument.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
-        if ((!parameter.AllowsRefLikeType && (argument.IsRefLikeType || argumentParameter?.AllowsRefLikeType == true))
-            || (parameter.HasReferenceTypeConstraint && !argument.IsReferenceType)
-            || (parameter.HasValueTypeConstraint && (!argument.IsValueType || nullable))
-            || (parameter.HasUnmanagedTypeConstraint && !argument.IsUnmanagedType)
-            || (parameter.HasConstructorConstraint && !HasPublicConstructor(argument)))
+        if (!SatisfiesSpecialConstraints(parameter, argument, argumentParameter, nullable))
         {
             return false;
         }
@@ -80,6 +76,16 @@ internal static class RequestTypeMatcher
         }
 
         return true;
+    }
+
+    private static bool SatisfiesSpecialConstraints(ITypeParameterSymbol parameter, ITypeSymbol argument,
+        ITypeParameterSymbol? argumentParameter, bool nullable)
+    {
+        return (parameter.AllowsRefLikeType || (!argument.IsRefLikeType && argumentParameter?.AllowsRefLikeType != true))
+            && (!parameter.HasReferenceTypeConstraint || argument.IsReferenceType)
+            && (!parameter.HasValueTypeConstraint || (argument.IsValueType && !nullable))
+            && (!parameter.HasUnmanagedTypeConstraint || argument.IsUnmanagedType)
+            && (!parameter.HasConstructorConstraint || HasPublicConstructor(argument));
     }
 
     private static bool SatisfiesTypeConstraint(CSharpCompilation compilation, ITypeSymbol argument, ITypeSymbol required, bool nullable)
@@ -144,6 +150,6 @@ internal static class RequestTypeMatcher
 
         return named.Arity == 0
             ? definition
-            : definition.Construct(named.TypeArguments.Select(argument => Substitute(compilation, argument, bindings)).ToArray());
+            : definition.Construct([.. named.TypeArguments.Select(argument => Substitute(compilation, argument, bindings))]);
     }
 }

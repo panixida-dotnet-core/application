@@ -72,19 +72,19 @@ public sealed class RecordKeywordCodeFixProvider : CodeFixProvider
             return WellKnownFixAllProviders.BatchFixer.GetSupportedFixAllScopes();
         }
 
-        public override Task<CodeAction?> GetFixAsync(FixAllContext context)
+        public override Task<CodeAction?> GetFixAsync(FixAllContext fixAllContext)
         {
-            if (context.CodeActionEquivalenceKey is not null)
+            if (fixAllContext.CodeActionEquivalenceKey is not null)
             {
-                return WellKnownFixAllProviders.BatchFixer.GetFixAsync(context);
+                return WellKnownFixAllProviders.BatchFixer.GetFixAsync(fixAllContext);
             }
 
-            var diagnostics = new ContextDiagnostics(context);
-            var batchContext = context.Document is { } document
-                ? new FixAllContext(document, context.CodeFixProvider, context.Scope, EquivalenceKey, context.DiagnosticIds,
-                    diagnostics, context.CancellationToken)
-                : new FixAllContext(context.Project, context.CodeFixProvider, context.Scope, EquivalenceKey, context.DiagnosticIds,
-                    diagnostics, context.CancellationToken);
+            var diagnostics = new ContextDiagnostics(fixAllContext);
+            var batchContext = fixAllContext.Document is { } document
+                ? new FixAllContext(document, fixAllContext.CodeFixProvider, fixAllContext.Scope, EquivalenceKey, fixAllContext.DiagnosticIds,
+                    diagnostics, fixAllContext.CancellationToken)
+                : new FixAllContext(fixAllContext.Project, fixAllContext.CodeFixProvider, fixAllContext.Scope, EquivalenceKey, fixAllContext.DiagnosticIds,
+                    diagnostics, fixAllContext.CancellationToken);
             return WellKnownFixAllProviders.BatchFixer.GetFixAsync(batchContext);
         }
     }
