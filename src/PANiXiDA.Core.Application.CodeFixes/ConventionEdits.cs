@@ -147,22 +147,24 @@ internal static class ConventionEdits
     private static async Task<Solution?> EditNameAsync(Document document, SyntaxNode node, ISymbol symbol, Compilation compilation, ConventionEdit edit,
         CancellationToken cancellationToken)
     {
-        var solution = document.Project.Solution;
         var readRepository = compilation.GetTypeByMetadataName(ApplicationSymbols.ReadRepositoryName);
         if (symbol is IParameterSymbol parameter)
         {
-            return await EditParameterAsync(solution, parameter, readRepository, edit, cancellationToken).ConfigureAwait(false);
+            return await EditParameterAsync(document.Project.Solution, parameter, readRepository, edit, cancellationToken).ConfigureAwait(false);
         }
 
-        var rename = edit.Name is { } expectedName && expectedName != symbol.Name;
+        return symbol is INamedTypeSymbol { IsFileLocal: false } type
+            ? await EditTypeNameAsync(document, node, type, compilation, readRepository, edit, cancellationToken).ConfigureAwait(false)
+            : null;
+    }
+
+    private static async Task<Solution?> EditTypeNameAsync(Document document, SyntaxNode node, INamedTypeSymbol type,
+        Compilation compilation, INamedTypeSymbol? readRepository, ConventionEdit edit, CancellationToken cancellationToken)
+    {
+        var rename = edit.Name is { } expectedName && expectedName != type.Name;
         var moveNamespace = edit.Namespace is { } expectedNamespace
-            && expectedNamespace != symbol.ContainingNamespace.ToDisplayString();
+            && expectedNamespace != type.ContainingNamespace.ToDisplayString();
         if (!rename && !moveNamespace)
-        {
-            return null;
-        }
-
-        if (symbol is not INamedTypeSymbol type || type.IsFileLocal)
         {
             return null;
         }
@@ -197,7 +199,7 @@ internal static class ConventionEdits
         if (rename)
         {
             var annotatedType = await GetAnnotatedTypeAsync(document, annotation, cancellationToken).ConfigureAwait(false);
-            solution = await Renamer.RenameSymbolAsync(document.Project.Solution, annotatedType!, default, name, cancellationToken)
+            var solution = await Renamer.RenameSymbolAsync(document.Project.Solution, annotatedType!, default, name, cancellationToken)
                 .ConfigureAwait(false);
             document = solution.GetDocument(document.Id)!;
         }

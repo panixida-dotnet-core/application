@@ -241,13 +241,13 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
         }
 
         private void AnalyzeParts(SymbolAnalysisContext context, INamedTypeSymbol request, Location requestLocation,
-            IReadOnlyList<INamedTypeSymbol> parts, string label, string suffix, string expected)
+            INamedTypeSymbol[] parts, string label, string suffix, string expected)
         {
-            if (parts.Count != 1)
+            if (parts.Length != 1)
             {
                 var found = string.Join(", ", parts.Select(part => part.ToDisplayString()).OrderBy(name => name, StringComparer.Ordinal));
                 Report(context, ApplicationRules.UseCaseParts, requestLocation, request,
-                    $"must have exactly one {label}; found {parts.Count}" + (found.Length > 0 ? $" ({found})" : ""));
+                    $"must have exactly one {label}; found {parts.Length}" + (found.Length > 0 ? $" ({found})" : ""));
             }
 
             var requestNamespace = request.ContainingNamespace.ToDisplayString();
@@ -257,7 +257,7 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                 : requestNamespace;
             foreach (var part in parts)
             {
-                AnalyzePart(context, request, part, parts.Count == 1, (label, suffix, expected), (requestNamespace, targetNamespace));
+                AnalyzePart(context, request, part, parts.Length == 1, (label, suffix, expected), (requestNamespace, targetNamespace));
             }
         }
 
@@ -621,22 +621,28 @@ public sealed class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        internal IReadOnlyList<INamedTypeSymbol> Handlers(ITypeSymbol request)
+        internal INamedTypeSymbol[] Handlers(ITypeSymbol request)
         {
             return Find(_handlers, request);
         }
 
-        internal IReadOnlyList<INamedTypeSymbol> Validators(ITypeSymbol request)
+        internal INamedTypeSymbol[] Validators(ITypeSymbol request)
         {
             return Find(_validators, request);
         }
 
         private INamedTypeSymbol[] Find(Dictionary<ITypeSymbol, List<Participant>> index, ITypeSymbol request)
         {
-            return index.TryGetValue(request.OriginalDefinition, out var participants)
-                ? participants.Where(participant => RequestTypeMatcher.Matches(_compilation, participant.Request, request))
-                    .Select(participant => participant.Type).Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).ToArray()
-                : [];
+            if (!index.TryGetValue(request.OriginalDefinition, out var participants))
+            {
+                return [];
+            }
+
+            return
+            [
+                .. participants.Where(participant => RequestTypeMatcher.Matches(_compilation, participant.Request, request))
+                    .Select(participant => participant.Type).Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default)
+            ];
         }
 
         private static void Index(Dictionary<ITypeSymbol, List<Participant>> index, INamedTypeSymbol type,
