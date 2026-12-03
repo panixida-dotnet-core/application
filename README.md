@@ -43,6 +43,8 @@ It defines contracts and small reusable building blocks for commands, queries, h
 </ItemGroup>
 ```
 
+`PANiXiDA.Core.Application` brings in `PANiXiDA.Core.Domain` 4.2.1 as a transitive dependency.
+
 ## Basic Usage
 
 `Microsoft.Extensions.Logging.Abstractions` is a transitive dependency, so application
