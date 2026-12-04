@@ -14,8 +14,6 @@
 
     <ItemGroup>
         <ProjectReference Include="..\..\src\PANiXiDA.Core.Application\PANiXiDA.Core.Application.csproj" />
-        <ProjectReference Include="../../src/PANiXiDA.Core.Application.Generators/PANiXiDA.Core.Application.Generators.csproj"
-                          OutputItemType="Analyzer" />
     </ItemGroup>
 
     <ItemGroup>

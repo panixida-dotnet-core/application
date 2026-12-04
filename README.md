@@ -39,9 +39,31 @@ It defines contracts and small reusable building blocks for commands, queries, h
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="PANiXiDA.Core.Application" Version="6.6.*" />
+  <PackageReference Include="PANiXiDA.Core.Application" Version="7.0.*" />
 </ItemGroup>
 ```
+
+## Application conventions
+
+Reference the package directly in each project you want to analyze. The architecture analyzer
+runs automatically in assemblies whose names end in `.Application` and reports warnings by
+default. To treat these diagnostics as errors, add this to `.editorconfig`.
+
+```ini
+[*.cs]
+dotnet_analyzer_diagnostic.category-PApplication.severity = error
+```
+
+The analyzer checks vertical slice folders and namespaces, Abstractions layout, and public
+sealed validators for registration from an external host. In `.Application` assemblies, the
+generator also makes sorting validators public for internal read models.
+
+Apply fixes in the IDE or run `dotnet format analyzers` from the solution root. Use
+`dotnet format analyzers --verify-no-changes` to verify formatter changes and
+`dotnet build` to enforce diagnostics configured as errors. When a type name changes,
+the source file must already have the intended name. Use case participants are checked
+within each Application project. The sealed-record convention for read models and filters
+also applies to abstract base classes.
 
 ## Basic Usage
 
@@ -660,9 +682,17 @@ Quality Gate succeeds.
 ```text
 .
 ├── src/
-│   ├── PANiXiDA.Core.Application/
-│   └── PANiXiDA.Core.Application.Generators/
+│   ├── Generators/
+│   │   ├── PANiXiDA.Core.Application.Analyzers/
+│   │   ├── PANiXiDA.Core.Application.CodeFixes/
+│   │   ├── PANiXiDA.Core.Application.Shared/
+│   │   └── PANiXiDA.Core.Application.SourceGenerators/
+│   └── PANiXiDA.Core.Application/
 ├── tests/
+│   ├── Generators/
+│   │   ├── PANiXiDA.Core.Application.Analyzers.UnitTests/
+│   │   ├── PANiXiDA.Core.Application.CodeFixes.UnitTests/
+│   │   └── PANiXiDA.Core.Application.SourceGenerators.UnitTests/
 │   └── PANiXiDA.Core.Application.UnitTests/
 ├── Directory.Build.props
 ├── Directory.Build.targets

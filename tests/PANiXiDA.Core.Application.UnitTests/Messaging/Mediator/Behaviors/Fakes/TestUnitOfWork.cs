@@ -15,6 +15,8 @@ internal sealed class TestUnitOfWork : IUnitOfWork
     public Exception? SaveException { get; init; }
     public Exception? RollbackException { get; init; }
     public Exception? DisposeException { get; init; }
+    public Task RollbackCompletion { get; init; } = Task.CompletedTask;
+    public Task DisposeCompletion { get; init; } = Task.CompletedTask;
 
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
@@ -65,7 +67,7 @@ internal sealed class TestUnitOfWork : IUnitOfWork
             throw RollbackException;
         }
 
-        return Task.CompletedTask;
+        return RollbackCompletion;
     }
 
     public ValueTask DisposeTransactionAsync()
@@ -78,6 +80,6 @@ internal sealed class TestUnitOfWork : IUnitOfWork
             throw DisposeException;
         }
 
-        return ValueTask.CompletedTask;
+        return new ValueTask(DisposeCompletion);
     }
 }

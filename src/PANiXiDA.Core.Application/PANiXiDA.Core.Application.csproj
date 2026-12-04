@@ -14,6 +14,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <PackageReference Include="Humanizer.Core" PrivateAssets="all" GeneratePathProperty="true" ExcludeAssets="all" />
         <PackageReference Include="FluentValidation" />
         <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
         <PackageReference Include="Nerdbank.GitVersioning">
@@ -24,11 +25,39 @@
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="../PANiXiDA.Core.Application.Generators/PANiXiDA.Core.Application.Generators.csproj"
+        <ProjectReference Include="../Generators/PANiXiDA.Core.Application.Analyzers/PANiXiDA.Core.Application.Analyzers.csproj"
                           OutputItemType="Analyzer"
                           ReferenceOutputAssembly="false"
                           PrivateAssets="all" />
-        <None Include="../PANiXiDA.Core.Application.Generators/bin/$(Configuration)/netstandard2.0/PANiXiDA.Core.Application.Generators.dll"
+        <ProjectReference Include="../Generators/PANiXiDA.Core.Application.SourceGenerators/PANiXiDA.Core.Application.SourceGenerators.csproj"
+                          OutputItemType="Analyzer"
+                          ReferenceOutputAssembly="false"
+                          PrivateAssets="all" />
+        <ProjectReference Include="../Generators/PANiXiDA.Core.Application.Shared/PANiXiDA.Core.Application.Shared.csproj"
+                          OutputItemType="Analyzer"
+                          ReferenceOutputAssembly="false"
+                          PrivateAssets="all" />
+        <ProjectReference Include="../Generators/PANiXiDA.Core.Application.CodeFixes/PANiXiDA.Core.Application.CodeFixes.csproj"
+                          ReferenceOutputAssembly="false"
+                          PrivateAssets="all" />
+        <None Include="../Generators/PANiXiDA.Core.Application.CodeFixes/bin/$(Configuration)/netstandard2.0/PANiXiDA.Core.Application.CodeFixes.dll"
+              Pack="true"
+              PackagePath="analyzers/dotnet/cs"
+              Visible="false" />
+        <None Update="Humanizer.LICENSE.txt" Pack="true" PackagePath="" Visible="false" />
+        <None Include="$(PkgHumanizer_Core)/lib/netstandard2.0/Humanizer.dll"
+              Pack="true"
+              PackagePath="analyzers/dotnet/cs"
+              Visible="false" />
+        <None Include="../Generators/PANiXiDA.Core.Application.Analyzers/bin/$(Configuration)/netstandard2.0/PANiXiDA.Core.Application.Analyzers.dll"
+              Pack="true"
+              PackagePath="analyzers/dotnet/cs"
+              Visible="false" />
+        <None Include="../Generators/PANiXiDA.Core.Application.SourceGenerators/bin/$(Configuration)/netstandard2.0/PANiXiDA.Core.Application.SourceGenerators.dll"
+              Pack="true"
+              PackagePath="analyzers/dotnet/cs"
+              Visible="false" />
+        <None Include="../Generators/PANiXiDA.Core.Application.Shared/bin/$(Configuration)/netstandard2.0/PANiXiDA.Core.Application.Shared.dll"
               Pack="true"
               PackagePath="analyzers/dotnet/cs"
               Visible="false" />
