@@ -31,5 +31,6 @@
     <Project Path="tests/Generators/PANiXiDA.Core.Application.Analyzers.UnitTests/PANiXiDA.Core.Application.Analyzers.UnitTests.csproj" />
     <Project Path="tests/Generators/PANiXiDA.Core.Application.CodeFixes.UnitTests/PANiXiDA.Core.Application.CodeFixes.UnitTests.csproj" />
     <Project Path="tests/Generators/PANiXiDA.Core.Application.SourceGenerators.UnitTests/PANiXiDA.Core.Application.SourceGenerators.UnitTests.csproj" />
+    <Project Path="tests/Generators/PANiXiDA.Core.Application.Tests.Shared/PANiXiDA.Core.Application.Tests.Shared.csproj" />
   </Folder>
 </Solution>
