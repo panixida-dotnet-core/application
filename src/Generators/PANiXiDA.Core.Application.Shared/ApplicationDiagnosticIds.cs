@@ -1,4 +1,4 @@
-namespace PANiXiDA.Core.Application.Analyzers.Architecture;
+namespace PANiXiDA.Core.Application.Shared;
 
 internal static class ApplicationDiagnosticIds
 {

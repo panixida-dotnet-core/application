@@ -1,13 +1,13 @@
 using Microsoft.CodeAnalysis;
 
-namespace PANiXiDA.Core.Application.SourceGenerators.Querying.Sorting;
+namespace PANiXiDA.Core.Application.Shared.Querying.Sorting;
 
-public sealed partial class SortingValidatorGenerator
+internal static class SortingValidatorNames
 {
     private const string ContainingTypeSeparator = "_";
     private const string ValidatorSuffix = "SortingValidator";
 
-    private static IEnumerable<INamedTypeSymbol> GetContainingTypes(INamedTypeSymbol model)
+    internal static IEnumerable<INamedTypeSymbol> GetContainingTypes(INamedTypeSymbol model)
     {
         for (var type = model; type is not null; type = type.ContainingType)
         {

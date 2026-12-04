@@ -1,5 +1,7 @@
 using Microsoft.CodeAnalysis;
 
+using PANiXiDA.Core.Application.Shared;
+
 namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 internal sealed partial class ReadSideContracts
@@ -7,7 +9,7 @@ internal sealed partial class ReadSideContracts
     internal ITypeSymbol? InvalidRepositoryResult(ITypeSymbol type, IReadOnlyList<ITypeSymbol> identifiers,
         CancellationToken cancellationToken)
     {
-        var unwrapped = ApplicationSymbols.Same(type.OriginalDefinition, _task) && type is INamedTypeSymbol task
+        var unwrapped = ApplicationSymbolFacts.Same(type.OriginalDefinition, _task) && type is INamedTypeSymbol task
             ? task.TypeArguments[0]
             : type;
         if (unwrapped.SpecialType == SpecialType.System_Boolean
@@ -39,7 +41,7 @@ internal sealed partial class ReadSideContracts
             return type;
         }
 
-        if (ApplicationSymbols.Implements(type, symbols.ReadModel))
+        if (ApplicationSymbolFacts.Implements(type, symbols.ReadModel))
         {
             return null;
         }
@@ -82,19 +84,19 @@ internal sealed partial class ReadSideContracts
 
     private bool IsIdentifierResult(ITypeSymbol type, ITypeSymbol identifier)
     {
-        if (ApplicationSymbols.Same(UnwrapNullable(type), identifier))
+        if (ApplicationSymbolFacts.Same(UnwrapNullable(type), identifier))
         {
             return true;
         }
 
         var elements = CollectionElements(type).ToArray();
-        return elements.Length > 0 && elements.All(element => ApplicationSymbols.Same(UnwrapNullable(element), identifier));
+        return elements.Length > 0 && elements.All(element => ApplicationSymbolFacts.Same(UnwrapNullable(element), identifier));
     }
 
     private bool IsResultWrapper(INamedTypeSymbol type)
     {
-        return ApplicationSymbols.Same(type, _task) || ApplicationSymbols.Same(type, _valueTask)
-            || ApplicationSymbols.Same(type, _result) || ApplicationSymbols.Same(type, _pagination)
-            || ApplicationSymbols.Same(type, _cursorPagination);
+        return ApplicationSymbolFacts.Same(type, _task) || ApplicationSymbolFacts.Same(type, _valueTask)
+            || ApplicationSymbolFacts.Same(type, _result) || ApplicationSymbolFacts.Same(type, _pagination)
+            || ApplicationSymbolFacts.Same(type, _cursorPagination);
     }
 }

@@ -1,5 +1,7 @@
 using Microsoft.CodeAnalysis;
 
+using PANiXiDA.Core.Application.Shared;
+
 namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 internal sealed partial class ReadSideContracts(Compilation compilation, ApplicationSymbols symbols)
@@ -32,7 +34,7 @@ internal sealed partial class ReadSideContracts(Compilation compilation, Applica
     private static bool ExpandsGenericType(ITypeSymbol type, HashSet<ITypeSymbol> ancestors)
     {
         return type is INamedTypeSymbol { IsGenericType: true }
-            && ancestors.Any(ancestor => ApplicationSymbols.Same(ancestor.OriginalDefinition, type.OriginalDefinition))
+            && ancestors.Any(ancestor => ApplicationSymbolFacts.Same(ancestor.OriginalDefinition, type.OriginalDefinition))
             && ancestors.Count >= 32;
     }
 
@@ -48,7 +50,7 @@ internal sealed partial class ReadSideContracts(Compilation compilation, Applica
         return type.TypeKind == TypeKind.Enum
             || (specialType >= SpecialType.System_Boolean && specialType <= SpecialType.System_Double)
             || specialType is SpecialType.System_String or SpecialType.System_DateTime or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
-            || _scalars.Any(scalar => ApplicationSymbols.Same(type, scalar));
+            || _scalars.Any(scalar => ApplicationSymbolFacts.Same(type, scalar));
     }
 
     private IEnumerable<ITypeSymbol> Elements(ITypeSymbol type)
@@ -63,7 +65,7 @@ internal sealed partial class ReadSideContracts(Compilation compilation, Applica
 
     private IEnumerable<ITypeSymbol> CollectionElements(ITypeSymbol type)
     {
-        if (ApplicationSymbols.Same(type.OriginalDefinition, _enumerable) && type is INamedTypeSymbol enumerable)
+        if (ApplicationSymbolFacts.Same(type.OriginalDefinition, _enumerable) && type is INamedTypeSymbol enumerable)
         {
             return [enumerable.TypeArguments[0]];
         }

@@ -687,8 +687,8 @@ Quality Gate succeeds.
 │   ├── Generators/
 │   │   ├── PANiXiDA.Core.Application.Analyzers/
 │   │   ├── PANiXiDA.Core.Application.CodeFixes/
-│   │   ├── PANiXiDA.Core.Application.SourceGenerators/
-│   │   └── Shared/
+│   │   ├── PANiXiDA.Core.Application.Shared/
+│   │   └── PANiXiDA.Core.Application.SourceGenerators/
 │   └── PANiXiDA.Core.Application/
 ├── tests/
 │   ├── Generators/

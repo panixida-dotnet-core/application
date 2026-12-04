@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FindSymbols;
 using Microsoft.CodeAnalysis.Formatting;
 
-using PANiXiDA.Core.Application.Analyzers.Architecture;
+using PANiXiDA.Core.Application.Shared;
 
 namespace PANiXiDA.Core.Application.CodeFixes.Conventions.Edits;
 
@@ -47,7 +47,7 @@ internal sealed class NamespaceReferenceEdits(Solution solution, IReadOnlyDictio
     internal async Task<Solution> UpdateQualifiedReferencesAsync(Solution solution, INamedTypeSymbol target,
         CancellationToken cancellationToken)
     {
-        var qualifierText = ApplicationSymbols.GlobalNamespacePrefix + target.ContainingNamespace.ToDisplayString();
+        var qualifierText = ApplicationMetadataNames.GlobalNamespacePrefix + target.ContainingNamespace.ToDisplayString();
         foreach (var entry in tracked)
         {
             var document = solution.GetDocument(entry.Key)!;

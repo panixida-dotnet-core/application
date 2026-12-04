@@ -8,7 +8,6 @@
     <ItemGroup>
         <InternalsVisibleTo Include="PANiXiDA.Core.Application.CodeFixes.UnitTests" />
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" PrivateAssets="all" />
-        <ProjectReference Include="../PANiXiDA.Core.Application.Analyzers/PANiXiDA.Core.Application.Analyzers.csproj" />
-        <ProjectReference Include="../PANiXiDA.Core.Application.SourceGenerators/PANiXiDA.Core.Application.SourceGenerators.csproj" />
+        <ProjectReference Include="../PANiXiDA.Core.Application.Shared/PANiXiDA.Core.Application.Shared.csproj" />
     </ItemGroup>
 </Project>

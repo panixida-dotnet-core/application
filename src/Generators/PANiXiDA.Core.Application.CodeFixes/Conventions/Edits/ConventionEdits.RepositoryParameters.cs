@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FindSymbols;
 using Microsoft.CodeAnalysis.Rename;
 
-using PANiXiDA.Core.Application.Analyzers.Architecture;
+using PANiXiDA.Core.Application.Shared;
 
 namespace PANiXiDA.Core.Application.CodeFixes;
 
@@ -20,7 +20,7 @@ internal static partial class ConventionEdits
         }
 
         var solution = document.Project.Solution;
-        var expectedName = ApplicationSymbols.RepositoryParameterName(repository)!;
+        var expectedName = ApplicationConventions.RepositoryParameterName(repository)!;
         var references = await SymbolFinder.FindReferencesAsync(repository, solution, cancellationToken).ConfigureAwait(false);
         var groups = references.SelectMany(reference => reference.Locations).GroupBy(reference => reference.Document.Id);
         var parameters = new List<(DocumentId DocumentId, SyntaxAnnotation Annotation)>();
@@ -28,7 +28,7 @@ internal static partial class ConventionEdits
         foreach (var group in groups)
         {
             if (solution.GetDocument(group.Key) is not { } usage
-                || !usage.Project.AssemblyName.EndsWith(ApplicationSymbols.ApplicationSuffix, StringComparison.Ordinal))
+                || !usage.Project.AssemblyName.EndsWith(ApplicationConventions.ApplicationSuffix, StringComparison.Ordinal))
             {
                 continue;
             }
@@ -41,7 +41,7 @@ internal static partial class ConventionEdits
                 .Distinct()
                 .Where(syntax => model.GetDeclaredSymbol(syntax, cancellationToken) is IParameterSymbol symbol
                     && symbol.Name == oldParameterName && symbol.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.Constructor }
-                    && ApplicationSymbols.Same(symbol.Type.OriginalDefinition, repository.OriginalDefinition))
+                    && ApplicationSymbolFacts.Same(symbol.Type.OriginalDefinition, repository.OriginalDefinition))
                 .ToDictionary(syntax => syntax, _ => new SyntaxAnnotation());
 
             if (matching.Count > 0)

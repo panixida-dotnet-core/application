@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 using PANiXiDA.Core.Application.Analyzers.Architecture.Layout;
+using PANiXiDA.Core.Application.Shared;
 
 namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
@@ -31,7 +32,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
             _featureLayout = featureLayout;
             _abstractions = abstractions;
             _participants = new Lazy<UseCaseParticipants>(() => new UseCaseParticipants(
-                (CSharpCompilation)compilation, ApplicationSymbols.Types(compilation.Assembly.GlobalNamespace, cancellationToken), symbols));
+                (CSharpCompilation)compilation, ApplicationSymbolFacts.Types(compilation.Assembly.GlobalNamespace, cancellationToken), symbols));
             _aggregateFeatures = new Lazy<string[]?>(() => GetAggregateFeatures(compilation, cancellationToken));
         }
 
@@ -50,7 +51,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 return;
             }
 
-            var isReadModel = ApplicationSymbols.Implements(type, _symbols.ReadModel);
+            var isReadModel = ApplicationSymbolFacts.Implements(type, _symbols.ReadModel);
             var requestRole = _symbols.RequestSuffix(type);
             if (requestRole is not null)
             {
@@ -81,7 +82,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
             }
 
             var expected = type.Name + suffix;
-            var fileName = ApplicationLayout.FileName(location.SourceTree!);
+            var fileName = ApplicationFilePaths.FileName(location.SourceTree!);
             var fixName = fileName == expected ? expected : null;
             ReportFix(context, ApplicationRules.RoleSuffix, location, fixName, null, type, suffix);
             return expected;
@@ -112,8 +113,8 @@ public sealed partial class ApplicationArchitectureAnalyzer
             string? expectedName, string? expectedNamespace, params object[] arguments)
         {
             var properties = ImmutableDictionary<string, string?>.Empty
-                .Add(ApplicationRules.ExpectedName, expectedName)
-                .Add(ApplicationRules.ExpectedNamespace, expectedNamespace);
+                .Add(ApplicationDiagnosticProperties.ExpectedName, expectedName)
+                .Add(ApplicationDiagnosticProperties.ExpectedNamespace, expectedNamespace);
             context.ReportDiagnostic(Diagnostic.Create(rule, location, properties, arguments));
         }
     }

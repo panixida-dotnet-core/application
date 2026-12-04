@@ -8,7 +8,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Formatting;
 
-using PANiXiDA.Core.Application.Analyzers.Architecture;
+using PANiXiDA.Core.Application.Shared;
 
 namespace PANiXiDA.Core.Application.CodeFixes;
 

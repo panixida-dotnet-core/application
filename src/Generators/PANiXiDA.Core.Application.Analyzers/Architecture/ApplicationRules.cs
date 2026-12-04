@@ -2,14 +2,12 @@ using System.Collections.Immutable;
 
 using Microsoft.CodeAnalysis;
 
+using PANiXiDA.Core.Application.Shared;
+
 namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 internal static class ApplicationRules
 {
-    internal const string ExpectedName = "ExpectedName";
-    internal const string ExpectedNamespace = "ExpectedNamespace";
-    internal const string GeneratedCode = "GeneratedCode";
-
     private const string ValidatorVisibilityTitle = "Expose Application validator";
     private const string ValidatorVisibilityMessage = "Validator '{0}' must be public and visible from outside the assembly";
 
@@ -67,7 +65,7 @@ internal static class ApplicationRules
     private const string GeneratedCodeValue = "true";
 
     internal static ImmutableDictionary<string, string?> GeneratedProperties { get; } =
-        ImmutableDictionary<string, string?>.Empty.Add(GeneratedCode, GeneratedCodeValue);
+        ImmutableDictionary<string, string?>.Empty.Add(ApplicationDiagnosticProperties.GeneratedCode, GeneratedCodeValue);
 
     internal static readonly DiagnosticDescriptor ValidatorVisibility = Create(
         ApplicationDiagnosticIds.ValidatorVisibility, ValidatorVisibilityTitle, ValidatorVisibilityMessage);

@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 using PANiXiDA.Core.Application.Analyzers.Architecture.Layout;
+using PANiXiDA.Core.Application.Shared;
 
 namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
@@ -68,7 +69,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 : ApplicationSymbols.Contracts(part, _symbols.Validator);
             var unambiguous = unique && contracts.Select(contract => contract.TypeArguments[0])
                 .Distinct<ITypeSymbol>(SymbolEqualityComparer.Default).Count() == 1;
-            var fixName = unambiguous && ApplicationLayout.FileName(tree) == expected.Name ? expected.Name : null;
+            var fixName = unambiguous && ApplicationFilePaths.FileName(tree) == expected.Name ? expected.Name : null;
             if (!HasSuffix(part.Name, expected.Suffix))
             {
                 ReportFix(context, ApplicationRules.RoleSuffix, partLocation, fixName, null, part, expected.Suffix);

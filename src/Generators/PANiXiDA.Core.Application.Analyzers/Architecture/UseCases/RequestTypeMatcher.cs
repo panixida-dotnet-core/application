@@ -1,13 +1,15 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
+using PANiXiDA.Core.Application.Shared;
+
 namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 internal static partial class RequestTypeMatcher
 {
     internal static bool Matches(CSharpCompilation compilation, ITypeSymbol pattern, ITypeSymbol request)
     {
-        if (ApplicationSymbols.Same(pattern, request))
+        if (ApplicationSymbolFacts.Same(pattern, request))
         {
             return true;
         }
@@ -24,7 +26,7 @@ internal static partial class RequestTypeMatcher
         {
             if (bindings.TryGetValue(parameter, out var bound))
             {
-                return ApplicationSymbols.Same(bound, actual);
+                return ApplicationSymbolFacts.Same(bound, actual);
             }
 
             bindings.Add(parameter, actual);
@@ -39,13 +41,13 @@ internal static partial class RequestTypeMatcher
 
         if (pattern is INamedTypeSymbol named && actual is INamedTypeSymbol match)
         {
-            return ApplicationSymbols.Same(named.OriginalDefinition, match.OriginalDefinition)
+            return ApplicationSymbolFacts.Same(named.OriginalDefinition, match.OriginalDefinition)
                 && (named.ContainingType is not { } containing
                     || Match(containing, match.ContainingType!, bindings))
                 && named.TypeArguments.Zip(match.TypeArguments, (expected, found) => Match(expected, found, bindings))
                     .All(matches => matches);
         }
 
-        return ApplicationSymbols.Same(pattern, actual);
+        return ApplicationSymbolFacts.Same(pattern, actual);
     }
 }

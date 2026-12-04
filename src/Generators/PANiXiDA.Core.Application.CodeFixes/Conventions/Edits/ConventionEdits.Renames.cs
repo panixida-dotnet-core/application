@@ -2,9 +2,8 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Rename;
 
-using PANiXiDA.Core.Application.Analyzers.Architecture;
-using PANiXiDA.Core.Application.Analyzers.Architecture.Layout;
 using PANiXiDA.Core.Application.CodeFixes.Conventions;
+using PANiXiDA.Core.Application.Shared;
 
 namespace PANiXiDA.Core.Application.CodeFixes;
 
@@ -13,7 +12,7 @@ internal static partial class ConventionEdits
     private static async Task<Solution?> EditNameAsync(Document document, SyntaxNode node, ISymbol symbol, Compilation compilation, ConventionEdit edit,
         CancellationToken cancellationToken)
     {
-        var readRepository = compilation.GetTypeByMetadataName(ApplicationSymbols.ReadRepositoryName);
+        var readRepository = compilation.GetTypeByMetadataName(ApplicationMetadataNames.ReadRepository);
         if (symbol is IParameterSymbol parameter)
         {
             return await EditParameterAsync(document.Project.Solution, parameter, readRepository, edit, cancellationToken).ConfigureAwait(false);
@@ -37,7 +36,7 @@ internal static partial class ConventionEdits
 
         var name = edit.Name ?? type.Name;
         if (rename && (!SyntaxFacts.IsValidIdentifier(name)
-            || !type.DeclaringSyntaxReferences.Any(reference => ApplicationLayout.FileName(reference.SyntaxTree) == name)
+            || !type.DeclaringSyntaxReferences.Any(reference => ApplicationFilePaths.FileName(reference.SyntaxTree) == name)
             || HasTypeConflict(type.ContainingType ?? (INamespaceOrTypeSymbol)type.ContainingNamespace, name, type.Arity)))
         {
             return null;
@@ -70,9 +69,9 @@ internal static partial class ConventionEdits
             document = solution.GetDocument(document.Id)!;
         }
 
-        if (rename && ApplicationSymbols.Implements(type, readRepository)
+        if (rename && ApplicationSymbolFacts.Implements(type, readRepository)
             && type.TypeKind == TypeKind.Interface
-            && ApplicationSymbols.RepositoryParameterName(type) is { } oldParameterName)
+            && ApplicationConventions.RepositoryParameterName(type) is { } oldParameterName)
         {
             return await RenameRepositoryParametersAsync(document, annotation, oldParameterName, cancellationToken).ConfigureAwait(false);
         }
@@ -84,8 +83,8 @@ internal static partial class ConventionEdits
         INamedTypeSymbol? repository, ConventionEdit edit, CancellationToken cancellationToken)
     {
         return edit.Name is not null && edit.Namespace is null
-            && ApplicationSymbols.Implements(parameter.Type, repository)
-            && ApplicationSymbols.RepositoryParameterName(parameter.Type) is { } parameterName
+            && ApplicationSymbolFacts.Implements(parameter.Type, repository)
+            && ApplicationConventions.RepositoryParameterName(parameter.Type) is { } parameterName
             && CanRenameParameter(parameter, parameterName)
             ? await Renamer.RenameSymbolAsync(solution, parameter, default, parameterName, cancellationToken).ConfigureAwait(false)
             : null;

@@ -1,5 +1,7 @@
 using Microsoft.CodeAnalysis;
 
+using PANiXiDA.Core.Application.Shared;
+
 namespace PANiXiDA.Core.Application.Analyzers.Architecture.Layout;
 
 internal sealed class ApplicationLayout(string assemblyName, string? projectDirectory)
@@ -21,7 +23,7 @@ internal sealed class ApplicationLayout(string assemblyName, string? projectDire
 
     private readonly string? _projectPrefix = string.IsNullOrWhiteSpace(projectDirectory)
         ? null
-        : Normalize(projectDirectory!).TrimEnd('/') + PathSeparator;
+        : ApplicationFilePaths.Normalize(projectDirectory!).TrimEnd('/') + PathSeparator;
 
     internal string[]? NamespaceFolders(INamedTypeSymbol type)
     {
@@ -37,7 +39,7 @@ internal sealed class ApplicationLayout(string assemblyName, string? projectDire
 
     internal string[]? SourceFolders(SyntaxTree tree)
     {
-        var path = Normalize(tree.FilePath);
+        var path = ApplicationFilePaths.Normalize(tree.FilePath);
         if (_projectPrefix is null || !path.StartsWith(_projectPrefix, StringComparison.OrdinalIgnoreCase))
         {
             return null;
@@ -54,7 +56,7 @@ internal sealed class ApplicationLayout(string assemblyName, string? projectDire
         {
             var source = SourceFolders(reference.SyntaxTree);
             return source is null || (source.SequenceEqual(folders, StringComparer.Ordinal)
-                && FileName(reference.SyntaxTree) == type.Name);
+                && ApplicationFilePaths.FileName(reference.SyntaxTree) == type.Name);
         });
     }
 
@@ -102,15 +104,5 @@ internal sealed class ApplicationLayout(string assemblyName, string? projectDire
         }
 
         return !requireAbstractions && folders.Length > 0 ? folders[0] : null;
-    }
-
-    internal static string FileName(SyntaxTree tree)
-    {
-        return Path.GetFileNameWithoutExtension(Normalize(tree.FilePath));
-    }
-
-    private static string Normalize(string path)
-    {
-        return path.Replace('\\', '/');
     }
 }

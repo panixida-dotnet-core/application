@@ -8,9 +8,7 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <Compile Include="../Shared/ApplicationConventions.cs" Link="ApplicationConventions.cs" />
-        <Compile Include="../Shared/ApplicationMetadataNames.cs" Link="ApplicationMetadataNames.cs" />
-        <InternalsVisibleTo Include="PANiXiDA.Core.Application.CodeFixes" />
+        <ProjectReference Include="../PANiXiDA.Core.Application.Shared/PANiXiDA.Core.Application.Shared.csproj" />
         <InternalsVisibleTo Include="PANiXiDA.Core.Application.Analyzers.UnitTests" />
         <PackageReference Include="Humanizer.Core" PrivateAssets="all" />
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />

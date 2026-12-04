@@ -1,8 +1,8 @@
 using Microsoft.CodeAnalysis;
 
-namespace PANiXiDA.Core.Application.SourceGenerators.Querying.Sorting;
+namespace PANiXiDA.Core.Application.Shared.Querying.Sorting;
 
-public sealed partial class SortingValidatorGenerator
+internal static class SortingPropertyPaths
 {
     private const char PropertyPathSeparator = '.';
 
@@ -59,7 +59,7 @@ public sealed partial class SortingValidatorGenerator
     private static IEnumerable<IPropertySymbol> GetProperties(INamedTypeSymbol model)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var types = model.TypeKind == TypeKind.Interface ? new[] { model }.Concat(model.AllInterfaces) : GetBaseTypes(model);
+        var types = model.TypeKind == TypeKind.Interface ? new[] { model }.Concat(model.AllInterfaces) : ApplicationSymbolFacts.BaseTypes(model);
         foreach (var type in types)
         {
             foreach (var member in type.GetMembers())
@@ -69,14 +69,6 @@ public sealed partial class SortingValidatorGenerator
                     yield return property;
                 }
             }
-        }
-    }
-
-    private static IEnumerable<INamedTypeSymbol> GetBaseTypes(INamedTypeSymbol model)
-    {
-        for (var type = model; type is not null; type = type.BaseType)
-        {
-            yield return type;
         }
     }
 

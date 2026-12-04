@@ -2,6 +2,8 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
+using PANiXiDA.Core.Application.Shared;
+
 namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 public sealed partial class ApplicationArchitectureAnalyzer
@@ -12,8 +14,8 @@ public sealed partial class ApplicationArchitectureAnalyzer
         {
             foreach (var parameter in type.InstanceConstructors.SelectMany(constructor => constructor.Parameters))
             {
-                if (ApplicationSymbols.Implements(parameter.Type, _symbols.ReadRepository)
-                    && ApplicationSymbols.RepositoryParameterName(parameter.Type) is { } expected && expected != parameter.Name
+                if (ApplicationSymbolFacts.Implements(parameter.Type, _symbols.ReadRepository)
+                    && ApplicationConventions.RepositoryParameterName(parameter.Type) is { } expected && expected != parameter.Name
                     && SourceLocation(parameter) is { } parameterLocation)
                 {
                     ReportFix(context, ApplicationRules.InjectedRepositoryName, parameterLocation, expected, null,
@@ -105,7 +107,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
 
         private IEnumerable<ISymbol> GetRepositoryMembers(INamedTypeSymbol repository)
         {
-            return repository.AllInterfaces.Where(contract => !ApplicationSymbols.Same(contract.OriginalDefinition, _symbols.ReadRepository))
+            return repository.AllInterfaces.Where(contract => !ApplicationSymbolFacts.Same(contract.OriginalDefinition, _symbols.ReadRepository))
                 .Append(repository).SelectMany(contract => contract.GetMembers())
                 .Where(member => member.DeclaredAccessibility == Accessibility.Public && !member.IsStatic
                     && member is IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.EventAdd or MethodKind.EventRemove }

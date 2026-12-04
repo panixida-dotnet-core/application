@@ -4,8 +4,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FindSymbols;
 using Microsoft.CodeAnalysis.Formatting;
 
-using PANiXiDA.Core.Application.Analyzers.Architecture;
 using PANiXiDA.Core.Application.CodeFixes.Conventions;
+using PANiXiDA.Core.Application.Shared;
 
 namespace PANiXiDA.Core.Application.CodeFixes;
 
@@ -51,7 +51,7 @@ internal static partial class ConventionEdits
             }
 
             updated = (TypeDeclarationSyntax)updated.AddBaseListTypes(SyntaxFactory.SimpleBaseType(
-                SyntaxFactory.ParseTypeName(ApplicationSymbols.GlobalNamespacePrefix + ApplicationSymbols.ReadModelName)));
+                SyntaxFactory.ParseTypeName(ApplicationMetadataNames.GlobalNamespacePrefix + ApplicationMetadataNames.ReadModel)));
         }
 
         var root = await declaration.SyntaxTree.GetRootAsync(cancellationToken).ConfigureAwait(false);
@@ -76,7 +76,7 @@ internal static partial class ConventionEdits
 
     private static TypeDeclarationSyntax? PublishDeclaration(TypeDeclarationSyntax declaration, INamedTypeSymbol type)
     {
-        if (type.DeclaredAccessibility == Accessibility.Public || type.ContainingType is { } containing && !ApplicationSymbols.IsPublic(containing))
+        if (type.DeclaredAccessibility == Accessibility.Public || type.ContainingType is { } containing && !ApplicationConventions.IsPublic(containing))
         {
             return null;
         }
@@ -96,8 +96,8 @@ internal static partial class ConventionEdits
     private static async Task<bool> CanMarkReadModelAsync(Document document, INamedTypeSymbol type, Compilation compilation,
         CancellationToken cancellationToken)
     {
-        var marker = compilation.GetTypeByMetadataName(ApplicationSymbols.ReadModelName);
-        return marker is not null && type.IsRecord && !ApplicationSymbols.Implements(type, marker)
+        var marker = compilation.GetTypeByMetadataName(ApplicationMetadataNames.ReadModel);
+        return marker is not null && type.IsRecord && !ApplicationSymbolFacts.Implements(type, marker)
             && CanGenerateValidator(type, marker, cancellationToken)
             && (type.IsSealed || !await HasDerivedClassAsync(document, type, cancellationToken).ConfigureAwait(false));
     }

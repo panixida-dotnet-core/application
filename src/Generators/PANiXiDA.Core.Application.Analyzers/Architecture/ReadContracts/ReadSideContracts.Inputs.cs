@@ -1,5 +1,7 @@
 using Microsoft.CodeAnalysis;
 
+using PANiXiDA.Core.Application.Shared;
+
 namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 internal sealed partial class ReadSideContracts
@@ -22,12 +24,12 @@ internal sealed partial class ReadSideContracts
             return null;
         }
 
-        if (IsDomainType(type) || ApplicationSymbols.Implements(type, symbols.ReadModel))
+        if (IsDomainType(type) || ApplicationSymbolFacts.Implements(type, symbols.ReadModel))
         {
             return type;
         }
 
-        if (IsPrimitive(type) || ApplicationSymbols.Same(type, _cancellationToken))
+        if (IsPrimitive(type) || ApplicationSymbolFacts.Same(type, _cancellationToken))
         {
             return null;
         }
@@ -41,7 +43,7 @@ internal sealed partial class ReadSideContracts
         try
         {
             var underlying = UnwrapNullable(type);
-            if (!ApplicationSymbols.Same(type, underlying))
+            if (!ApplicationSymbolFacts.Same(type, underlying))
             {
                 return InvalidInput(underlying, ancestors, cancellationToken);
             }
@@ -86,7 +88,7 @@ internal sealed partial class ReadSideContracts
     private static IEnumerable<ITypeSymbol> GetPublicState(INamedTypeSymbol model)
     {
         var names = new HashSet<(string Name, ITypeSymbol Type)>();
-        var types = model.TypeKind == TypeKind.Interface ? model.AllInterfaces.Prepend(model) : ApplicationSymbols.BaseTypes(model);
+        var types = model.TypeKind == TypeKind.Interface ? model.AllInterfaces.Prepend(model) : ApplicationSymbolFacts.BaseTypes(model);
         foreach (var type in types)
         {
             foreach (var member in type.GetMembers().Where(member => !member.IsStatic && member.DeclaredAccessibility == Accessibility.Public))

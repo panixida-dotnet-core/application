@@ -33,6 +33,10 @@
                           OutputItemType="Analyzer"
                           ReferenceOutputAssembly="false"
                           PrivateAssets="all" />
+        <ProjectReference Include="../Generators/PANiXiDA.Core.Application.Shared/PANiXiDA.Core.Application.Shared.csproj"
+                          OutputItemType="Analyzer"
+                          ReferenceOutputAssembly="false"
+                          PrivateAssets="all" />
         <ProjectReference Include="../Generators/PANiXiDA.Core.Application.CodeFixes/PANiXiDA.Core.Application.CodeFixes.csproj"
                           ReferenceOutputAssembly="false"
                           PrivateAssets="all" />
@@ -50,6 +54,10 @@
               PackagePath="analyzers/dotnet/cs"
               Visible="false" />
         <None Include="../Generators/PANiXiDA.Core.Application.SourceGenerators/bin/$(Configuration)/netstandard2.0/PANiXiDA.Core.Application.SourceGenerators.dll"
+              Pack="true"
+              PackagePath="analyzers/dotnet/cs"
+              Visible="false" />
+        <None Include="../Generators/PANiXiDA.Core.Application.Shared/bin/$(Configuration)/netstandard2.0/PANiXiDA.Core.Application.Shared.dll"
               Pack="true"
               PackagePath="analyzers/dotnet/cs"
               Visible="false" />

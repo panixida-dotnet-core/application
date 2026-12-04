@@ -13,6 +13,7 @@
 
     <ItemGroup>
         <ProjectReference Include="../../../src/PANiXiDA.Core.Application/PANiXiDA.Core.Application.csproj" />
+        <ProjectReference Include="../../../src/Generators/PANiXiDA.Core.Application.Shared/PANiXiDA.Core.Application.Shared.csproj" OutputItemType="Analyzer" />
         <ProjectReference Include="../../../src/Generators/PANiXiDA.Core.Application.SourceGenerators/PANiXiDA.Core.Application.SourceGenerators.csproj" OutputItemType="Analyzer" />
     </ItemGroup>
 

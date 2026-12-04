@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 using PANiXiDA.Core.Application.Analyzers.Architecture;
+using PANiXiDA.Core.Application.Shared;
 using PANiXiDA.Core.Application.Tests.Shared;
 
 namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture;
@@ -18,11 +19,11 @@ public sealed class ApplicationSymbolsTests
         var symbols = new ApplicationSymbols(compilation!);
         symbols.ReadModel.ShouldNotBeNull();
 
-        ApplicationSymbols.Same(null, null).ShouldBeFalse();
-        ApplicationSymbols.Same(symbols.ReadModel, null).ShouldBeFalse();
+        ApplicationSymbolFacts.Same(null, null).ShouldBeFalse();
+        ApplicationSymbolFacts.Same(symbols.ReadModel, null).ShouldBeFalse();
         ApplicationSymbols.IsApplication(null).ShouldBeFalse();
         ApplicationSymbols.IsApplication(compilation!.Assembly).ShouldBeTrue();
-        ApplicationSymbols.Implements(symbols.ReadModel, symbols.ReadModel).ShouldBeTrue();
+        ApplicationSymbolFacts.Implements(symbols.ReadModel, symbols.ReadModel).ShouldBeTrue();
     }
 
     [Theory(DisplayName = "Repository parameter names retain short interface names and only strip a conventional prefix")]
@@ -38,7 +39,7 @@ public sealed class ApplicationSymbolsTests
         var compilation = await document.Project.GetCompilationAsync(ApplicationWorkspace.CancellationToken);
         var type = compilation!.GetTypeByMetadataName(typeName)!;
 
-        ApplicationSymbols.RepositoryParameterName(type).ShouldBe(expected);
+        ApplicationConventions.RepositoryParameterName(type).ShouldBe(expected);
     }
 
     [Fact(DisplayName = "A compiler symbol lacking a name cannot supply a naming convention")]
@@ -52,6 +53,6 @@ public sealed class ApplicationSymbolsTests
         var expression = root!.DescendantNodes().OfType<AnonymousObjectCreationExpressionSyntax>().ShouldHaveSingleItem();
         var type = model!.GetTypeInfo(expression, ApplicationWorkspace.CancellationToken).Type!;
 
-        ApplicationSymbols.RepositoryParameterName(type).ShouldBeNull();
+        ApplicationConventions.RepositoryParameterName(type).ShouldBeNull();
     }
 }

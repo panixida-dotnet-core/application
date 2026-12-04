@@ -3,6 +3,8 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
+using PANiXiDA.Core.Application.Shared;
+
 namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 public sealed partial class ApplicationArchitectureAnalyzer
@@ -11,10 +13,10 @@ public sealed partial class ApplicationArchitectureAnalyzer
     {
         private void AnalyzeConcreteType(SymbolAnalysisContext context, INamedTypeSymbol type, Location location)
         {
-            var isValidator = ApplicationSymbols.Implements(type, _symbols.Validator);
+            var isValidator = ApplicationSymbolFacts.Implements(type, _symbols.Validator);
             if (isValidator)
             {
-                if (_publicValidators && !ApplicationSymbols.IsPublic(type))
+                if (_publicValidators && !ApplicationConventions.IsPublic(type))
                 {
                     Report(context, ApplicationRules.ValidatorVisibility, location, type);
                 }
@@ -26,7 +28,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
             }
 
             var handlers = _symbols.RequestHandlers(type).ToArray();
-            if (!type.IsSealed && (handlers.Length > 0 || ApplicationSymbols.Implements(type, _symbols.EventHandler)))
+            if (!type.IsSealed && (handlers.Length > 0 || ApplicationSymbolFacts.Implements(type, _symbols.EventHandler)))
             {
                 Report(context, ApplicationRules.SealHandler, location, type);
             }
@@ -52,7 +54,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
                     Report(context, ApplicationRules.HandlerValidator, location, type, request);
                 }
 
-                if (ApplicationSymbols.Same(handler.OriginalDefinition, _symbols.QueryHandler)
+                if (ApplicationSymbolFacts.Same(handler.OriginalDefinition, _symbols.QueryHandler)
                     && _readSide.InvalidQueryResult(handler.TypeArguments[1], context.CancellationToken) is { } invalid)
                 {
                     Report(context, ApplicationRules.QueryResult,
@@ -82,7 +84,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
                         SimpleNameSyntax simple => simple,
                         _ => null
                     };
-                    if (ApplicationSymbols.Same(model.GetTypeInfo(baseType, context.CancellationToken).Type, contract)
+                    if (ApplicationSymbolFacts.Same(model.GetTypeInfo(baseType, context.CancellationToken).Type, contract)
                         && name is GenericNameSyntax generic
                         && generic.TypeArgumentList.Arguments.Count == contract.Arity)
                     {

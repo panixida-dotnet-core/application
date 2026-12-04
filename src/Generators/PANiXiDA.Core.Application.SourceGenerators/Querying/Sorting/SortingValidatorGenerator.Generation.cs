@@ -4,6 +4,9 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
 
+using PANiXiDA.Core.Application.Shared.Querying.Sorting;
+using PANiXiDA.Core.Application.Shared;
+
 namespace PANiXiDA.Core.Application.SourceGenerators.Querying.Sorting;
 
 public sealed partial class SortingValidatorGenerator
@@ -33,26 +36,26 @@ public sealed partial class SortingValidatorGenerator
     private static void Generate(SourceProductionContext context, ImmutableArray<INamedTypeSymbol?> symbols, bool publicValidators)
     {
         var models = symbols.OfType<INamedTypeSymbol>().Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).ToArray();
-        var names = models.GroupBy(GetQualifiedValidatorName).ToDictionary(group => group.Key, group => group.Count());
+        var names = models.GroupBy(SortingValidatorNames.GetQualifiedValidatorName).ToDictionary(group => group.Key, group => group.Count());
 
         foreach (var model in models)
         {
             context.CancellationToken.ThrowIfCancellationRequested();
-            var containingTypes = GetContainingTypes(model).ToArray();
+            var containingTypes = SortingValidatorNames.GetContainingTypes(model).ToArray();
             if (containingTypes.Any(type => type.IsGenericType))
             {
                 context.ReportDiagnostic(Diagnostic.Create(GenericModel, model.Locations[0], model.ToDisplayString()));
                 continue;
             }
 
-            var name = GetValidatorName(model);
-            if (names[GetQualifiedValidatorName(model)] > 1 || model.ContainingNamespace.GetTypeMembers(name).Length > 0)
+            var name = SortingValidatorNames.GetValidatorName(model);
+            if (names[SortingValidatorNames.GetQualifiedValidatorName(model)] > 1 || model.ContainingNamespace.GetTypeMembers(name).Length > 0)
             {
                 context.ReportDiagnostic(Diagnostic.Create(ValidatorCollision, model.Locations[0], model.ToDisplayString(), name));
                 continue;
             }
 
-            var paths = GetPaths(model, context.CancellationToken);
+            var paths = SortingPropertyPaths.GetPaths(model, context.CancellationToken);
             var collision = paths.GroupBy(path => path, StringComparer.OrdinalIgnoreCase).FirstOrDefault(group => group.Count() > 1);
             if (collision is not null)
             {
@@ -90,7 +93,7 @@ public sealed partial class SortingValidatorGenerator
                 .AppendLine(Indent + CloseBrace)
                 .AppendLine(CloseBrace);
 
-            context.AddSource(GetQualifiedValidatorName(model).Replace(EscapedIdentifierPrefix, string.Empty) + GeneratedFileSuffix,
+            context.AddSource(SortingValidatorNames.GetQualifiedValidatorName(model).Replace(EscapedIdentifierPrefix, string.Empty) + GeneratedFileSuffix,
                 SourceText.From(source.ToString(), Encoding.UTF8));
         }
     }

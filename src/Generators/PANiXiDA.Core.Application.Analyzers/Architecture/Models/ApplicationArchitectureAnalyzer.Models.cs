@@ -3,6 +3,8 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
+using PANiXiDA.Core.Application.Shared;
+
 namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 public sealed partial class ApplicationArchitectureAnalyzer
@@ -33,7 +35,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 }
             }
 
-            var isFilter = HasSuffix(type.Name, FilterName) || ApplicationSymbols.Implements(type, _symbols.Filter);
+            var isFilter = HasSuffix(type.Name, FilterName) || ApplicationSymbolFacts.Implements(type, _symbols.Filter);
             if (!isReadModel && !hasReadModelSuffix && !isFilter)
             {
                 return;

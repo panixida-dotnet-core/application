@@ -2,6 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 using PANiXiDA.Core.Application.Analyzers.Architecture.Layout;
+using PANiXiDA.Core.Application.Shared;
 
 namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
@@ -34,7 +35,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 var allowed = type.TypeKind is TypeKind.Interface or TypeKind.Delegate || type.IsAbstract || type.IsStatic;
                 if (!allowed || !ApplicationLayout.HasAbstractions(folders) || !_layout.HasMatchingFile(type))
                 {
-                    var expectedNamespace = allowed && ApplicationLayout.FileName(tree) == type.Name
+                    var expectedNamespace = allowed && ApplicationFilePaths.FileName(tree) == type.Name
                         ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder)
                         : null;
                     ReportFix(context, ApplicationRules.Abstractions, location, null, expectedNamespace, type);
@@ -75,7 +76,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
             var tree = location.SourceTree!;
             if (!matches(folders) || (requireFile && !_layout.HasMatchingFile(type)))
             {
-                var targetNamespace = !requireFile || ApplicationLayout.FileName(tree) == type.Name
+                var targetNamespace = !requireFile || ApplicationFilePaths.FileName(tree) == type.Name
                     ? _layout.NamespaceFromFile(tree, matches)
                     : null;
                 ReportFix(context, ApplicationRules.FeatureLayout, location, null, targetNamespace, type,
@@ -90,7 +91,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 return [];
             }
 
-            if (ApplicationSymbols.Implements(type, _symbols.EventHandler))
+            if (ApplicationSymbolFacts.Implements(type, _symbols.EventHandler))
             {
                 return [EventsFolder];
             }

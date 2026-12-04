@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 using PANiXiDA.Core.Application.Analyzers.Architecture.Layout;
+using PANiXiDA.Core.Application.Shared;
 
 namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 

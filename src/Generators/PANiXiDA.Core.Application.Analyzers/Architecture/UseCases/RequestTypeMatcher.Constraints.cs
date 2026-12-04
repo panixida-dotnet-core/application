@@ -1,6 +1,8 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
+using PANiXiDA.Core.Application.Shared;
+
 namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 internal static partial class RequestTypeMatcher
@@ -101,7 +103,7 @@ internal static partial class RequestTypeMatcher
         {
             var target = (INamedTypeSymbol)Substitute(compilation, containing, bindings);
             definition = target.GetTypeMembers(named.Name, named.Arity)
-                .First(member => ApplicationSymbols.Same(member.OriginalDefinition, named.OriginalDefinition));
+                .First(member => ApplicationSymbolFacts.Same(member.OriginalDefinition, named.OriginalDefinition));
         }
 
         return named.Arity == 0
