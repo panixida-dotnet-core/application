@@ -1,0 +1,205 @@
+using PANiXiDA.Core.Application.Tests.Shared;
+
+namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture;
+
+public sealed partial class ApplicationArchitectureAnalyzerTests
+{
+    [Fact(DisplayName = "Repository naming suggests the intended name and Abstractions namespace together")]
+    public async Task Analyze_WhenTheFileIdentifiesAUniqueAggregate_OffersNameAndNamespace()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var domain = workspace.AddProject("Example.Domain");
+        workspace.AddDocument(domain, "Person.cs", """
+            using System.Collections.Generic;
+            using PANiXiDA.Core.Domain.AggregateRoots;
+            using PANiXiDA.Core.Domain.DomainEvents;
+            public sealed class Person : IAggregateRoot
+            {
+                public IReadOnlyCollection<DomainEvent> GetDomainEvents() => [];
+                public void ClearDomainEvents() { }
+            }
+            """);
+        var project = workspace.AddProject("Example.Application", "panixida_application.abstractions = true");
+        workspace.AddReference(project, domain);
+        var repository = workspace.AddDocument(project, "People/Abstractions/IPeopleReadRepository.cs", """
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application.Legacy;
+            public interface IPersonReadRepository : IReadRepository<System.Guid>;
+            """);
+        workspace.AddDocument(project, "People/Abstractions/IExistingReadRepository.cs", """
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application.Legacy;
+            public interface IExistingReadRepository : IReadRepository<System.Guid>;
+            """);
+
+        workspace.AddDocument(project, "Export/People/Abstractions/IPeopleReadRepository.cs", """
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application.Previous;
+            public interface ILegacyPersonReadRepository : IReadRepository<System.Guid>;
+            """);
+        workspace.AddDocument(project, "Export/People/Abstractions/ILegacyReadRepository.cs", """
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application.Previous;
+            public interface ILegacyReadRepository : IReadRepository<System.Guid>;
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(workspace.Current.GetProject(project.Id)!);
+
+        var naming = diagnostics.Single(item => item.Id == "PAPPLICATION014" && item.Location.SourceTree!.FilePath == repository.FilePath);
+        naming.Properties["ExpectedName"].ShouldBe("IPeopleReadRepository");
+        naming.Properties["ExpectedNamespace"].ShouldBe("Example.Application.People.Abstractions");
+        diagnostics.ShouldContain(item => item.Id == "PAPPLICATION013"
+            && item.Properties["ExpectedNamespace"] == "Example.Application.People.Abstractions");
+    }
+
+    [Fact(DisplayName = "Repository location diagnostics respect the file name in the correct namespace")]
+    public async Task Analyze_WhenRepositoryHasWrongFileName_ReportsItsLocation()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application", "panixida_application.abstractions = true");
+        var repository = workspace.AddDocument(project, "Items/Abstractions/Unexpected.cs", """
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application.Items.Abstractions;
+            public interface IItemsReadRepository : IReadRepository<System.Guid>;
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(repository.Project);
+
+        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PAPPLICATION013" && diagnostic.Properties["ExpectedNamespace"] == null);
+    }
+
+    [Fact(DisplayName = "Repository naming reports that the matching Domain assembly contains no aggregates")]
+    public async Task Analyze_WhenARepositoryHasNoMatchingAggregate_LeavesItsNameForManualReview()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var domain = workspace.AddProject("Example.Domain");
+        workspace.AddDocument(domain, "Person.cs", "namespace Example.Domain; public readonly record struct Person;");
+        var project = workspace.AddProject("Example.Application");
+        workspace.AddReference(project, domain);
+        var document = workspace.AddDocument(project, "People/IPeopleReadRepository.cs", """
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application.People;
+            public interface IPeopleReadRepository : IReadRepository<System.Guid>;
+            """);
+
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldHaveSingleItem();
+
+        diagnostic.Id.ShouldBe("PAPPLICATION014");
+        diagnostic.GetMessage().ShouldContain("has no aggregates");
+        diagnostic.Properties["ExpectedName"].ShouldBeNull();
+        diagnostic.Properties["ExpectedNamespace"].ShouldBeNull();
+    }
+
+    [Theory(DisplayName = "Repository location diagnostics offer a namespace when the path supplies an unambiguous target")]
+    [InlineData("People/Abstractions/IPeopleReadRepository.cs", "Example.Application.People.Abstractions")]
+    [InlineData("People/Abstractions/IOtherReadRepository.cs", null)]
+    public async Task Analyze_WhenRepositoryIsMisplaced_UsesItsFileToDecideWhetherToOfferAMove(string path, string? expected)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application", "panixida_application.abstractions = true");
+        var document = workspace.AddDocument(project, path, """
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application.People;
+            public interface IPeopleReadRepository : IReadRepository<System.Guid>;
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        diagnostics.Single(item => item.Id == "PAPPLICATION013").Properties["ExpectedNamespace"].ShouldBe(expected);
+    }
+
+    [Fact(DisplayName = "Repository diagnostics list plural aggregate names and check agreement with the feature folder")]
+    public async Task Analyze_WhenValidRepositoryNameIsInAnotherFeatureFolder_ReportsTheLocationMismatch()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var domain = workspace.AddProject("Example.Domain");
+        workspace.AddDocument(domain, "Aggregates.cs", """
+            using System.Collections.Generic;
+            using PANiXiDA.Core.Domain.AggregateRoots;
+            using PANiXiDA.Core.Domain.DomainEvents;
+            namespace Example.Domain;
+            public abstract class Aggregate : IAggregateRoot
+            {
+                public IReadOnlyCollection<DomainEvent> GetDomainEvents() => [];
+                public void ClearDomainEvents() { }
+            }
+            public sealed class Person : Aggregate;
+            public sealed class Item : Aggregate;
+            """);
+        var project = workspace.AddProject("Example.Application", "panixida_application.abstractions = true");
+        workspace.AddReference(project, domain);
+        var document = workspace.AddDocument(project, "Items/Abstractions/IPeopleReadRepository.cs", """
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application.People.Abstractions;
+            public interface IPeopleReadRepository : IReadRepository<System.Guid>;
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        var naming = diagnostics.Single(item => item.Id == "PAPPLICATION014");
+        naming.GetMessage().ShouldContain("IItemsReadRepository, IPeopleReadRepository");
+        naming.Properties["ExpectedName"].ShouldBeNull();
+        diagnostics.ShouldContain(item => item.Id == "PAPPLICATION013");
+    }
+
+    [Fact(DisplayName = "Repository naming honors the optional Abstractions layout")]
+    public async Task Analyze_AcceptsAggregateFeatureWithoutAbstractions_When_LayoutIsDisabled()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var domain = workspace.AddProject("Example.Domain");
+        workspace.AddDocument(domain, "Person.cs", """
+            using System.Collections.Generic;
+            using PANiXiDA.Core.Domain.AggregateRoots;
+            using PANiXiDA.Core.Domain.DomainEvents;
+            namespace Example.Domain;
+            public sealed class Person : IAggregateRoot
+            {
+                public IReadOnlyCollection<DomainEvent> GetDomainEvents() => [];
+                public void ClearDomainEvents() { }
+            }
+            """);
+        var project = workspace.AddProject("Example.Application");
+        workspace.AddReference(project, domain);
+        var document = workspace.AddDocument(project, "People/IPeopleReadRepository.cs", """
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application.People;
+            public interface IPeopleReadRepository : IReadRepository<System.Guid>;
+            """);
+
+        (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldBeEmpty();
+    }
+
+    [Fact(DisplayName = "Injected concrete repositories keep their type name and interfaces can omit a conventional prefix")]
+    public async Task Analyze_PreservesInitialLetter_When_RepositoryTypeHasNoInterfacePrefix()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "Consumer.cs", """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application;
+            public interface ItemsRepository : IReadRepository<Guid>;
+            public sealed class OrdersReadRepository : IReadRepository<Guid>
+            {
+                public Task<bool> ExistsByIdAsync(Guid id, CancellationToken token) => Task.FromResult(false);
+                public Task<bool> AnyAsync(CancellationToken token) => Task.FromResult(false);
+            }
+            public sealed class Correct(OrdersReadRepository ordersReadRepository, ItemsRepository itemsRepository)
+            {
+                public object Orders { get; } = ordersReadRepository;
+                public object Items { get; } = itemsRepository;
+            }
+            public sealed class Incorrect(OrdersReadRepository repo)
+            {
+                public object Orders { get; } = repo;
+            }
+            """);
+
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldHaveSingleItem();
+
+        diagnostic.Id.ShouldBe("PAPPLICATION015");
+        diagnostic.GetMessage().ShouldContain("'ordersReadRepository'");
+    }
+}

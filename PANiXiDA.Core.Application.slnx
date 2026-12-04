@@ -16,15 +16,19 @@
     <File Path="version.json" />
   </Folder>
   <Folder Name="/src/">
-    <Project Path="src/PANiXiDA.Core.Application.CodeFixes/PANiXiDA.Core.Application.CodeFixes.csproj" />
-    <Project Path="src/PANiXiDA.Core.Application.Analyzers/PANiXiDA.Core.Application.Analyzers.csproj" />
-    <Project Path="src/PANiXiDA.Core.Application.SourceGenerators/PANiXiDA.Core.Application.SourceGenerators.csproj" />
     <Project Path="src/PANiXiDA.Core.Application/PANiXiDA.Core.Application.csproj" />
   </Folder>
+  <Folder Name="/src/Generators/">
+    <Project Path="src/Generators/PANiXiDA.Core.Application.Analyzers/PANiXiDA.Core.Application.Analyzers.csproj" />
+    <Project Path="src/Generators/PANiXiDA.Core.Application.CodeFixes/PANiXiDA.Core.Application.CodeFixes.csproj" />
+    <Project Path="src/Generators/PANiXiDA.Core.Application.SourceGenerators/PANiXiDA.Core.Application.SourceGenerators.csproj" />
+  </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/PANiXiDA.Core.Application.Analyzers.UnitTests/PANiXiDA.Core.Application.Analyzers.UnitTests.csproj" />
-    <Project Path="tests/PANiXiDA.Core.Application.CodeFixes.UnitTests/PANiXiDA.Core.Application.CodeFixes.UnitTests.csproj" />
-    <Project Path="tests/PANiXiDA.Core.Application.SourceGenerators.UnitTests/PANiXiDA.Core.Application.SourceGenerators.UnitTests.csproj" />
     <Project Path="tests/PANiXiDA.Core.Application.UnitTests/PANiXiDA.Core.Application.UnitTests.csproj" />
+  </Folder>
+  <Folder Name="/tests/Generators/">
+    <Project Path="tests/Generators/PANiXiDA.Core.Application.Analyzers.UnitTests/PANiXiDA.Core.Application.Analyzers.UnitTests.csproj" />
+    <Project Path="tests/Generators/PANiXiDA.Core.Application.CodeFixes.UnitTests/PANiXiDA.Core.Application.CodeFixes.UnitTests.csproj" />
+    <Project Path="tests/Generators/PANiXiDA.Core.Application.SourceGenerators.UnitTests/PANiXiDA.Core.Application.SourceGenerators.UnitTests.csproj" />
   </Folder>
 </Solution>

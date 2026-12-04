@@ -684,17 +684,19 @@ Quality Gate succeeds.
 ```text
 .
 ├── src/
-│   ├── PANiXiDA.Core.Application/
-│   ├── PANiXiDA.Core.Application.Analyzers/
-│   ├── PANiXiDA.Core.Application.CodeFixes/
-│   ├── PANiXiDA.Core.Application.SourceGenerators/
-│   └── Shared/
+│   ├── Generators/
+│   │   ├── PANiXiDA.Core.Application.Analyzers/
+│   │   ├── PANiXiDA.Core.Application.CodeFixes/
+│   │   ├── PANiXiDA.Core.Application.SourceGenerators/
+│   │   └── Shared/
+│   └── PANiXiDA.Core.Application/
 ├── tests/
-│   ├── PANiXiDA.Core.Application.Analyzers.UnitTests/
-│   ├── PANiXiDA.Core.Application.CodeFixes.UnitTests/
-│   ├── PANiXiDA.Core.Application.SourceGenerators.UnitTests/
-│   ├── PANiXiDA.Core.Application.UnitTests/
-│   └── Shared/
+│   ├── Generators/
+│   │   ├── PANiXiDA.Core.Application.Analyzers.UnitTests/
+│   │   ├── PANiXiDA.Core.Application.CodeFixes.UnitTests/
+│   │   ├── PANiXiDA.Core.Application.SourceGenerators.UnitTests/
+│   │   └── Shared/
+│   └── PANiXiDA.Core.Application.UnitTests/
 ├── Directory.Build.props
 ├── Directory.Build.targets
 ├── Directory.Packages.props

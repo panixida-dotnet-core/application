@@ -1,0 +1,70 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace PANiXiDA.Core.Application.Analyzers.Architecture;
+
+public sealed partial class ApplicationArchitectureAnalyzer
+{
+    private sealed class UseCaseParticipants
+    {
+        private readonly CSharpCompilation _compilation;
+        private readonly Dictionary<ITypeSymbol, List<Participant>> _handlers = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<ITypeSymbol, List<Participant>> _validators = new(SymbolEqualityComparer.Default);
+
+        internal UseCaseParticipants(CSharpCompilation compilation, IEnumerable<INamedTypeSymbol> types, ApplicationSymbols symbols)
+        {
+            _compilation = compilation;
+            foreach (var type in types.Where(ApplicationSymbols.IsConcreteClass))
+            {
+                Index(_handlers, type, symbols.RequestHandlers(type));
+                Index(_validators, type, ApplicationSymbols.Contracts(type, symbols.Validator));
+            }
+        }
+
+        internal INamedTypeSymbol[] Handlers(ITypeSymbol request)
+        {
+            return Find(_handlers, request);
+        }
+
+        internal INamedTypeSymbol[] Validators(ITypeSymbol request)
+        {
+            return Find(_validators, request);
+        }
+
+        private INamedTypeSymbol[] Find(Dictionary<ITypeSymbol, List<Participant>> index, ITypeSymbol request)
+        {
+            if (!index.TryGetValue(request.OriginalDefinition, out var participants))
+            {
+                return [];
+            }
+
+            return
+            [
+                .. participants.Where(participant => RequestTypeMatcher.Matches(_compilation, participant.Request, request))
+                    .Select(participant => participant.Type).Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default)
+            ];
+        }
+
+        private static void Index(Dictionary<ITypeSymbol, List<Participant>> index, INamedTypeSymbol type,
+            IEnumerable<INamedTypeSymbol> contracts)
+        {
+            foreach (var request in contracts.Select(contract => contract.TypeArguments[0]).Distinct<ITypeSymbol>(SymbolEqualityComparer.Default))
+            {
+                var definition = request.OriginalDefinition;
+                if (!index.TryGetValue(definition, out var participants))
+                {
+                    participants = [];
+                    index.Add(definition, participants);
+                }
+
+                participants.Add(new Participant(request, type));
+            }
+        }
+
+        private sealed class Participant(ITypeSymbol request, INamedTypeSymbol type)
+        {
+            internal ITypeSymbol Request { get; } = request;
+            internal INamedTypeSymbol Type { get; } = type;
+        }
+    }
+}

@@ -12,10 +12,7 @@
   },
   "pathFilters": [
     ":/src/PANiXiDA.Core.Application/",
-    ":/src/PANiXiDA.Core.Application.Analyzers/",
-    ":/src/PANiXiDA.Core.Application.SourceGenerators/",
-    ":/src/Shared/",
-    ":/src/PANiXiDA.Core.Application.CodeFixes/",
+    ":/src/Generators/",
     ":/Directory.Build.props",
     ":/Directory.Build.targets",
     ":/Directory.Packages.props",

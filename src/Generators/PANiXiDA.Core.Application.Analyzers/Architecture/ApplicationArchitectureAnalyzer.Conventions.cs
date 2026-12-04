@@ -1,0 +1,118 @@
+using System.Collections.Immutable;
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+
+namespace PANiXiDA.Core.Application.Analyzers.Architecture;
+
+public sealed partial class ApplicationArchitectureAnalyzer
+{
+    private sealed partial class Conventions
+    {
+        private readonly ApplicationSymbols _symbols;
+        private readonly ApplicationLayout _layout;
+        private readonly ReadSideContracts _readSide;
+        private readonly bool _publicValidators;
+        private readonly bool _featureLayout;
+        private readonly bool _abstractions;
+        private readonly Lazy<UseCaseParticipants> _participants;
+        private readonly Lazy<string[]?> _aggregateFeatures;
+
+        internal Conventions(Compilation compilation, ApplicationSymbols symbols, ApplicationLayout layout,
+            bool publicValidators, bool featureLayout, bool abstractions, CancellationToken cancellationToken)
+        {
+            _symbols = symbols;
+            _layout = layout;
+            _readSide = new ReadSideContracts(compilation, symbols);
+            _publicValidators = publicValidators;
+            _featureLayout = featureLayout;
+            _abstractions = abstractions;
+            _participants = new Lazy<UseCaseParticipants>(() => new UseCaseParticipants(
+                (CSharpCompilation)compilation, ApplicationSymbols.Types(compilation.Assembly.GlobalNamespace, cancellationToken), symbols));
+            _aggregateFeatures = new Lazy<string[]?>(() => GetAggregateFeatures(compilation, cancellationToken));
+        }
+
+        internal void Analyze(SymbolAnalysisContext context)
+        {
+            var type = (INamedTypeSymbol)context.Symbol;
+            var location = type.Locations.First(candidate => candidate.IsInSource);
+
+            if (ApplicationSymbols.IsConcreteClass(type))
+            {
+                AnalyzeConcreteType(context, type, location);
+            }
+
+            if (context.IsGeneratedCode)
+            {
+                return;
+            }
+
+            var isReadModel = ApplicationSymbols.Implements(type, _symbols.ReadModel);
+            var requestRole = _symbols.RequestSuffix(type);
+            if (requestRole is not null)
+            {
+                var requestName = AnalyzeSuffix(context, type, location, requestRole);
+                if (!type.IsAbstract && type.TypeKind != TypeKind.Interface)
+                {
+                    AnalyzeUseCase(context, type, location, requestName, requestRole);
+                }
+            }
+
+            AnalyzeModels(context, type, location, isReadModel);
+            AnalyzeLocation(context, type, location, requestRole, isReadModel);
+            if (type.TypeKind == TypeKind.Interface)
+            {
+                var repositories = ApplicationSymbols.Contracts(type, _symbols.ReadRepository).ToArray();
+                if (repositories.Length > 0)
+                {
+                    AnalyzeRepository(context, type, location, repositories);
+                }
+            }
+        }
+
+        private static string AnalyzeSuffix(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, string suffix)
+        {
+            if (HasSuffix(type.Name, suffix))
+            {
+                return type.Name;
+            }
+
+            var expected = type.Name + suffix;
+            var fileName = ApplicationLayout.FileName(location.SourceTree!);
+            var fixName = fileName == expected ? expected : null;
+            ReportFix(context, ApplicationRules.RoleSuffix, location, fixName, null, type, suffix);
+            return expected;
+        }
+
+        private static bool HasSuffix(string name, string suffix)
+        {
+            return name.EndsWith(suffix, StringComparison.Ordinal);
+        }
+
+        private static Location? SourceLocation(ISymbol symbol)
+        {
+            return symbol.Locations.FirstOrDefault(location => location.IsInSource);
+        }
+
+        private static Location? LocalLocation(Compilation compilation, ISymbol symbol)
+        {
+            return symbol.Locations.FirstOrDefault(location => location.SourceTree is { } tree && compilation.ContainsSyntaxTree(tree));
+        }
+
+        private static void Report(SymbolAnalysisContext context, DiagnosticDescriptor rule, Location location, params object[] arguments)
+        {
+            var properties = context.IsGeneratedCode ? ApplicationRules.GeneratedProperties : null;
+            context.ReportDiagnostic(Diagnostic.Create(rule, location, properties, arguments));
+        }
+
+        private static void ReportFix(SymbolAnalysisContext context, DiagnosticDescriptor rule, Location location,
+            string? expectedName, string? expectedNamespace, params object[] arguments)
+        {
+            var properties = ImmutableDictionary<string, string?>.Empty
+                .Add(ApplicationRules.ExpectedName, expectedName)
+                .Add(ApplicationRules.ExpectedNamespace, expectedNamespace);
+            context.ReportDiagnostic(Diagnostic.Create(rule, location, properties, arguments));
+        }
+    }
+}

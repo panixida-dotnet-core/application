@@ -1,0 +1,82 @@
+using System.Collections.Immutable;
+
+using Humanizer;
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Diagnostics;
+
+namespace PANiXiDA.Core.Application.Analyzers.Architecture;
+
+public sealed partial class ApplicationArchitectureAnalyzer
+{
+    private sealed partial class Conventions
+    {
+        private static readonly Func<string[], bool> IsAbstractionsFolder = ApplicationLayout.HasAbstractions;
+
+        private void AnalyzeRepositoryPlacement(SymbolAnalysisContext context, INamedTypeSymbol type, Location location)
+        {
+            var folders = _layout.NamespaceFolders(type);
+            var tree = location.SourceTree!;
+            if (_abstractions && (!ApplicationLayout.HasAbstractions(folders) || !_layout.HasMatchingFile(type)))
+            {
+                var targetNamespace = ApplicationLayout.FileName(tree) == type.Name
+                    ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder)
+                    : null;
+                ReportFix(context, ApplicationRules.RepositoryLocation, location, null, targetNamespace, type);
+            }
+
+            if (_aggregateFeatures.Value is { } features)
+            {
+                AnalyzeRepositoryName(context, type, location, folders, tree, features);
+            }
+        }
+
+        private void AnalyzeRepositoryName(SymbolAnalysisContext context, INamedTypeSymbol type, Location location,
+            string[]? folders, SyntaxTree tree, string[] features)
+        {
+            var feature = ApplicationLayout.RepositoryFeature(folders, _abstractions);
+            var fileFeature = _abstractions ? ApplicationLayout.RepositoryFeature(_layout.SourceFolders(tree), requireAbstractions: true) : null;
+            var validFeature = feature is not null && features.Contains(feature, StringComparer.Ordinal);
+            var expected = validFeature ? "I" + feature + "ReadRepository" : null;
+            if (expected != type.Name || (fileFeature is not null && fileFeature != feature))
+            {
+                var (name, targetNamespace) = GetRepositoryFix(tree, feature, fileFeature, validFeature, features);
+                var names = features.Distinct(StringComparer.Ordinal).Select(candidate => $"I{candidate}ReadRepository");
+                ReportFix(context, ApplicationRules.RepositoryName, location, name, targetNamespace, type,
+                    features.Length == 0 ? "the corresponding Domain project has no aggregates" : string.Join(", ", names));
+            }
+        }
+
+        private (string? Name, string? Namespace) GetRepositoryFix(SyntaxTree tree, string? feature, string? fileFeature,
+            bool validFeature, string[] features)
+        {
+            var fileName = ApplicationLayout.FileName(tree);
+            var inferredFeature = _abstractions ? fileFeature : feature;
+            var inferredName = $"I{inferredFeature}ReadRepository";
+            var unambiguous = inferredFeature is not null && fileName == inferredName
+                && (!validFeature || feature == inferredFeature) && features.Count(candidate => candidate == inferredFeature) == 1;
+            var targetNamespace = _abstractions && unambiguous ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder) : null;
+            var name = unambiguous && (!_abstractions || targetNamespace is not null) ? inferredName : null;
+            return (name, targetNamespace);
+        }
+
+        private string[]? GetAggregateFeatures(Compilation compilation, CancellationToken cancellationToken)
+        {
+            var name = compilation.Assembly.Name;
+            var domainName = name.Substring(0, name.Length - ApplicationSymbols.ApplicationSuffix.Length) + ".Domain";
+            var domains = compilation.SourceModule.ReferencedAssemblySymbols.Where(assembly => assembly.Name == domainName).ToArray();
+            if (domains.Length != 1 || _symbols.AggregateRoot is null)
+            {
+                return null;
+            }
+
+            return
+            [
+                .. ApplicationSymbols.Types(domains[0].GlobalNamespace, cancellationToken)
+                    .Where(type => ApplicationSymbols.IsConcreteClass(type) && ApplicationSymbols.Implements(type, _symbols.AggregateRoot))
+                    .Select(type => type.Name.Pluralize(inputIsKnownToBeSingular: true))
+                    .OrderBy(feature => feature, StringComparer.Ordinal)
+            ];
+        }
+    }
+}
