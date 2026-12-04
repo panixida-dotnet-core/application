@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using PANiXiDA.Core.Application.Analyzers.Architecture;
 using PANiXiDA.Core.Application.Tests.Shared;
 
-namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture;
+namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture.ReadContracts;
 
 public sealed class ReadSideContractsTests
 {

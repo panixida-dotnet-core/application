@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FindSymbols;
 using Microsoft.CodeAnalysis.Formatting;
 
-namespace PANiXiDA.Core.Application.CodeFixes;
+namespace PANiXiDA.Core.Application.CodeFixes.Conventions.Edits;
 
 internal sealed class NamespaceReferenceEdits(Solution solution, IReadOnlyDictionary<DocumentId, SyntaxAnnotation> tracked)
 {

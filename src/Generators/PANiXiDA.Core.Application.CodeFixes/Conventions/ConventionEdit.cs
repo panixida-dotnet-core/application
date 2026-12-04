@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 
 using PANiXiDA.Core.Application.Analyzers.Architecture;
 
-namespace PANiXiDA.Core.Application.CodeFixes;
+namespace PANiXiDA.Core.Application.CodeFixes.Conventions;
 
 internal readonly struct ConventionEdit
 {

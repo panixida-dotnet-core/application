@@ -5,9 +5,10 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
+using PANiXiDA.Core.Application.CodeFixes.Conventions.Edits;
 using PANiXiDA.Core.Application.Tests.Shared;
 
-namespace PANiXiDA.Core.Application.CodeFixes.UnitTests;
+namespace PANiXiDA.Core.Application.CodeFixes.UnitTests.Conventions.Edits;
 
 public sealed class GeneratedReferenceTests
 {

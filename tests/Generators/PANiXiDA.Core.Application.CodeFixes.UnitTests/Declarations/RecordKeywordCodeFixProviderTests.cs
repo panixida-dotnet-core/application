@@ -5,7 +5,7 @@ using Microsoft.CodeAnalysis.Text;
 using PANiXiDA.Core.Application.Analyzers.Architecture;
 using PANiXiDA.Core.Application.Tests.Shared;
 
-namespace PANiXiDA.Core.Application.CodeFixes.UnitTests;
+namespace PANiXiDA.Core.Application.CodeFixes.UnitTests.Declarations;
 
 public sealed class RecordKeywordCodeFixProviderTests
 {

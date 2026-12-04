@@ -4,6 +4,8 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 
+using PANiXiDA.Core.Application.CodeFixes.Conventions;
+
 namespace PANiXiDA.Core.Application.CodeFixes;
 
 public sealed partial class ApplicationConventionCodeFixProvider

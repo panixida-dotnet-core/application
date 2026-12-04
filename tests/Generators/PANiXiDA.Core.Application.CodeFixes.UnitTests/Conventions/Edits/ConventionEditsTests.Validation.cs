@@ -2,6 +2,8 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.CodeAnalysis.Host.Mef;
+
+using PANiXiDA.Core.Application.CodeFixes.UnitTests.Workspace;
 using PANiXiDA.Core.Application.Tests.Shared;
 
 namespace PANiXiDA.Core.Application.CodeFixes.UnitTests;

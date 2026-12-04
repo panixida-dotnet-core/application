@@ -2,6 +2,8 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Rename;
 
+using PANiXiDA.Core.Application.CodeFixes.Conventions.Edits;
+
 namespace PANiXiDA.Core.Application.CodeFixes;
 
 internal static partial class ConventionEdits

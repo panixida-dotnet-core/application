@@ -3,6 +3,8 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 
+using PANiXiDA.Core.Application.Analyzers.Architecture.Layout;
+
 namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 /// <summary>

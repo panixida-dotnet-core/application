@@ -3,6 +3,8 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Rename;
 
 using PANiXiDA.Core.Application.Analyzers.Architecture;
+using PANiXiDA.Core.Application.Analyzers.Architecture.Layout;
+using PANiXiDA.Core.Application.CodeFixes.Conventions;
 
 namespace PANiXiDA.Core.Application.CodeFixes;
 

@@ -2,6 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 using PANiXiDA.Core.Application.Analyzers.Architecture;
+using PANiXiDA.Core.Application.CodeFixes.Conventions;
 using PANiXiDA.Core.Application.Tests.Shared;
 
 namespace PANiXiDA.Core.Application.CodeFixes.UnitTests;

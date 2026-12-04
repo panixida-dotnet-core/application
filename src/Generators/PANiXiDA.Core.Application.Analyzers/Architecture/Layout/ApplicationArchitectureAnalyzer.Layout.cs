@@ -1,6 +1,8 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 
+using PANiXiDA.Core.Application.Analyzers.Architecture.Layout;
+
 namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 public sealed partial class ApplicationArchitectureAnalyzer

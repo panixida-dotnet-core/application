@@ -1,7 +1,7 @@
-using PANiXiDA.Core.Application.Analyzers.Architecture;
+using PANiXiDA.Core.Application.Analyzers.Architecture.Layout;
 using PANiXiDA.Core.Application.Tests.Shared;
 
-namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture;
+namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture.Layout;
 
 public sealed class ApplicationLayoutTests
 {

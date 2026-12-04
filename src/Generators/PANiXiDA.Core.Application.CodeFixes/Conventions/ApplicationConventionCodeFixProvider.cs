@@ -9,6 +9,7 @@ using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 using PANiXiDA.Core.Application.Analyzers.Architecture;
+using PANiXiDA.Core.Application.CodeFixes.Conventions;
 
 namespace PANiXiDA.Core.Application.CodeFixes;
 
