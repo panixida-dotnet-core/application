@@ -4,10 +4,12 @@ namespace PANiXiDA.Core.Application.SourceGenerators.Querying.Sorting;
 
 public sealed partial class SortingValidatorGenerator
 {
+    private const char PropertyPathSeparator = '.';
+
     internal static IReadOnlyList<string> GetPaths(INamedTypeSymbol model, CancellationToken cancellationToken)
     {
         var paths = new List<string>();
-        CollectPaths(model, "", new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), paths, cancellationToken);
+        CollectPaths(model, string.Empty, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), paths, cancellationToken);
         return paths;
     }
 
@@ -40,9 +42,10 @@ public sealed partial class SortingValidatorGenerator
                 var ns = nested.ContainingNamespace.ToDisplayString();
                 if (canDescend && nested.SpecialType != SpecialType.System_Collections_IEnumerable
                     && !nested.AllInterfaces.Any(contract => contract.SpecialType == SpecialType.System_Collections_IEnumerable)
-                    && ns != "System" && !ns.StartsWith("System.", StringComparison.Ordinal))
+                    && ns != ApplicationMetadataNames.SystemNamespace
+                    && !ns.StartsWith(ApplicationMetadataNames.SystemNamespacePrefix, StringComparison.Ordinal))
                 {
-                    CollectPaths(nested, path + ".", ancestors, paths, cancellationToken);
+                    CollectPaths(nested, path + PropertyPathSeparator, ancestors, paths, cancellationToken);
                 }
             }
         }
@@ -82,6 +85,7 @@ public sealed partial class SortingValidatorGenerator
         return type.TypeKind == TypeKind.Enum
             || type.SpecialType is >= SpecialType.System_Boolean and <= SpecialType.System_Double
                 or SpecialType.System_String or SpecialType.System_DateTime
-            || type.ToDisplayString() is "System.Guid" or "System.DateTimeOffset" or "System.DateOnly" or "System.TimeOnly" or "System.TimeSpan";
+            || type.ToDisplayString() is ApplicationMetadataNames.Guid or ApplicationMetadataNames.DateTimeOffset
+                or ApplicationMetadataNames.DateOnly or ApplicationMetadataNames.TimeOnly or ApplicationMetadataNames.TimeSpan;
     }
 }

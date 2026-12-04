@@ -4,9 +4,24 @@ namespace PANiXiDA.Core.Application.Analyzers.Architecture.Layout;
 
 internal sealed class ApplicationLayout(string assemblyName, string? projectDirectory)
 {
+    internal const string CommonFolder = "Common";
+    internal const string PathSeparator = "/";
+    internal const string FeaturePathPrefix = "<Feature>/";
+    internal const string QueryUseCasePath = $"{FeaturePathPrefix}{ReadFolder}/{UseCasePlaceholder}";
+    internal const string CommandUseCasePath = $"{FeaturePathPrefix}({WriteFolder}|{RecurringFolder}|{DeferredFolder})/{UseCasePlaceholder}";
+    internal const string ReadModelPath = $"{FeaturePathPrefix}<Operation>/{UseCasePlaceholder} or {FeaturePathPrefix}{CommonFolder}/{ReadModelsFolder}";
+
+    private const string UseCasePlaceholder = "<UseCase>";
+    private const string ReadFolder = "Read";
+    private const string WriteFolder = "Write";
+    private const string RecurringFolder = "Recurring";
+    private const string DeferredFolder = "Deferred";
+    private const string ReadModelsFolder = "ReadModels";
+    private const string AbstractionsFolder = "Abstractions";
+
     private readonly string? _projectPrefix = string.IsNullOrWhiteSpace(projectDirectory)
         ? null
-        : Normalize(projectDirectory!).TrimEnd('/') + "/";
+        : Normalize(projectDirectory!).TrimEnd('/') + PathSeparator;
 
     internal string[]? NamespaceFolders(INamedTypeSymbol type)
     {
@@ -16,7 +31,7 @@ internal sealed class ApplicationLayout(string assemblyName, string? projectDire
             return [];
         }
 
-        var prefix = assemblyName + ".";
+        var prefix = assemblyName + ApplicationMetadataNames.NamespaceSeparator;
         return ns.StartsWith(prefix, StringComparison.Ordinal) ? ns.Substring(prefix.Length).Split('.') : null;
     }
 
@@ -47,19 +62,20 @@ internal sealed class ApplicationLayout(string assemblyName, string? projectDire
     {
         return SourceFolders(tree) is { } folders && matches(folders)
             && folders.All(Microsoft.CodeAnalysis.CSharp.SyntaxFacts.IsValidIdentifier)
-            ? assemblyName + "." + string.Join(".", folders)
+            ? assemblyName + ApplicationMetadataNames.NamespaceSeparator + string.Join(ApplicationMetadataNames.NamespaceSeparator, folders)
             : null;
     }
 
     internal static bool IsUseCase(string[]? folders, string role)
     {
         return folders is { Length: >= 3 }
-            && (role == "Query" ? folders[1] == "Read" : folders[1] is "Write" or "Recurring" or "Deferred");
+            && (role == ApplicationSymbols.QuerySuffix ? folders[1] == ReadFolder : folders[1] is WriteFolder or RecurringFolder or DeferredFolder);
     }
 
     internal static bool IsReadModel(string[]? folders)
     {
-        return (folders is { Length: >= 3 } && folders[1] == "Common" && folders[2] == "ReadModels") || IsUseCase(folders, "Query") || IsUseCase(folders, "Command");
+        return (folders is { Length: >= 3 } && folders[1] == CommonFolder && folders[2] == ReadModelsFolder)
+            || IsUseCase(folders, ApplicationSymbols.QuerySuffix) || IsUseCase(folders, ApplicationSymbols.CommandSuffix);
     }
 
     internal static bool IsSupportType(string[]? folders, string[] expected)
@@ -69,7 +85,7 @@ internal sealed class ApplicationLayout(string assemblyName, string? projectDire
 
     internal static bool HasAbstractions(string[]? folders)
     {
-        return folders?.Contains("Abstractions", StringComparer.Ordinal) == true;
+        return folders?.Contains(AbstractionsFolder, StringComparer.Ordinal) == true;
     }
 
     internal static string? RepositoryFeature(string[]? folders, bool requireAbstractions)
@@ -79,7 +95,7 @@ internal sealed class ApplicationLayout(string assemblyName, string? projectDire
             return null;
         }
 
-        var index = Array.LastIndexOf(folders, "Abstractions");
+        var index = Array.LastIndexOf(folders, AbstractionsFolder);
         if (index > 0)
         {
             return folders[index - 1];

@@ -1,0 +1,20 @@
+namespace PANiXiDA.Core.Application;
+
+internal static class ApplicationMetadataNames
+{
+    internal const string ApplicationNamespace = "PANiXiDA.Core.Application";
+    internal const string QueryingNamespace = ApplicationNamespace + ".Querying";
+    internal const string ReadModel = QueryingNamespace + ".IReadModel";
+    internal const string SortingParametersValidator = QueryingNamespace + ".Sorting.SortingParametersValidator";
+
+    internal const string SystemNamespace = "System";
+    internal const string SystemNamespacePrefix = SystemNamespace + NamespaceSeparator;
+    internal const string Guid = SystemNamespacePrefix + "Guid";
+    internal const string DateTimeOffset = SystemNamespacePrefix + "DateTimeOffset";
+    internal const string DateOnly = SystemNamespacePrefix + "DateOnly";
+    internal const string TimeOnly = SystemNamespacePrefix + "TimeOnly";
+    internal const string TimeSpan = SystemNamespacePrefix + "TimeSpan";
+
+    internal const string NamespaceSeparator = ".";
+    internal const string GlobalNamespacePrefix = "global::";
+}

@@ -10,45 +10,101 @@ internal static class ApplicationRules
     internal const string ExpectedNamespace = "ExpectedNamespace";
     internal const string GeneratedCode = "GeneratedCode";
 
-    internal static ImmutableDictionary<string, string?> GeneratedProperties { get; } =
-        ImmutableDictionary<string, string?>.Empty.Add(GeneratedCode, "true");
+    private const string ValidatorVisibilityTitle = "Expose Application validator";
+    private const string ValidatorVisibilityMessage = "Validator '{0}' must be public and visible from outside the assembly";
 
-    internal static readonly DiagnosticDescriptor ValidatorVisibility = Create("PAPPLICATION001", "Expose Application validator",
-        "Validator '{0}' must be public and visible from outside the assembly");
-    internal static readonly DiagnosticDescriptor SealHandler = Create("PAPPLICATION002", "Seal Application handler",
-        "Handler '{0}' must be sealed");
-    internal static readonly DiagnosticDescriptor RoleSuffix = Create("PAPPLICATION003", "Use the Application role suffix",
-        "Type '{0}' must end with '{1}'");
-    internal static readonly DiagnosticDescriptor ReadModelMarker = Create("PAPPLICATION004", "Implement IReadModel",
-        "Type '{0}' must implement IReadModel");
-    internal static readonly DiagnosticDescriptor RecordShape = Create("PAPPLICATION005", "Use a sealed record",
-        "{0} '{1}' must be a sealed record");
-    internal static readonly DiagnosticDescriptor RepositoryIdentifier = Create("PAPPLICATION006", "Use a primitive read repository identifier",
-        "Read repository '{0}' must use a primitive identifier; found '{1}'");
-    internal static readonly DiagnosticDescriptor RepositoryInput = Create("PAPPLICATION007", "Use primitive read repository inputs",
-        "Parameter '{0}' in '{1}' contains unsupported input type '{2}'");
-    internal static readonly DiagnosticDescriptor RepositoryResult = Create("PAPPLICATION008", "Use a read repository result type",
-        "Read repository member '{0}' must return a read model, its repository identifier, or a predicate; found '{1}' in '{2}'");
-    internal static readonly DiagnosticDescriptor QueryResult = Create("PAPPLICATION009", "Use a query handler result type",
-        "Query handler '{0}' must return a read model or a Core Application type; found '{1}' in '{2}'");
-    internal static readonly DiagnosticDescriptor FeatureLayout = Create("PAPPLICATION010", "Use the Application feature layout",
-        "'{0}' must be declared under {1} with a matching namespace{2}");
-    internal static readonly DiagnosticDescriptor UseCaseParts = Create("PAPPLICATION011", "Keep Application use case parts together",
-        "Use case '{0}' {1}");
-    internal static readonly DiagnosticDescriptor Abstractions = Create("PAPPLICATION012", "Keep Application abstractions together",
-        "'{0}' must be an interface, abstract type or delegate in Abstractions with a matching namespace and file");
-    internal static readonly DiagnosticDescriptor RepositoryLocation = Create("PAPPLICATION013", "Place read repositories in Abstractions",
-        "Read repository '{0}' must be in Abstractions with a matching namespace and file");
-    internal static readonly DiagnosticDescriptor RepositoryName = Create("PAPPLICATION014", "Name read repository after its aggregate feature",
-        "Read repository '{0}' must use a plural aggregate feature and a corresponding name: {1}");
-    internal static readonly DiagnosticDescriptor InjectedRepositoryName = Create("PAPPLICATION015", "Name injected read repository after its type",
-        "Constructor parameter '{0}' of type '{1}' must be named '{2}'");
-    internal static readonly DiagnosticDescriptor HandlerValidator = Create("PAPPLICATION016", "Validate command and query requests",
-        "Handler '{0}' requires a validator implementing IValidator<{1}> in this Application project");
-    internal static readonly DiagnosticDescriptor RecordKeyword = Create("PAPPLICATION017", "Omit class from record declarations",
-        "Record '{0}' must omit the explicit 'class' keyword");
-    internal static readonly DiagnosticDescriptor SealValidator = Create("PAPPLICATION018", "Seal Application validator",
-        "Validator '{0}' must be sealed");
+    private const string SealHandlerTitle = "Seal Application handler";
+    private const string SealHandlerMessage = "Handler '{0}' must be sealed";
+
+    private const string RoleSuffixTitle = "Use the Application role suffix";
+    private const string RoleSuffixMessage = "Type '{0}' must end with '{1}'";
+
+    private const string ReadModelMarkerTitle = "Implement IReadModel";
+    private const string ReadModelMarkerMessage = "Type '{0}' must implement IReadModel";
+
+    private const string RecordShapeTitle = "Use a sealed record";
+    private const string RecordShapeMessage = "{0} '{1}' must be a sealed record";
+
+    private const string RepositoryIdentifierTitle = "Use a primitive read repository identifier";
+    private const string RepositoryIdentifierMessage = "Read repository '{0}' must use a primitive identifier; found '{1}'";
+
+    private const string RepositoryInputTitle = "Use primitive read repository inputs";
+    private const string RepositoryInputMessage = "Parameter '{0}' in '{1}' contains unsupported input type '{2}'";
+
+    private const string RepositoryResultTitle = "Use a read repository result type";
+    private const string RepositoryResultMessage = "Read repository member '{0}' must return a read model, its repository identifier, or a predicate; found '{1}' in '{2}'";
+
+    private const string QueryResultTitle = "Use a query handler result type";
+    private const string QueryResultMessage = "Query handler '{0}' must return a read model or a Core Application type; found '{1}' in '{2}'";
+
+    private const string FeatureLayoutTitle = "Use the Application feature layout";
+    private const string FeatureLayoutMessage = "'{0}' must be declared under {1} with a matching namespace{2}";
+
+    private const string UseCasePartsTitle = "Keep Application use case parts together";
+    private const string UseCasePartsMessage = "Use case '{0}' {1}";
+
+    private const string AbstractionsTitle = "Keep Application abstractions together";
+    private const string AbstractionsMessage = "'{0}' must be an interface, abstract type or delegate in Abstractions with a matching namespace and file";
+
+    private const string RepositoryLocationTitle = "Place read repositories in Abstractions";
+    private const string RepositoryLocationMessage = "Read repository '{0}' must be in Abstractions with a matching namespace and file";
+
+    private const string RepositoryNameTitle = "Name read repository after its aggregate feature";
+    private const string RepositoryNameMessage = "Read repository '{0}' must use a plural aggregate feature and a corresponding name: {1}";
+
+    private const string InjectedRepositoryNameTitle = "Name injected read repository after its type";
+    private const string InjectedRepositoryNameMessage = "Constructor parameter '{0}' of type '{1}' must be named '{2}'";
+
+    private const string HandlerValidatorTitle = "Validate command and query requests";
+    private const string HandlerValidatorMessage = "Handler '{0}' requires a validator implementing IValidator<{1}> in this Application project";
+
+    private const string RecordKeywordTitle = "Omit class from record declarations";
+    private const string RecordKeywordMessage = "Record '{0}' must omit the explicit 'class' keyword";
+
+    private const string SealValidatorTitle = "Seal Application validator";
+    private const string SealValidatorMessage = "Validator '{0}' must be sealed";
+
+    private const string GeneratedCodeValue = "true";
+
+    internal static ImmutableDictionary<string, string?> GeneratedProperties { get; } =
+        ImmutableDictionary<string, string?>.Empty.Add(GeneratedCode, GeneratedCodeValue);
+
+    internal static readonly DiagnosticDescriptor ValidatorVisibility = Create(
+        ApplicationDiagnosticIds.ValidatorVisibility, ValidatorVisibilityTitle, ValidatorVisibilityMessage);
+    internal static readonly DiagnosticDescriptor SealHandler = Create(
+        ApplicationDiagnosticIds.SealHandler, SealHandlerTitle, SealHandlerMessage);
+    internal static readonly DiagnosticDescriptor RoleSuffix = Create(
+        ApplicationDiagnosticIds.RoleSuffix, RoleSuffixTitle, RoleSuffixMessage);
+    internal static readonly DiagnosticDescriptor ReadModelMarker = Create(
+        ApplicationDiagnosticIds.ReadModelMarker, ReadModelMarkerTitle, ReadModelMarkerMessage);
+    internal static readonly DiagnosticDescriptor RecordShape = Create(
+        ApplicationDiagnosticIds.RecordShape, RecordShapeTitle, RecordShapeMessage);
+    internal static readonly DiagnosticDescriptor RepositoryIdentifier = Create(
+        ApplicationDiagnosticIds.RepositoryIdentifier, RepositoryIdentifierTitle, RepositoryIdentifierMessage);
+    internal static readonly DiagnosticDescriptor RepositoryInput = Create(
+        ApplicationDiagnosticIds.RepositoryInput, RepositoryInputTitle, RepositoryInputMessage);
+    internal static readonly DiagnosticDescriptor RepositoryResult = Create(
+        ApplicationDiagnosticIds.RepositoryResult, RepositoryResultTitle, RepositoryResultMessage);
+    internal static readonly DiagnosticDescriptor QueryResult = Create(
+        ApplicationDiagnosticIds.QueryResult, QueryResultTitle, QueryResultMessage);
+    internal static readonly DiagnosticDescriptor FeatureLayout = Create(
+        ApplicationDiagnosticIds.FeatureLayout, FeatureLayoutTitle, FeatureLayoutMessage);
+    internal static readonly DiagnosticDescriptor UseCaseParts = Create(
+        ApplicationDiagnosticIds.UseCaseParts, UseCasePartsTitle, UseCasePartsMessage);
+    internal static readonly DiagnosticDescriptor Abstractions = Create(
+        ApplicationDiagnosticIds.Abstractions, AbstractionsTitle, AbstractionsMessage);
+    internal static readonly DiagnosticDescriptor RepositoryLocation = Create(
+        ApplicationDiagnosticIds.RepositoryLocation, RepositoryLocationTitle, RepositoryLocationMessage);
+    internal static readonly DiagnosticDescriptor RepositoryName = Create(
+        ApplicationDiagnosticIds.RepositoryName, RepositoryNameTitle, RepositoryNameMessage);
+    internal static readonly DiagnosticDescriptor InjectedRepositoryName = Create(
+        ApplicationDiagnosticIds.InjectedRepositoryName, InjectedRepositoryNameTitle, InjectedRepositoryNameMessage);
+    internal static readonly DiagnosticDescriptor HandlerValidator = Create(
+        ApplicationDiagnosticIds.HandlerValidator, HandlerValidatorTitle, HandlerValidatorMessage);
+    internal static readonly DiagnosticDescriptor RecordKeyword = Create(
+        ApplicationDiagnosticIds.RecordKeyword, RecordKeywordTitle, RecordKeywordMessage);
+    internal static readonly DiagnosticDescriptor SealValidator = Create(
+        ApplicationDiagnosticIds.SealValidator, SealValidatorTitle, SealValidatorMessage);
 
     internal static ImmutableArray<DiagnosticDescriptor> All { get; } =
     [

@@ -4,22 +4,29 @@ namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 internal sealed partial class ReadSideContracts(Compilation compilation, ApplicationSymbols symbols)
 {
-    private readonly INamedTypeSymbol? _task = compilation.GetTypeByMetadataName("System.Threading.Tasks.Task`1");
-    private readonly INamedTypeSymbol? _valueTask = compilation.GetTypeByMetadataName("System.Threading.Tasks.ValueTask`1");
-    private readonly INamedTypeSymbol? _result = compilation.GetTypeByMetadataName("PANiXiDA.Core.ResultPattern.Result`1");
-    private readonly INamedTypeSymbol? _pagination = compilation.GetTypeByMetadataName(ApplicationConventions.CoreAssembly + ".Querying.Pagination.PaginationResult`1");
-    private readonly INamedTypeSymbol? _cursorPagination = compilation.GetTypeByMetadataName(ApplicationConventions.CoreAssembly + ".Querying.Cursor.CursorPaginationResult`1");
-    private readonly INamedTypeSymbol? _cancellationToken = compilation.GetTypeByMetadataName("System.Threading.CancellationToken");
+    private const string TaskName = "System.Threading.Tasks.Task`1";
+    private const string ValueTaskName = "System.Threading.Tasks.ValueTask`1";
+    private const string ResultName = "PANiXiDA.Core.ResultPattern.Result`1";
+    private const string PaginationName = ApplicationMetadataNames.QueryingNamespace + ".Pagination.PaginationResult`1";
+    private const string CursorPaginationName = ApplicationMetadataNames.QueryingNamespace + ".Cursor.CursorPaginationResult`1";
+    private const string CancellationTokenName = "System.Threading.CancellationToken";
+
+    private readonly INamedTypeSymbol? _task = compilation.GetTypeByMetadataName(TaskName);
+    private readonly INamedTypeSymbol? _valueTask = compilation.GetTypeByMetadataName(ValueTaskName);
+    private readonly INamedTypeSymbol? _result = compilation.GetTypeByMetadataName(ResultName);
+    private readonly INamedTypeSymbol? _pagination = compilation.GetTypeByMetadataName(PaginationName);
+    private readonly INamedTypeSymbol? _cursorPagination = compilation.GetTypeByMetadataName(CursorPaginationName);
+    private readonly INamedTypeSymbol? _cancellationToken = compilation.GetTypeByMetadataName(CancellationTokenName);
     private readonly INamedTypeSymbol _enumerable = compilation.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T);
     private readonly INamedTypeSymbol? _coreQuerying = symbols.ReadModel;
 
     private readonly INamedTypeSymbol?[] _scalars =
     [
-        compilation.GetTypeByMetadataName("System.Guid"),
-        compilation.GetTypeByMetadataName("System.DateTimeOffset"),
-        compilation.GetTypeByMetadataName("System.DateOnly"),
-        compilation.GetTypeByMetadataName("System.TimeOnly"),
-        compilation.GetTypeByMetadataName("System.TimeSpan")
+        compilation.GetTypeByMetadataName(ApplicationMetadataNames.Guid),
+        compilation.GetTypeByMetadataName(ApplicationMetadataNames.DateTimeOffset),
+        compilation.GetTypeByMetadataName(ApplicationMetadataNames.DateOnly),
+        compilation.GetTypeByMetadataName(ApplicationMetadataNames.TimeOnly),
+        compilation.GetTypeByMetadataName(ApplicationMetadataNames.TimeSpan)
     ];
 
     private static bool ExpandsGenericType(ITypeSymbol type, HashSet<ITypeSymbol> ancestors)
@@ -31,7 +38,7 @@ internal sealed partial class ReadSideContracts(Compilation compilation, Applica
 
     private static bool IsDomainType(ITypeSymbol type)
     {
-        return UnwrapNullable(type).ContainingAssembly?.Name.EndsWith(".Domain", StringComparison.Ordinal) == true;
+        return UnwrapNullable(type).ContainingAssembly?.Name.EndsWith(ApplicationSymbols.DomainSuffix, StringComparison.Ordinal) == true;
     }
 
     private bool IsPrimitive(ITypeSymbol type)

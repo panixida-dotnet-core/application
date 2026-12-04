@@ -9,6 +9,10 @@ public sealed partial class ApplicationArchitectureAnalyzer
 {
     private sealed partial class Conventions
     {
+        private const string ReadModelSuffix = "ReadModel";
+        private const string FilterName = "Filter";
+        private const string ReadModelLabel = "Read model";
+
         private void AnalyzeModels(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, bool isReadModel)
         {
             if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct))
@@ -16,12 +20,12 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 return;
             }
 
-            var hasReadModelSuffix = HasSuffix(type.Name, "ReadModel");
+            var hasReadModelSuffix = HasSuffix(type.Name, ReadModelSuffix);
             if (ApplicationSymbols.IsConcreteClass(type))
             {
                 if (isReadModel)
                 {
-                    AnalyzeSuffix(context, type, location, "ReadModel");
+                    AnalyzeSuffix(context, type, location, ReadModelSuffix);
                 }
                 else if (hasReadModelSuffix)
                 {
@@ -29,7 +33,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 }
             }
 
-            var isFilter = HasSuffix(type.Name, "Filter") || ApplicationSymbols.Implements(type, _symbols.Filter);
+            var isFilter = HasSuffix(type.Name, FilterName) || ApplicationSymbols.Implements(type, _symbols.Filter);
             if (!isReadModel && !hasReadModelSuffix && !isFilter)
             {
                 return;
@@ -37,7 +41,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
 
             if (!type.IsRecord || type.TypeKind != TypeKind.Class || !type.IsSealed)
             {
-                Report(context, ApplicationRules.RecordShape, location, isReadModel || hasReadModelSuffix ? "Read model" : "Filter", type);
+                Report(context, ApplicationRules.RecordShape, location, isReadModel || hasReadModelSuffix ? ReadModelLabel : FilterName, type);
             }
 
             AnalyzeRecordKeyword(context, type);

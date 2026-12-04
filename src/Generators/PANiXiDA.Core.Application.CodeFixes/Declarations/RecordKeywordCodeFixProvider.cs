@@ -19,9 +19,10 @@ namespace PANiXiDA.Core.Application.CodeFixes;
 public sealed partial class RecordKeywordCodeFixProvider : CodeFixProvider
 {
     private const string EquivalenceKey = nameof(RecordKeywordCodeFixProvider);
+    private const string Title = "Use record without class";
 
     /// <inheritdoc />
-    public override ImmutableArray<string> FixableDiagnosticIds => [ApplicationRules.RecordKeyword.Id];
+    public override ImmutableArray<string> FixableDiagnosticIds => [ApplicationDiagnosticIds.RecordKeyword];
 
     /// <inheritdoc />
     public override FixAllProvider GetFixAllProvider()
@@ -52,7 +53,7 @@ public sealed partial class RecordKeywordCodeFixProvider : CodeFixProvider
                 continue;
             }
 
-            context.RegisterCodeFix(CodeAction.Create("Use record without class", _ =>
+            context.RegisterCodeFix(CodeAction.Create(Title, _ =>
             {
                 var recordKeyword = record.Keyword.WithTrailingTrivia(record.Keyword.TrailingTrivia
                     .AddRange(keyword.LeadingTrivia).AddRange(keyword.TrailingTrivia));

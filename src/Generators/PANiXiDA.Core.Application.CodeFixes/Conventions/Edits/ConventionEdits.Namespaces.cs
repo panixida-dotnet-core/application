@@ -13,7 +13,7 @@ internal static partial class ConventionEdits
     {
         var project = document.Project;
         var assemblyName = project.AssemblyName;
-        var prefix = assemblyName + ".";
+        var prefix = assemblyName + '.';
         var defaultNamespace = project.DefaultNamespace;
         var folders = document.Folders;
         var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);

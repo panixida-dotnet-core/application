@@ -9,6 +9,7 @@
 
     <ItemGroup>
         <Compile Include="../Shared/ApplicationConventions.cs" Link="ApplicationConventions.cs" />
+        <Compile Include="../Shared/ApplicationMetadataNames.cs" Link="ApplicationMetadataNames.cs" />
         <InternalsVisibleTo Include="PANiXiDA.Core.Application.CodeFixes" />
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
     </ItemGroup>

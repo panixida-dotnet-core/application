@@ -9,6 +9,16 @@ public sealed partial class ApplicationArchitectureAnalyzer
 {
     private sealed partial class Conventions
     {
+        private const string PolicySuffix = "Policy";
+        private const string ServiceSuffix = "Service";
+        private const string OptionsName = "Options";
+        private const string FactorySuffix = "Factory";
+        private const string EventsFolder = "Events";
+        private const string PoliciesFolder = "Policies";
+        private const string ServicesFolder = "Services";
+        private const string FactoriesFolder = "Factories";
+        private const string MatchingFileSuffix = " and file";
+
         private void AnalyzeLocation(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, string? requestRole, bool isReadModel)
         {
             var tree = location.SourceTree!;
@@ -39,21 +49,22 @@ public sealed partial class ApplicationArchitectureAnalyzer
             {
                 AnalyzeFeatureLocation(context, type, location, folders,
                     candidate => ApplicationLayout.IsUseCase(candidate, requestRole),
-                    requestRole == "Query" ? "<Feature>/Read/<UseCase>" : "<Feature>/(Write|Recurring|Deferred)/<UseCase>",
+                    requestRole == ApplicationSymbols.QuerySuffix ? ApplicationLayout.QueryUseCasePath : ApplicationLayout.CommandUseCasePath,
                     requireFile: false);
             }
 
             if (isReadModel)
             {
                 AnalyzeFeatureLocation(context, type, location, folders, ApplicationLayout.IsReadModel,
-                    "<Feature>/<Operation>/<UseCase> or <Feature>/Common/ReadModels", requireFile: true);
+                    ApplicationLayout.ReadModelPath, requireFile: true);
             }
 
             var support = GetSupportTypeFolders(type);
             if (support.Length > 0)
             {
                 AnalyzeFeatureLocation(context, type, location, folders,
-                    candidate => ApplicationLayout.IsSupportType(candidate, support), "<Feature>/" + string.Join("/", support),
+                    candidate => ApplicationLayout.IsSupportType(candidate, support),
+                    ApplicationLayout.FeaturePathPrefix + string.Join(ApplicationLayout.PathSeparator, support),
                     requireFile: true);
             }
         }
@@ -68,7 +79,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
                     ? _layout.NamespaceFromFile(tree, matches)
                     : null;
                 ReportFix(context, ApplicationRules.FeatureLayout, location, null, targetNamespace, type,
-                    expected, requireFile ? " and file" : "");
+                    expected, requireFile ? MatchingFileSuffix : string.Empty);
             }
         }
 
@@ -81,15 +92,15 @@ public sealed partial class ApplicationArchitectureAnalyzer
 
             if (ApplicationSymbols.Implements(type, _symbols.EventHandler))
             {
-                return ["Events"];
+                return [EventsFolder];
             }
 
             return type.Name switch
             {
-                var name when HasSuffix(name, "Policy") => ["Policies"],
-                var name when HasSuffix(name, "Service") => ["Services"],
-                var name when HasSuffix(name, "Options") => ["Common", "Options"],
-                var name when HasSuffix(name, "Factory") => ["Common", "Factories"],
+                var name when HasSuffix(name, PolicySuffix) => [PoliciesFolder],
+                var name when HasSuffix(name, ServiceSuffix) => [ServicesFolder],
+                var name when HasSuffix(name, OptionsName) => [ApplicationLayout.CommonFolder, OptionsName],
+                var name when HasSuffix(name, FactorySuffix) => [ApplicationLayout.CommonFolder, FactoriesFolder],
                 _ => []
             };
         }

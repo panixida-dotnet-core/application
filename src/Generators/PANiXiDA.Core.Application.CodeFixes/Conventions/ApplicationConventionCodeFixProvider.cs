@@ -27,10 +27,10 @@ public sealed partial class ApplicationConventionCodeFixProvider : CodeFixProvid
     /// <inheritdoc />
     public override ImmutableArray<string> FixableDiagnosticIds =>
     [
-        ApplicationRules.ValidatorVisibility.Id, ApplicationRules.SealHandler.Id, ApplicationRules.RoleSuffix.Id,
-        ApplicationRules.ReadModelMarker.Id, ApplicationRules.RecordShape.Id, ApplicationRules.FeatureLayout.Id,
-        ApplicationRules.UseCaseParts.Id, ApplicationRules.Abstractions.Id, ApplicationRules.RepositoryLocation.Id,
-        ApplicationRules.RepositoryName.Id, ApplicationRules.InjectedRepositoryName.Id, ApplicationRules.SealValidator.Id
+        ApplicationDiagnosticIds.ValidatorVisibility, ApplicationDiagnosticIds.SealHandler, ApplicationDiagnosticIds.RoleSuffix,
+        ApplicationDiagnosticIds.ReadModelMarker, ApplicationDiagnosticIds.RecordShape, ApplicationDiagnosticIds.FeatureLayout,
+        ApplicationDiagnosticIds.UseCaseParts, ApplicationDiagnosticIds.Abstractions, ApplicationDiagnosticIds.RepositoryLocation,
+        ApplicationDiagnosticIds.RepositoryName, ApplicationDiagnosticIds.InjectedRepositoryName, ApplicationDiagnosticIds.SealValidator
     ];
 
     /// <inheritdoc />

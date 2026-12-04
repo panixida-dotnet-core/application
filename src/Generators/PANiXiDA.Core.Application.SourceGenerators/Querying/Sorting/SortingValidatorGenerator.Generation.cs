@@ -8,6 +8,28 @@ namespace PANiXiDA.Core.Application.SourceGenerators.Querying.Sorting;
 
 public sealed partial class SortingValidatorGenerator
 {
+    private const string NamespaceDeclarationPrefix = "namespace ";
+    private const string ValidatorSummary = "/// <summary>Validates sorting against the read model's public scalar property paths.</summary>";
+    private const string PublicModifier = "public";
+    private const string InternalModifier = "internal";
+    private const string ValidatorDeclaration = " sealed class ";
+    private const string ValidatorBase = " : " + ApplicationMetadataNames.GlobalNamespacePrefix + ApplicationMetadataNames.SortingParametersValidator;
+    private const string OpenBrace = "{";
+    private const string CloseBrace = "}";
+    private const string Indent = "    ";
+    private const string SupportedFieldsDeclaration = Indent + "private static readonly "
+        + ApplicationMetadataNames.GlobalNamespacePrefix + "System.Collections.Generic.IReadOnlySet<string> SupportedFields =";
+    private const string SupportedFieldsInitializer = Indent + Indent
+        + ApplicationMetadataNames.GlobalNamespacePrefix + "System.Collections.Frozen.FrozenSet.ToFrozenSet(new string[]";
+    private const string SupportedFieldsEnd = Indent + Indent + "}, "
+        + ApplicationMetadataNames.GlobalNamespacePrefix + "System.StringComparer.OrdinalIgnoreCase);";
+    private const string ConstructorSummary = Indent + "/// <summary>Creates a sorting validator for this read model.</summary>";
+    private const string ConstructorPrefix = Indent + PublicModifier + " ";
+    private const string ConstructorParameters = "()";
+    private const string ConstructorInitializer = Indent + Indent + ": base(SupportedFields)";
+    private const string EscapedIdentifierPrefix = "@";
+    private const string GeneratedFileSuffix = ".g.cs";
+
     private static void Generate(SourceProductionContext context, ImmutableArray<INamedTypeSymbol?> symbols, bool publicValidators)
     {
         var models = symbols.OfType<INamedTypeSymbol>().Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).ToArray();
@@ -34,40 +56,42 @@ public sealed partial class SortingValidatorGenerator
             var collision = paths.GroupBy(path => path, StringComparer.OrdinalIgnoreCase).FirstOrDefault(group => group.Count() > 1);
             if (collision is not null)
             {
-                context.ReportDiagnostic(Diagnostic.Create(FieldCollision, model.Locations[0], model.ToDisplayString(), string.Join(", ", collision)));
+                context.ReportDiagnostic(Diagnostic.Create(FieldCollision, model.Locations[0], model.ToDisplayString(),
+                    string.Join(ApplicationConventions.CommaSeparator, collision)));
                 continue;
             }
 
             var source = new StringBuilder();
             if (!model.ContainingNamespace.IsGlobalNamespace)
             {
-                source.Append("namespace ").Append(model.ContainingNamespace.ToDisplayString()).AppendLine(";").AppendLine();
+                source.Append(NamespaceDeclarationPrefix).Append(model.ContainingNamespace.ToDisplayString()).Append(';').AppendLine().AppendLine();
             }
 
-            source.AppendLine("/// <summary>Validates sorting against the read model's public scalar property paths.</summary>");
-            source.Append(publicValidators || ApplicationConventions.IsPublic(model) ? "public" : "internal")
-                .Append(" sealed class ").Append(name)
-                .AppendLine(" : global::PANiXiDA.Core.Application.Querying.Sorting.SortingParametersValidator")
-                .AppendLine("{")
-                .AppendLine("    private static readonly global::System.Collections.Generic.IReadOnlySet<string> SupportedFields =")
-                .AppendLine("        global::System.Collections.Frozen.FrozenSet.ToFrozenSet(new string[]")
-                .AppendLine("        {");
+            source.AppendLine(ValidatorSummary);
+            source.Append(publicValidators || ApplicationConventions.IsPublic(model) ? PublicModifier : InternalModifier)
+                .Append(ValidatorDeclaration).Append(name)
+                .AppendLine(ValidatorBase)
+                .AppendLine(OpenBrace)
+                .AppendLine(SupportedFieldsDeclaration)
+                .AppendLine(SupportedFieldsInitializer)
+                .AppendLine(Indent + Indent + OpenBrace);
 
             foreach (var path in paths.OrderBy(path => path, StringComparer.Ordinal))
             {
-                source.Append("            ").Append(SymbolDisplay.FormatLiteral(path, true)).AppendLine(",");
+                source.Append(Indent + Indent + Indent).Append(SymbolDisplay.FormatLiteral(path, true)).Append(',').AppendLine();
             }
 
-            source.AppendLine("        }, global::System.StringComparer.OrdinalIgnoreCase);")
+            source.AppendLine(SupportedFieldsEnd)
                 .AppendLine()
-                .AppendLine("    /// <summary>Creates a sorting validator for this read model.</summary>")
-                .Append("    public ").Append(name).AppendLine("()")
-                .AppendLine("        : base(SupportedFields)")
-                .AppendLine("    {")
-                .AppendLine("    }")
-                .AppendLine("}");
+                .AppendLine(ConstructorSummary)
+                .Append(ConstructorPrefix).Append(name).AppendLine(ConstructorParameters)
+                .AppendLine(ConstructorInitializer)
+                .AppendLine(Indent + OpenBrace)
+                .AppendLine(Indent + CloseBrace)
+                .AppendLine(CloseBrace);
 
-            context.AddSource(GetQualifiedValidatorName(model).Replace("@", "") + ".g.cs", SourceText.From(source.ToString(), Encoding.UTF8));
+            context.AddSource(GetQualifiedValidatorName(model).Replace(EscapedIdentifierPrefix, string.Empty) + GeneratedFileSuffix,
+                SourceText.From(source.ToString(), Encoding.UTF8));
         }
     }
 }

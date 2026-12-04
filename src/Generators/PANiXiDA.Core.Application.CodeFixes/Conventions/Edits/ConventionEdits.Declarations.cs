@@ -51,7 +51,7 @@ internal static partial class ConventionEdits
             }
 
             updated = (TypeDeclarationSyntax)updated.AddBaseListTypes(SyntaxFactory.SimpleBaseType(
-                SyntaxFactory.ParseTypeName("global::" + ApplicationSymbols.ReadModelName)));
+                SyntaxFactory.ParseTypeName(ApplicationSymbols.GlobalNamespacePrefix + ApplicationSymbols.ReadModelName)));
         }
 
         var root = await declaration.SyntaxTree.GetRootAsync(cancellationToken).ConfigureAwait(false);

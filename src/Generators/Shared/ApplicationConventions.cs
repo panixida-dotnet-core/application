@@ -6,9 +6,8 @@ namespace PANiXiDA.Core.Application;
 internal static class ApplicationConventions
 {
     internal const string DiagnosticCategory = "PApplication";
-    internal const string CoreAssembly = "PANiXiDA.Core.Application";
-    internal const string ReadModelName = CoreAssembly + ".Querying.IReadModel";
     internal const string PublicValidatorsOption = "panixida_application.public_validators";
+    internal const string CommaSeparator = ", ";
 
     internal static bool Enabled(AnalyzerConfigOptions options, string name)
     {

@@ -73,9 +73,9 @@ internal sealed partial class ReadSideContracts
         if (state.Length == 0)
         {
             var ns = type.ContainingNamespace.ToDisplayString();
-            const string queryingNamespace = ApplicationConventions.CoreAssembly + ".Querying";
             var allowed = elements.Length > 0 || (SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _coreQuerying?.ContainingAssembly)
-                && (ns == queryingNamespace || ns.StartsWith(queryingNamespace + ".", StringComparison.Ordinal)));
+                && (ns == ApplicationMetadataNames.QueryingNamespace
+                    || ns.StartsWith(ApplicationMetadataNames.QueryingNamespace + ApplicationMetadataNames.NamespaceSeparator, StringComparison.Ordinal)));
             return allowed ? null : type;
         }
 

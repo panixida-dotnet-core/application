@@ -41,8 +41,8 @@ internal readonly struct ConventionEdit
         diagnostic.Properties.TryGetValue(ApplicationRules.ExpectedNamespace, out var @namespace);
         var id = diagnostic.Id;
         edit = new ConventionEdit(name, @namespace,
-            id == ApplicationRules.SealHandler.Id || id == ApplicationRules.SealValidator.Id || id == ApplicationRules.RecordShape.Id,
-            id == ApplicationRules.ValidatorVisibility.Id, id == ApplicationRules.ReadModelMarker.Id, id == ApplicationRules.RecordShape.Id);
+            id == ApplicationDiagnosticIds.SealHandler || id == ApplicationDiagnosticIds.SealValidator || id == ApplicationDiagnosticIds.RecordShape,
+            id == ApplicationDiagnosticIds.ValidatorVisibility, id == ApplicationDiagnosticIds.ReadModelMarker, id == ApplicationDiagnosticIds.RecordShape);
         return !diagnostic.Properties.ContainsKey(ApplicationRules.GeneratedCode)
             && (name is not null || @namespace is not null || edit.Seal || edit.Publish || edit.MarkReadModel);
     }

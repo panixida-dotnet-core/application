@@ -13,6 +13,9 @@ public sealed partial class ApplicationArchitectureAnalyzer
 {
     private sealed partial class Conventions
     {
+        private const string ReadRepositorySuffix = "ReadRepository";
+        private const string MissingAggregatesMessage = "the corresponding Domain project has no aggregates";
+
         private static readonly Func<string[], bool> IsAbstractionsFolder = ApplicationLayout.HasAbstractions;
 
         private void AnalyzeRepositoryPlacement(SymbolAnalysisContext context, INamedTypeSymbol type, Location location)
@@ -39,13 +42,14 @@ public sealed partial class ApplicationArchitectureAnalyzer
             var feature = ApplicationLayout.RepositoryFeature(folders, _abstractions);
             var fileFeature = _abstractions ? ApplicationLayout.RepositoryFeature(_layout.SourceFolders(tree), requireAbstractions: true) : null;
             var validFeature = feature is not null && features.Contains(feature, StringComparer.Ordinal);
-            var expected = validFeature ? "I" + feature + "ReadRepository" : null;
+            var expected = validFeature ? ApplicationSymbols.InterfacePrefix + feature + ReadRepositorySuffix : null;
             if (expected != type.Name || (fileFeature is not null && fileFeature != feature))
             {
                 var (name, targetNamespace) = GetRepositoryFix(tree, feature, fileFeature, validFeature, features);
-                var names = features.Distinct(StringComparer.Ordinal).Select(candidate => $"I{candidate}ReadRepository");
+                var names = features.Distinct(StringComparer.Ordinal)
+                    .Select(candidate => ApplicationSymbols.InterfacePrefix + candidate + ReadRepositorySuffix);
                 ReportFix(context, ApplicationRules.RepositoryName, location, name, targetNamespace, type,
-                    features.Length == 0 ? "the corresponding Domain project has no aggregates" : string.Join(", ", names));
+                    features.Length == 0 ? MissingAggregatesMessage : string.Join(ApplicationConventions.CommaSeparator, names));
             }
         }
 
@@ -54,7 +58,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
         {
             var fileName = ApplicationLayout.FileName(tree);
             var inferredFeature = _abstractions ? fileFeature : feature;
-            var inferredName = $"I{inferredFeature}ReadRepository";
+            var inferredName = ApplicationSymbols.InterfacePrefix + inferredFeature + ReadRepositorySuffix;
             var unambiguous = inferredFeature is not null && fileName == inferredName
                 && (!validFeature || feature == inferredFeature) && features.Count(candidate => candidate == inferredFeature) == 1;
             var targetNamespace = _abstractions && unambiguous ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder) : null;
@@ -65,7 +69,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
         private string[]? GetAggregateFeatures(Compilation compilation, CancellationToken cancellationToken)
         {
             var name = compilation.Assembly.Name;
-            var domainName = name.Substring(0, name.Length - ApplicationSymbols.ApplicationSuffix.Length) + ".Domain";
+            var domainName = name.Substring(0, name.Length - ApplicationSymbols.ApplicationSuffix.Length) + ApplicationSymbols.DomainSuffix;
             var domains = compilation.SourceModule.ReferencedAssemblySymbols.Where(assembly => assembly.Name == domainName).ToArray();
             if (domains.Length != 1 || _symbols.AggregateRoot is null)
             {
