@@ -4,6 +4,42 @@ namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture;
 
 public sealed partial class ApplicationArchitectureAnalyzerTests
 {
+    [Fact(DisplayName = "A generic validator can cover nullable reference arguments with a class constraint")]
+    public async Task Analyze_WhenGenericValidatorAddsNullability_ReportsOnlyTheIncompatibleHandler()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "FindQuery.cs", """
+            #nullable enable
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using FluentValidation;
+            using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
+            using PANiXiDA.Core.Application.Messaging.Mediator.Handlers;
+            using PANiXiDA.Core.Application.Storage.Models;
+            using PANiXiDA.Core.ResultPattern;
+            namespace Example.Application;
+            public sealed record FindQuery<T> : IQuery<Result<FileMetadata>>;
+            public sealed class FindQueryValidator<T> : AbstractValidator<FindQuery<T?>> where T : class;
+            public sealed class FindNamesHandler : IQueryHandler<FindQuery<string?>, Result<FileMetadata>>
+            {
+                public Task<Result<FileMetadata>> HandleAsync(FindQuery<string?> query, CancellationToken token) =>
+                    throw new NotImplementedException();
+            }
+            public sealed class FindScoresHandler : IQueryHandler<FindQuery<int?>, Result<FileMetadata>>
+            {
+                public Task<Result<FileMetadata>> HandleAsync(FindQuery<int?> query, CancellationToken token) =>
+                    throw new NotImplementedException();
+            }
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        var missingValidator = diagnostics.Single(item => item.Id == "PAPPLICATION016");
+        missingValidator.GetMessage().ShouldContain("FindScoresHandler");
+    }
+
     [Fact(DisplayName = "A validator with a covariant constraint satisfies matching closed request handlers")]
     public async Task Analyze_WhenGenericValidatorUsesCovariance_ReportsOnlyTheIncompatibleHandler()
     {

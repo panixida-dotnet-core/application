@@ -60,4 +60,31 @@ public sealed partial class RequestTypeMatcherTests
 
         actual.ShouldBe(matches);
     }
+
+    [Theory(DisplayName = "Nullable pattern parameters infer the underlying argument before checking constraints")]
+    [InlineData("Query<T?>", "Query<string?>", "class", true)]
+    [InlineData("Query<T?>", "Query<string>", "class", true)]
+    [InlineData("Query<T>", "Query<string?>", "class", false)]
+    [InlineData("Query<T?>", "Query<int?>", "notnull", false)]
+    [InlineData("Pair<T?, T>", "Pair<string?, string>", "class", true)]
+    [InlineData("Pair<T, T?>", "Pair<string, string?>", "class", true)]
+    [InlineData("Pair<T?, T>", "Pair<string?, string?>", "class", false)]
+    [InlineData("Pair<T, T?>", "Pair<string?, string?>", "class", false)]
+    public async Task Matches_WhenThePatternAddsNullability_UsesTheUnderlyingArgument(string pattern, string request,
+        string constraint, bool matches)
+    {
+        var source = $$"""
+            #nullable enable
+            public class Query<T>;
+            public class Pair<T, U>;
+            public class Cases<T> where T : {{constraint}}
+            {
+                public void Match({{pattern}} pattern, {{request}} request) { }
+            }
+            """;
+
+        var actual = await MatchAsync(source);
+
+        actual.ShouldBe(matches);
+    }
 }

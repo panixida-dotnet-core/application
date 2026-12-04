@@ -24,13 +24,7 @@ internal static partial class RequestTypeMatcher
     {
         if (pattern is ITypeParameterSymbol parameter)
         {
-            if (bindings.TryGetValue(parameter, out var bound))
-            {
-                return ApplicationSymbolFacts.Same(bound, actual);
-            }
-
-            bindings.Add(parameter, actual);
-            return true;
+            return BindArgument(parameter, actual, bindings);
         }
 
         if (pattern is IArrayTypeSymbol array)
@@ -49,5 +43,24 @@ internal static partial class RequestTypeMatcher
         }
 
         return ApplicationSymbolFacts.Same(pattern, actual);
+    }
+
+    private static bool BindArgument(ITypeParameterSymbol parameter, ITypeSymbol actual,
+        Dictionary<ITypeParameterSymbol, ITypeSymbol> bindings)
+    {
+        var argument = parameter.NullableAnnotation == NullableAnnotation.Annotated && actual.NullableAnnotation == NullableAnnotation.Annotated
+            ? actual.WithNullableAnnotation(NullableAnnotation.NotAnnotated)
+            : actual;
+        if (bindings.TryGetValue(parameter, out var bound) && !ApplicationSymbolFacts.Same(bound, argument))
+        {
+            return false;
+        }
+
+        if (bound is null || argument.NullableAnnotation == NullableAnnotation.Annotated)
+        {
+            bindings[parameter] = argument;
+        }
+
+        return true;
     }
 }
