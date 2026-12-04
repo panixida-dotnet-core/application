@@ -41,37 +41,37 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
     {
         using var workspace = new ApplicationWorkspace();
         var project = workspace.AddProject("Example.Application");
-        workspace.AddDocument(project, "ISharedQuery.cs", """
+        workspace.AddDocument(project, "Items/Read/Get/ISharedQuery.cs", """
             using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
             using PANiXiDA.Core.Application.Storage.Models;
             using PANiXiDA.Core.ResultPattern;
-            namespace Example.Application;
+            namespace Example.Application.Items.Read.Get;
             public interface ISharedQuery : IQuery<Result<FileMetadata>>;
             """);
-        workspace.AddDocument(project, "BaseQuery.cs", """
-            namespace Example.Application;
+        workspace.AddDocument(project, "Items/Read/Get/BaseQuery.cs", """
+            namespace Example.Application.Items.Read.Get;
             public abstract record BaseQuery : ISharedQuery;
             """);
-        workspace.AddDocument(project, "GetQuery.cs", """
-            namespace Example.Application;
+        workspace.AddDocument(project, "Items/Read/Get/GetQuery.cs", """
+            namespace Example.Application.Items.Read.Get;
             public sealed record GetQuery : BaseQuery;
             """);
-        workspace.AddDocument(project, "GetHandler.cs", """
+        workspace.AddDocument(project, "Items/Read/Get/GetHandler.cs", """
             using System;
             using System.Threading;
             using System.Threading.Tasks;
             using PANiXiDA.Core.Application.Messaging.Mediator.Handlers;
             using PANiXiDA.Core.Application.Storage.Models;
             using PANiXiDA.Core.ResultPattern;
-            namespace Example.Application;
+            namespace Example.Application.Items.Read.Get;
             public sealed class GetHandler : IQueryHandler<GetQuery, Result<FileMetadata>>
             {
                 public Task<Result<FileMetadata>> HandleAsync(GetQuery request, CancellationToken cancellationToken) => throw new NotImplementedException();
             }
             """);
-        var document = workspace.AddDocument(project, "GetQueryValidator.cs", """
+        var document = workspace.AddDocument(project, "Items/Read/Get/GetQueryValidator.cs", """
             using FluentValidation;
-            namespace Example.Application;
+            namespace Example.Application.Items.Read.Get;
             public sealed class GetQueryValidator : AbstractValidator<GetQuery>;
             """);
 
@@ -82,7 +82,7 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
     public async Task Analyze_ReportsMissingOrDuplicateParts_When_RequestsAreDeclared()
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", "panixida_application.public_validators = true");
+        var project = workspace.AddProject("Example.Application");
         workspace.AddDocument(project, "OpenCommand.cs", """
             using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
             namespace Example.Application;

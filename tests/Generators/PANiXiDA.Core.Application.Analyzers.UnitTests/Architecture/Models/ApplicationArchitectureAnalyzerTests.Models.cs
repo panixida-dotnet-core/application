@@ -11,12 +11,14 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
     {
         using var workspace = new ApplicationWorkspace();
         var project = workspace.AddProject("Example.Application");
-        var document = workspace.AddDocument(project, path, """
+        var document = workspace.AddDocument(project, "Items/Common/ReadModels/" + path, """
             using PANiXiDA.Core.Application.Querying;
+            namespace Example.Application.Items.Common.ReadModels;
             public sealed record Item : IReadModel;
             """);
 
-        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldHaveSingleItem();
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(document.Project))
+            .Single(item => item.Id == "PAPPLICATION003");
 
         diagnostic.Id.ShouldBe("PAPPLICATION003");
         diagnostic.Properties["ExpectedName"].ShouldBe(expected);
@@ -27,12 +29,18 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
     {
         using var workspace = new ApplicationWorkspace();
         var project = workspace.AddProject("Example.Application");
-        var document = workspace.AddDocument(project, "Models.cs", """
+        workspace.AddDocument(project, "Items/Common/ReadModels/ModelBase.cs", """
             using PANiXiDA.Core.Application.Querying;
+            namespace Example.Application.Items.Common.ReadModels;
+            public abstract record ModelBase : IReadModel;
+            """);
+        workspace.AddDocument(project, "Items/Common/ReadModels/ItemReadModel.cs", """
+            namespace Example.Application.Items.Common.ReadModels;
+            public sealed record ItemReadModel : ModelBase;
+            """);
+        var document = workspace.AddDocument(project, "Filters.cs", """
             using PANiXiDA.Core.Application.Querying.Filtering;
             namespace Example.Application;
-            public abstract record ModelBase : IReadModel;
-            public sealed record ItemReadModel : ModelBase;
             public abstract record CriteriaBase : IFilter;
             public sealed record ItemsFilter : CriteriaBase;
             """);

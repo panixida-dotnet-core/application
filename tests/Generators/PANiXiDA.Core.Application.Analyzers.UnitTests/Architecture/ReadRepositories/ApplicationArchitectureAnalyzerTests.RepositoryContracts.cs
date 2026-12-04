@@ -35,14 +35,17 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
     {
         using var workspace = new ApplicationWorkspace();
         var project = workspace.AddProject("Example.Application");
-        workspace.AddDocument(project, "IItemsReadRepository.cs", """
-            namespace Example.Application;
+        workspace.AddDocument(project, "Items/Abstractions/IItemsReadRepository.cs", """
+            namespace Example.Application.Items.Abstractions;
             public partial interface IItemsReadRepository;
             """);
-        var declaration = workspace.AddDocument(project, "IItemsReadRepository.Contract.cs", """
-            using PANiXiDA.Core.Application.Persistence;
-            namespace Example.Application;
+        workspace.AddDocument(project, "Items/Token.cs", """
+            namespace Example.Application.Items;
             public readonly record struct Token;
+            """);
+        var declaration = workspace.AddDocument(project, "Items/Abstractions/IItemsReadRepository.Contract.cs", """
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application.Items.Abstractions;
             public partial interface IItemsReadRepository : IReadRepository<Token>;
             """);
 
@@ -76,10 +79,10 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
         {
             workspace.AddReference(project, infrastructure);
         }
-        var repository = workspace.AddDocument(project, "IReadItems.cs", """
+        var repository = workspace.AddDocument(project, "Items/Abstractions/IReadItems.cs", """
             using Example.Legacy;
             using PANiXiDA.Core.Application.Persistence;
-            namespace Example.Application;
+            namespace Example.Application.Items.Abstractions;
             public interface IReadItems : IReadRepository<System.Guid>, IStoredMethods;
             """);
 
@@ -106,18 +109,22 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
         workspace.AddDocument(domain, "DomainValue.cs", "namespace Contracts.Domain; public sealed class DomainValue;");
         var project = workspace.AddProject("Example.Application");
         workspace.AddReference(project, domain);
-        var document = workspace.AddDocument(project, "IItemsReadRepository.cs", """
+        workspace.AddDocument(project, "Items/Abstractions/IItemsReadRepository.cs", """
             using System;
             using Contracts.Domain;
             using PANiXiDA.Core.Application.Persistence;
-            namespace Example.Application;
+            namespace Example.Application.Items.Abstractions;
 
             public interface IItemsReadRepository : IReadRepository<Guid>, IInheritedProperties
             {
                 Guid CurrentId { get; }
                 static DomainValue Ignored => new();
             }
-
+            """);
+        workspace.AddDocument(project, "Items/Abstractions/IInheritedProperties.cs", """
+            using System;
+            using Contracts.Domain;
+            namespace Example.Application.Items.Abstractions;
             public interface IInheritedProperties
             {
                 DomainValue Current { get; }
@@ -127,7 +134,7 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
             }
             """);
 
-        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(workspace.Current.GetProject(project.Id)!);
 
         diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PAPPLICATION007", "PAPPLICATION007", "PAPPLICATION008", "PAPPLICATION008"]);
         diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PAPPLICATION008"
@@ -147,10 +154,10 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
     {
         using var workspace = new ApplicationWorkspace();
         var project = workspace.AddProject("Example.Application");
-        var document = workspace.AddDocument(project, "IItemsReadRepository.cs", """
+        var document = workspace.AddDocument(project, "Items/Abstractions/IItemsReadRepository.cs", """
             using System;
             using PANiXiDA.Core.Application.Persistence;
-            namespace Example.Application;
+            namespace Example.Application.Items.Abstractions;
             public interface IItemsReadRepository : IReadRepository<Guid>
             {
                 event Action Changed;

@@ -66,7 +66,7 @@ internal sealed partial class ReadSideContracts
             return invalidElement;
         }
 
-        if (type is not INamedTypeSymbol model || !ApplicationSymbols.IsApplication(model.ContainingAssembly))
+        if (type is not INamedTypeSymbol model || !ApplicationConventions.IsApplication(model.ContainingAssembly))
         {
             return elements.Length > 0 ? null : type;
         }

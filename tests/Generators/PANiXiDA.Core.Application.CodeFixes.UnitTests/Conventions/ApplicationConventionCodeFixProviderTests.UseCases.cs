@@ -57,7 +57,7 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
     public async Task Fix_UpdatesExistingParticipant_When_TheFileGivesOneDestination()
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", "panixida_application.feature_layout = true");
+        var project = workspace.AddProject("Example.Application");
         workspace.AddDocument(project, "Items/Read/Get/GetItemsQuery.cs", """
             using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
             using PANiXiDA.Core.Application.Storage.Models;

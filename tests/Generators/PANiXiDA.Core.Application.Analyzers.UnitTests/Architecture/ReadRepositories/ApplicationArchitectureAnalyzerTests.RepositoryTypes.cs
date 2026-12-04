@@ -132,7 +132,8 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
-        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(
+        diagnostics.Select(diagnostic => diagnostic.Id).Where(id => id is "PAPPLICATION006" or "PAPPLICATION007" or "PAPPLICATION008")
+            .Order().ShouldBe(
             ["PAPPLICATION006", "PAPPLICATION007", "PAPPLICATION008", "PAPPLICATION008", "PAPPLICATION008"]);
         diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PAPPLICATION008"
             && diagnostic.GetMessage().Contains("found 'Contracts.Domain.DomainId'", StringComparison.Ordinal));
@@ -218,7 +219,8 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
-        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PAPPLICATION007", "PAPPLICATION008", "PAPPLICATION008", "PAPPLICATION008"]);
+        diagnostics.Select(diagnostic => diagnostic.Id).Where(id => id is "PAPPLICATION006" or "PAPPLICATION007" or "PAPPLICATION008")
+            .Order().ShouldBe(["PAPPLICATION007", "PAPPLICATION008", "PAPPLICATION008", "PAPPLICATION008"]);
         diagnostics.Single(diagnostic => diagnostic.Id == "PAPPLICATION007").GetMessage().ShouldContain("'badInput'");
     }
 }

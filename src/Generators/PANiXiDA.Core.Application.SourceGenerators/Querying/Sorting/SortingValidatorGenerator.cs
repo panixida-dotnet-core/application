@@ -53,9 +53,6 @@ public sealed partial class SortingValidatorGenerator : IIncrementalGenerator
                 && pair.Left.AllInterfaces.Any(contract => SymbolEqualityComparer.Default.Equals(contract, pair.Right)))
             .Select(static (pair, _) => pair.Left);
 
-        var publicValidators = context.AnalyzerConfigOptionsProvider.Select(static (options, _) =>
-            ApplicationConventions.Enabled(options.GlobalOptions, ApplicationConventions.PublicValidatorsOption));
-        context.RegisterSourceOutput(models.Collect().Combine(publicValidators),
-            static (output, input) => Generate(output, input.Left, input.Right));
+        context.RegisterSourceOutput(models.Collect(), Generate);
     }
 }

@@ -90,7 +90,7 @@ internal sealed class ApplicationLayout(string assemblyName, string? projectDire
         return folders?.Contains(AbstractionsFolder, StringComparer.Ordinal) == true;
     }
 
-    internal static string? RepositoryFeature(string[]? folders, bool requireAbstractions)
+    internal static string? RepositoryFeature(string[]? folders)
     {
         if (folders is null)
         {
@@ -98,11 +98,6 @@ internal sealed class ApplicationLayout(string assemblyName, string? projectDire
         }
 
         var index = Array.LastIndexOf(folders, AbstractionsFolder);
-        if (index > 0)
-        {
-            return folders[index - 1];
-        }
-
-        return !requireAbstractions && folders.Length > 0 ? folders[0] : null;
+        return index > 0 ? folders[index - 1] : null;
     }
 }

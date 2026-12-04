@@ -21,8 +21,8 @@ public sealed class ApplicationSymbolsTests
 
         ApplicationSymbolFacts.Same(null, null).ShouldBeFalse();
         ApplicationSymbolFacts.Same(symbols.ReadModel, null).ShouldBeFalse();
-        ApplicationSymbols.IsApplication(null).ShouldBeFalse();
-        ApplicationSymbols.IsApplication(compilation!.Assembly).ShouldBeTrue();
+        ApplicationConventions.IsApplication(null).ShouldBeFalse();
+        ApplicationConventions.IsApplication(compilation!.Assembly).ShouldBeTrue();
         ApplicationSymbolFacts.Implements(symbols.ReadModel, symbols.ReadModel).ShouldBeTrue();
     }
 

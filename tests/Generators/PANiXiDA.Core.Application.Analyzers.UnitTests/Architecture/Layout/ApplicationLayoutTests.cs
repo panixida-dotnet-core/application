@@ -14,19 +14,17 @@ public sealed class ApplicationLayoutTests
         ApplicationLayout.HasAbstractions(null).ShouldBeFalse();
     }
 
-    [Theory(DisplayName = "Repository feature inference follows the Abstractions option")]
-    [InlineData(null, false, null)]
-    [InlineData("", false, null)]
-    [InlineData("Items", true, null)]
-    [InlineData("Items", false, "Items")]
-    [InlineData("Items/Common/Abstractions", true, "Common")]
-    [InlineData("Items/Abstractions", true, "Items")]
-    public void RepositoryFeature_WhenFoldersAreKnown_UsesTheConfiguredLocation(string? location,
-        bool requireAbstractions, string? expected)
+    [Theory(DisplayName = "Repository feature inference uses the folder preceding Abstractions")]
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData("Items", null)]
+    [InlineData("Items/Common/Abstractions", "Common")]
+    [InlineData("Items/Abstractions", "Items")]
+    public void RepositoryFeature_WhenFoldersAreKnown_UsesTheAbstractionsLocation(string? location, string? expected)
     {
         string[]? folders = location is "" ? [] : location?.Split('/');
 
-        var result = ApplicationLayout.RepositoryFeature(folders, requireAbstractions);
+        var result = ApplicationLayout.RepositoryFeature(folders);
 
         result.ShouldBe(expected);
     }

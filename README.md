@@ -54,11 +54,9 @@ default. To treat these diagnostics as errors, add this to `.editorconfig`.
 dotnet_analyzer_diagnostic.category-PApplication.severity = error
 ```
 
-In a `.globalconfig` with `is_global = true`, optionally set the following options to `true`.
-Use `panixida_application.feature_layout` to enforce vertical slice folders and namespaces,
-`panixida_application.abstractions` to enforce Abstractions layout, and
-`panixida_application.public_validators` to require validators visible to an external host.
-The last option also makes generated sorting validators public for internal read models.
+The analyzer checks vertical slice folders and namespaces, Abstractions layout, and public
+sealed validators for registration from an external host. In `.Application` assemblies, the
+generator also makes sorting validators public for internal read models.
 
 Apply fixes in the IDE or run `dotnet format analyzers` from the solution root. Use
 `dotnet format analyzers --verify-no-changes` to verify formatter changes and

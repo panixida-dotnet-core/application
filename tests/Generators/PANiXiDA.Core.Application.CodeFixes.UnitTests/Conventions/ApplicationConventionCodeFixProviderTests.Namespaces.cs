@@ -9,7 +9,7 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
     public async Task Fix_WhenServiceMovesFromAnotherNamespace_RebindsQualifiedReferences()
     {
         using var workspace = new ApplicationWorkspace();
-        var application = workspace.AddProject("Example.Application", "panixida_application.feature_layout = true");
+        var application = workspace.AddProject("Example.Application");
         var host = workspace.AddProject("Example.Host");
         workspace.AddReference(host, application);
         var service = workspace.AddDocument(application, "Items/Services/LookupService.cs", """
@@ -80,7 +80,7 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
     public async Task Fix_WhenDestinationContainsACompetingType_LeavesTheServiceInPlace()
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", "panixida_application.feature_layout = true");
+        var project = workspace.AddProject("Example.Application");
         var service = workspace.AddDocument(project, "Items/Services/LookupService.cs", """
             namespace Example.Application.Legacy;
             public sealed class LookupService;
@@ -105,7 +105,7 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
     public async Task Fix_PreservesUnrelatedTypes_When_TheFileGivesAPossibleNamespace(bool multipleMembers)
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", "panixida_application.abstractions = true");
+        var project = workspace.AddProject("Example.Application");
         var suffix = multipleMembers ? "public interface IOther;" : "";
         var document = workspace.AddDocument(project, "People/Abstractions/IMember.cs", $$"""
             namespace Example.Application.People;

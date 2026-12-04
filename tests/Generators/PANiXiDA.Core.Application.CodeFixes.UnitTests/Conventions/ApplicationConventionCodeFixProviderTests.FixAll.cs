@@ -16,7 +16,7 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
     public async Task FixAll_WhenTheGeneratorEmitsAnInvalidValidator_ExcludesItsSyntaxTree()
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", "panixida_application.public_validators = true");
+        var project = workspace.AddProject("Example.Application");
         var document = workspace.AddDocument(project, "ManualValidator.cs", """
             using FluentValidation;
             internal sealed class ManualValidator : AbstractValidator<int>;
@@ -76,6 +76,7 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
         var otherProject = workspace.AddProject("Other.Application");
         var firstDocument = AddRepositoryConsumer(workspace, project, "Example");
         var secondDocument = workspace.AddDocument(project, "Second.cs", """
+            using Example.Application.Example.Abstractions;
             namespace Example.Application;
             public sealed class Second(IExampleReadRepository repo)
             {
@@ -105,7 +106,7 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
     public async Task Fix_LeavesGeneratedValidatorSourceUntouched_When_ItViolatesVisibilityAndSealing()
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", "panixida_application.public_validators = true");
+        var project = workspace.AddProject("Example.Application");
         var document = workspace.AddDocument(project, "HiddenValidator.g.cs", """
             using FluentValidation;
             namespace Example.Application;
@@ -123,10 +124,14 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
 
     private static Document AddRepositoryConsumer(ApplicationWorkspace workspace, Project project, string prefix)
     {
-        return workspace.AddDocument(project, "Consumer.cs", $$"""
+        workspace.AddDocument(project, $"{prefix}/Abstractions/I{prefix}ReadRepository.cs", $$"""
             using PANiXiDA.Core.Application.Persistence;
-            namespace {{prefix}}.Application;
+            namespace {{prefix}}.Application.{{prefix}}.Abstractions;
             public interface I{{prefix}}ReadRepository : IReadRepository<System.Guid>;
+            """);
+        return workspace.AddDocument(project, "Consumer.cs", $$"""
+            using {{prefix}}.Application.{{prefix}}.Abstractions;
+            namespace {{prefix}}.Application;
             public sealed class Consumer(I{{prefix}}ReadRepository repo)
             {
                 public object? Repo { get; } = repo;

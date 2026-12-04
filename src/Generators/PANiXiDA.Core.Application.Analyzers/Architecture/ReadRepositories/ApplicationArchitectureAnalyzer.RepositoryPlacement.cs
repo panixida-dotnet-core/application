@@ -23,7 +23,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
         {
             var folders = _layout.NamespaceFolders(type);
             var tree = location.SourceTree!;
-            if (_abstractions && (!ApplicationLayout.HasAbstractions(folders) || !_layout.HasMatchingFile(type)))
+            if (!ApplicationLayout.HasAbstractions(folders) || !_layout.HasMatchingFile(type))
             {
                 var targetNamespace = ApplicationFilePaths.FileName(tree) == type.Name
                     ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder)
@@ -40,8 +40,8 @@ public sealed partial class ApplicationArchitectureAnalyzer
         private void AnalyzeRepositoryName(SymbolAnalysisContext context, INamedTypeSymbol type, Location location,
             string[]? folders, SyntaxTree tree, string[] features)
         {
-            var feature = ApplicationLayout.RepositoryFeature(folders, _abstractions);
-            var fileFeature = _abstractions ? ApplicationLayout.RepositoryFeature(_layout.SourceFolders(tree), requireAbstractions: true) : null;
+            var feature = ApplicationLayout.RepositoryFeature(folders);
+            var fileFeature = ApplicationLayout.RepositoryFeature(_layout.SourceFolders(tree));
             var validFeature = feature is not null && features.Contains(feature, StringComparer.Ordinal);
             var expected = validFeature ? ApplicationConventions.InterfacePrefix + feature + ReadRepositorySuffix : null;
             if (expected != type.Name || (fileFeature is not null && fileFeature != feature))
@@ -58,12 +58,11 @@ public sealed partial class ApplicationArchitectureAnalyzer
             bool validFeature, string[] features)
         {
             var fileName = ApplicationFilePaths.FileName(tree);
-            var inferredFeature = _abstractions ? fileFeature : feature;
-            var inferredName = ApplicationConventions.InterfacePrefix + inferredFeature + ReadRepositorySuffix;
-            var unambiguous = inferredFeature is not null && fileName == inferredName
-                && (!validFeature || feature == inferredFeature) && features.Count(candidate => candidate == inferredFeature) == 1;
-            var targetNamespace = _abstractions && unambiguous ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder) : null;
-            var name = unambiguous && (!_abstractions || targetNamespace is not null) ? inferredName : null;
+            var inferredName = ApplicationConventions.InterfacePrefix + fileFeature + ReadRepositorySuffix;
+            var unambiguous = fileFeature is not null && fileName == inferredName
+                && (!validFeature || feature == fileFeature) && features.Count(candidate => candidate == fileFeature) == 1;
+            var targetNamespace = unambiguous ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder) : null;
+            var name = targetNamespace is not null ? inferredName : null;
             return (name, targetNamespace);
         }
 

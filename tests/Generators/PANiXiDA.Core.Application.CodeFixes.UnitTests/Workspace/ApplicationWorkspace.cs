@@ -21,21 +21,17 @@ internal sealed partial class ApplicationWorkspace : IDisposable
 
     internal static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
-    internal Project AddProject(string name, params string[] options)
+    internal Project AddProject(string name)
     {
         var root = Path.Combine(Path.GetTempPath(), name);
         var project = _workspace.AddProject(name, LanguageNames.CSharp)
             .WithCompilationOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary))
             .WithParseOptions(new CSharpParseOptions(LanguageVersion.Latest))
             .WithDefaultNamespace(name);
-        var config = string.Join("\n", new[]
-        {
-            "is_global = true",
-            $"build_property.ProjectDir = {root}"
-        }.Concat(options));
-
-        project = project.AddMetadataReferences(References).AddAnalyzerConfigDocument(".globalconfig", SourceText.From(config),
-            filePath: Path.Combine(root, ".globalconfig")).Project;
+        var config = $"is_global = true\nbuild_property.ProjectDir = {root}";
+        var configName = name + ".GeneratedMSBuildEditorConfig.editorconfig";
+        project = project.AddMetadataReferences(References)
+            .AddAnalyzerConfigDocument(configName, SourceText.From(config), filePath: Path.Combine(root, configName)).Project;
         _workspace.TryApplyChanges(project.Solution).ShouldBeTrue();
         return _workspace.CurrentSolution.GetProject(project.Id)!;
     }

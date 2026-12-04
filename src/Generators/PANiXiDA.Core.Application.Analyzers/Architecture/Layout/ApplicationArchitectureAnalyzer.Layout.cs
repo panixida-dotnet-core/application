@@ -24,13 +24,9 @@ public sealed partial class ApplicationArchitectureAnalyzer
         {
             var tree = location.SourceTree!;
             var folders = _layout.NamespaceFolders(type);
-            if (_featureLayout)
-            {
-                AnalyzeFeatureLocations(context, type, location, folders, requestRole, isReadModel);
-            }
+            AnalyzeFeatureLocations(context, type, location, folders, requestRole, isReadModel);
 
-            if (_abstractions && (ApplicationLayout.HasAbstractions(folders)
-                || ApplicationLayout.HasAbstractions(_layout.SourceFolders(tree))))
+            if (ApplicationLayout.HasAbstractions(folders) || ApplicationLayout.HasAbstractions(_layout.SourceFolders(tree)))
             {
                 var allowed = type.TypeKind is TypeKind.Interface or TypeKind.Delegate || type.IsAbstract || type.IsStatic;
                 if (!allowed || !ApplicationLayout.HasAbstractions(folders) || !_layout.HasMatchingFile(type))

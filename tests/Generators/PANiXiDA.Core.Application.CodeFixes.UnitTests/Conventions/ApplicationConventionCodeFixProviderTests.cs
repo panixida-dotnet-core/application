@@ -65,7 +65,7 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
     public async Task Fix_LeavesDiagnosticsUnchanged_When_PublicationOrRenameWouldIntroduceConflicts()
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", "panixida_application.public_validators = true");
+        var project = workspace.AddProject("Example.Application");
         var validator = workspace.AddDocument(project, "FirstValidator.cs", """
             using FluentValidation;
             namespace Example.Application;
@@ -88,7 +88,8 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
 
         foreach (var document in new[] { validator, first, fileLocal })
         {
-            var diagnostic = diagnostics.Single(candidate => candidate.Location.SourceTree!.FilePath == document.FilePath);
+            var diagnostic = diagnostics.Single(candidate => candidate.Location.SourceTree!.FilePath == document.FilePath
+                && candidate.Id is "PAPPLICATION001" or "PAPPLICATION003");
             (await ApplicationWorkspace.ActionsAsync(workspace.Current.GetDocument(document.Id)!, diagnostic, provider)).ShouldBeEmpty();
         }
     }

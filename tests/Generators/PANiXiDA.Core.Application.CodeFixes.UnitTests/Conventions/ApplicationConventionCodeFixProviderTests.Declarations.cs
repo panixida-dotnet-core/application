@@ -11,7 +11,10 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
     {
         using var workspace = new ApplicationWorkspace();
         var project = workspace.AddProject("Example.Application");
-        var safe = workspace.AddDocument(project, "ItemReadModel.cs", "public record ItemReadModel;");
+        var safe = workspace.AddDocument(project, "Items/Common/ReadModels/ItemReadModel.cs", """
+            namespace Example.Application.Items.Common.ReadModels;
+            public record ItemReadModel;
+            """);
         var manual = workspace.AddDocument(project, "LegacyReadModel.cs", "public class LegacyReadModel;");
         safe = workspace.Current.GetDocument(safe.Id)!;
         var provider = new ApplicationConventionCodeFixProvider();
@@ -84,7 +87,7 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
     public async Task Fix_WhenAValidatorIsNested_PublishesItOnlyInAPublicContainer(string containerVisibility, bool offersFix)
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", "panixida_application.public_validators = true");
+        var project = workspace.AddProject("Example.Application");
         var document = workspace.AddDocument(project, "Container.cs", $$"""
             using FluentValidation;
             {{containerVisibility}} class Container
@@ -113,7 +116,7 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
     public async Task Fix_ChangesSafeModifiers_When_ValidatorHasNoAccessibilityOrInheritanceConflicts()
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", "panixida_application.public_validators = true");
+        var project = workspace.AddProject("Example.Application");
         var good = workspace.AddDocument(project, "GoodValidator.cs", """
             using FluentValidation;
             namespace Example.Application;

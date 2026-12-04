@@ -19,7 +19,7 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
                 public void ClearDomainEvents() { }
             }
             """);
-        var project = workspace.AddProject("Example.Application", "panixida_application.abstractions = true");
+        var project = workspace.AddProject("Example.Application");
         workspace.AddReference(project, domain);
         var repository = workspace.AddDocument(project, "People/Abstractions/IPeopleReadRepository.cs", """
             using PANiXiDA.Core.Application.Persistence;
@@ -56,7 +56,7 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
     public async Task Analyze_WhenRepositoryHasWrongFileName_ReportsItsLocation()
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", "panixida_application.abstractions = true");
+        var project = workspace.AddProject("Example.Application");
         var repository = workspace.AddDocument(project, "Items/Abstractions/Unexpected.cs", """
             using PANiXiDA.Core.Application.Persistence;
             namespace Example.Application.Items.Abstractions;
@@ -76,9 +76,9 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
         workspace.AddDocument(domain, "Person.cs", "namespace Example.Domain; public readonly record struct Person;");
         var project = workspace.AddProject("Example.Application");
         workspace.AddReference(project, domain);
-        var document = workspace.AddDocument(project, "People/IPeopleReadRepository.cs", """
+        var document = workspace.AddDocument(project, "People/Abstractions/IPeopleReadRepository.cs", """
             using PANiXiDA.Core.Application.Persistence;
-            namespace Example.Application.People;
+            namespace Example.Application.People.Abstractions;
             public interface IPeopleReadRepository : IReadRepository<System.Guid>;
             """);
 
@@ -96,7 +96,7 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
     public async Task Analyze_WhenRepositoryIsMisplaced_UsesItsFileToDecideWhetherToOfferAMove(string path, string? expected)
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", "panixida_application.abstractions = true");
+        var project = workspace.AddProject("Example.Application");
         var document = workspace.AddDocument(project, path, """
             using PANiXiDA.Core.Application.Persistence;
             namespace Example.Application.People;
@@ -126,7 +126,7 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
             public sealed class Person : Aggregate;
             public sealed class Item : Aggregate;
             """);
-        var project = workspace.AddProject("Example.Application", "panixida_application.abstractions = true");
+        var project = workspace.AddProject("Example.Application");
         workspace.AddReference(project, domain);
         var document = workspace.AddDocument(project, "Items/Abstractions/IPeopleReadRepository.cs", """
             using PANiXiDA.Core.Application.Persistence;
@@ -142,8 +142,8 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
         diagnostics.ShouldContain(item => item.Id == "PAPPLICATION013");
     }
 
-    [Fact(DisplayName = "Repository naming honors the optional Abstractions layout")]
-    public async Task Analyze_AcceptsAggregateFeatureWithoutAbstractions_When_LayoutIsDisabled()
+    [Fact(DisplayName = "Repository diagnostics require Abstractions even when the name matches the aggregate")]
+    public async Task Analyze_WhenAnAggregateRepositoryIsOutsideAbstractions_ReportsItsLocationAndName()
     {
         using var workspace = new ApplicationWorkspace();
         var domain = workspace.AddProject("Example.Domain");
@@ -166,7 +166,10 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
             public interface IPeopleReadRepository : IReadRepository<System.Guid>;
             """);
 
-        (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldBeEmpty();
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PAPPLICATION013", "PAPPLICATION014"]);
+        diagnostics.ShouldAllBe(diagnostic => diagnostic.Properties["ExpectedNamespace"] == null);
     }
 
     [Fact(DisplayName = "Injected concrete repositories keep their type name and interfaces can omit a conventional prefix")]
@@ -174,13 +177,18 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
     {
         using var workspace = new ApplicationWorkspace();
         var project = workspace.AddProject("Example.Application");
+        workspace.AddDocument(project, "Items/Abstractions/ItemsRepository.cs", """
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application.Items.Abstractions;
+            public interface ItemsRepository : IReadRepository<System.Guid>;
+            """);
         var document = workspace.AddDocument(project, "Consumer.cs", """
             using System;
             using System.Threading;
             using System.Threading.Tasks;
             using PANiXiDA.Core.Application.Persistence;
+            using Example.Application.Items.Abstractions;
             namespace Example.Application;
-            public interface ItemsRepository : IReadRepository<Guid>;
             public sealed class OrdersReadRepository : IReadRepository<Guid>
             {
                 public Task<bool> ExistsByIdAsync(Guid id, CancellationToken token) => Task.FromResult(false);

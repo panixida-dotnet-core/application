@@ -21,8 +21,7 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
                 public void ClearDomainEvents() { }
             }
             """);
-        var project = workspace.AddProject("Example.Application",
-            "panixida_application.feature_layout = true", "panixida_application.abstractions = true");
+        var project = workspace.AddProject("Example.Application");
         workspace.AddReference(project, domain);
         workspace.AddDocument(project, "People/Abstractions/IPeopleReadRepository.cs", """
             using PANiXiDA.Core.Application.Persistence;
@@ -59,7 +58,7 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
     public async Task Analyze_ValidatesRoleSpecificFolders_When_FeatureLayoutIsEnabled(string contract, string folder, bool valid)
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", "panixida_application.feature_layout = true");
+        var project = workspace.AddProject("Example.Application");
         var name = contract switch
         {
             "IReadModel" => "SampleReadModel",
@@ -88,7 +87,7 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
     public async Task Analyze_ValidatesSupportFolders_When_ConventionsMatchTypeSuffixes(string name, string folder, bool valid)
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", "panixida_application.feature_layout = true");
+        var project = workspace.AddProject("Example.Application");
         var document = workspace.AddDocument(project, $"{folder}/{name}.cs", $$"""
             namespace Example.Application.{{folder.Replace('/', '.')}};
             public sealed class {{name}};
@@ -103,7 +102,7 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
     public async Task Analyze_ReportsUnsealedAndMisplacedEventHandler_When_ItUsesTheEventContract()
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", "panixida_application.feature_layout = true");
+        var project = workspace.AddProject("Example.Application");
         var document = workspace.AddDocument(project, "Things/Events/Observer.cs", """
             using System.Threading;
             using System.Threading.Tasks;

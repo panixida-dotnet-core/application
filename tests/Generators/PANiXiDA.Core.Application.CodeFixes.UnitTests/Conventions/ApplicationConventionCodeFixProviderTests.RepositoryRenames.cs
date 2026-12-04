@@ -10,10 +10,14 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
     {
         using var workspace = new ApplicationWorkspace();
         var project = workspace.AddProject("Example.Application");
-        var document = workspace.AddDocument(project, "Consumer.cs", """
+        workspace.AddDocument(project, "Items/Abstractions/IClass.cs", """
             using PANiXiDA.Core.Application.Persistence;
-            namespace Example.Application;
+            namespace Example.Application.Items.Abstractions;
             public interface IClass : IReadRepository<System.Guid>;
+            """);
+        var document = workspace.AddDocument(project, "Consumer.cs", """
+            using Example.Application.Items.Abstractions;
+            namespace Example.Application;
             public sealed class Consumer(IClass repo)
             {
                 public IClass Repository { get; } = repo;
@@ -53,17 +57,22 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
         var host = workspace.AddProject("Example.Host");
         workspace.AddReference(application, domain);
         workspace.AddReference(host, application);
-        var repository = workspace.AddDocument(application, "People/IPeopleReadRepository.cs", """
+        var repository = workspace.AddDocument(application, "People/Abstractions/IPeopleReadRepository.cs", """
             using PANiXiDA.Core.Application.Persistence;
-            namespace Example.Application.People;
+            namespace Example.Application.People.Abstractions;
             public interface IPersonReadRepository : IReadRepository<System.Guid>;
+            """);
+        var consumer = workspace.AddDocument(application, "Consumer.cs", """
+            using Example.Application.People.Abstractions;
+            namespace Example.Application;
             public sealed class Consumer(IPersonReadRepository repo)
             {
                 public object Repository { get; } = repo;
             }
             """);
         var usage = workspace.AddDocument(host, "Factory.cs", """
-            using Example.Application.People;
+            using Example.Application;
+            using Example.Application.People.Abstractions;
             public sealed class Factory
             {
                 public Consumer Create(IPersonReadRepository repository) => new(repo: repository);
@@ -78,9 +87,10 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
         action.ShouldNotBeNull();
         var solution = await ApplicationWorkspace.ApplyAsync(action);
 
-        var repositoryText = await ApplicationWorkspace.TextAsync(solution, repository);
-        repositoryText.ShouldContain("IPeopleReadRepository peopleReadRepository");
-        repositoryText.ShouldContain("= peopleReadRepository;");
+        (await ApplicationWorkspace.TextAsync(solution, repository)).ShouldContain("interface IPeopleReadRepository");
+        var consumerText = await ApplicationWorkspace.TextAsync(solution, consumer);
+        consumerText.ShouldContain("IPeopleReadRepository peopleReadRepository");
+        consumerText.ShouldContain("= peopleReadRepository;");
         (await ApplicationWorkspace.TextAsync(solution, usage)).ShouldContain("new(peopleReadRepository: repository)");
         (await ApplicationWorkspace.DiagnosticsAsync(solution.GetProject(application.Id)!)).ShouldBeEmpty();
     }
@@ -100,6 +110,7 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
         var firstConstructor = AddRepositoryConsumer(workspace, first, "First");
         var secondConstructor = AddRepositoryConsumer(workspace, second, "Second");
         var manual = workspace.AddDocument(second, "Conflict.cs", """
+            using Second.Application.Second.Abstractions;
             namespace Second.Application;
             public sealed class Conflict(ISecondReadRepository repo, string secondReadRepository)
             {
@@ -110,8 +121,8 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
         var usage = workspace.AddDocument(caller, "Caller.cs", """
             class Caller
             {
-                object First(First.Application.IFirstReadRepository source) => new First.Application.Consumer(repo: source);
-                object Second(Second.Application.ISecondReadRepository source) => new Second.Application.Consumer(repo: source);
+                object First(First.Application.First.Abstractions.IFirstReadRepository source) => new First.Application.Consumer(repo: source);
+                object Second(Second.Application.Second.Abstractions.ISecondReadRepository source) => new Second.Application.Consumer(repo: source);
             }
             """);
         firstConstructor = workspace.Current.GetDocument(firstConstructor.Id)!;
@@ -154,7 +165,7 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
                 public void ClearDomainEvents() { }
             }
             """);
-        var application = workspace.AddProject("Example.Application", "panixida_application.abstractions = true");
+        var application = workspace.AddProject("Example.Application");
         var caller = workspace.AddProject("Example.Host");
         workspace.AddReference(application, domain);
         workspace.AddReference(caller, application);

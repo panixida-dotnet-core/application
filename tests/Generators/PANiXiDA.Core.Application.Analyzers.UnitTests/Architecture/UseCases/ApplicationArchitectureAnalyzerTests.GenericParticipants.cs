@@ -88,18 +88,18 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
     {
         using var workspace = new ApplicationWorkspace();
         var project = workspace.AddProject("Example.Application");
-        workspace.AddDocument(project, "SelectCommand.cs", """
+        workspace.AddDocument(project, "Items/Write/Select/SelectCommand.cs", """
             using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
             using PANiXiDA.Core.ResultPattern;
-            namespace Example.Application;
+            namespace Example.Application.Items.Write.Select;
             public sealed record SelectCommand<TFirst, TSecond> : ICommand<Result>;
             """);
-        workspace.AddDocument(project, "SelectHandler.cs", """
+        workspace.AddDocument(project, "Items/Write/Select/SelectHandler.cs", """
             using System.Threading;
             using System.Threading.Tasks;
             using PANiXiDA.Core.Application.Messaging.Mediator.Handlers;
             using PANiXiDA.Core.ResultPattern;
-            namespace Example.Application;
+            namespace Example.Application.Items.Write.Select;
             public sealed class SelectHandler<TItem, TKey> : ICommandHandler<SelectCommand<TItem, TKey>, Result>
             {
                 public Task<Result> HandleAsync(SelectCommand<TItem, TKey> request, CancellationToken token) => throw new System.NotImplementedException();
@@ -109,9 +109,9 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
                 public Task<Result> HandleAsync(SelectCommand<int, string> request, CancellationToken token) => throw new System.NotImplementedException();
             }
             """);
-        var document = workspace.AddDocument(project, "SelectCommandValidator.cs", $$"""
+        var document = workspace.AddDocument(project, "Items/Write/Select/SelectCommandValidator.cs", $$"""
             using FluentValidation;
-            namespace Example.Application;
+            namespace Example.Application.Items.Write.Select;
             public sealed class SelectCommandValidator<TValue, TKey> : AbstractValidator<{{validatorRequest}}>{{(constraints.Length > 0 ? " " + constraints : "")}};
             """);
 
@@ -134,32 +134,32 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
     {
         using var workspace = new ApplicationWorkspace();
         var project = workspace.AddProject("Example.Application");
-        workspace.AddDocument(project, "FindQuery.cs", """
+        workspace.AddDocument(project, "Items/Read/Find/FindQuery.cs", """
             using System;
             using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
             using PANiXiDA.Core.Application.Storage.Models;
             using PANiXiDA.Core.ResultPattern;
-            namespace Example.Application;
+            namespace Example.Application.Items.Read.Find;
             public sealed record FindQuery<T> : IQuery<Result<FileMetadata>> where T : class, IEquatable<T>, new();
             """);
-        workspace.AddDocument(project, "FindHandler.cs", """
+        workspace.AddDocument(project, "Items/Read/Find/FindHandler.cs", """
             using System;
             using System.Threading;
             using System.Threading.Tasks;
             using PANiXiDA.Core.Application.Messaging.Mediator.Handlers;
             using PANiXiDA.Core.Application.Storage.Models;
             using PANiXiDA.Core.ResultPattern;
-            namespace Example.Application;
+            namespace Example.Application.Items.Read.Find;
             public sealed class FindHandler<TValue> : IQueryHandler<FindQuery<TValue>, Result<FileMetadata>>
                 where TValue : class, IEquatable<TValue>, new()
             {
                 public Task<Result<FileMetadata>> HandleAsync(FindQuery<TValue> request, CancellationToken token) => throw new NotImplementedException();
             }
             """);
-        var document = workspace.AddDocument(project, "FindQueryValidator.cs", """
+        var document = workspace.AddDocument(project, "Items/Read/Find/FindQueryValidator.cs", """
             using System;
             using FluentValidation;
-            namespace Example.Application;
+            namespace Example.Application.Items.Read.Find;
             public sealed class FindQueryValidator<TItem> : AbstractValidator<FindQuery<TItem>>
                 where TItem : class, IEquatable<TItem>, new();
             """);

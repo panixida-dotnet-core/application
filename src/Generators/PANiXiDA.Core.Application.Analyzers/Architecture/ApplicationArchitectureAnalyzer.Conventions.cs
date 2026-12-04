@@ -16,21 +16,15 @@ public sealed partial class ApplicationArchitectureAnalyzer
         private readonly ApplicationSymbols _symbols;
         private readonly ApplicationLayout _layout;
         private readonly ReadSideContracts _readSide;
-        private readonly bool _publicValidators;
-        private readonly bool _featureLayout;
-        private readonly bool _abstractions;
         private readonly Lazy<UseCaseParticipants> _participants;
         private readonly Lazy<string[]?> _aggregateFeatures;
 
         internal Conventions(Compilation compilation, ApplicationSymbols symbols, ApplicationLayout layout,
-            bool publicValidators, bool featureLayout, bool abstractions, CancellationToken cancellationToken)
+            CancellationToken cancellationToken)
         {
             _symbols = symbols;
             _layout = layout;
             _readSide = new ReadSideContracts(compilation, symbols);
-            _publicValidators = publicValidators;
-            _featureLayout = featureLayout;
-            _abstractions = abstractions;
             _participants = new Lazy<UseCaseParticipants>(() => new UseCaseParticipants(
                 (CSharpCompilation)compilation, ApplicationSymbolFacts.Types(compilation.Assembly.GlobalNamespace, cancellationToken), symbols));
             _aggregateFeatures = new Lazy<string[]?>(() => GetAggregateFeatures(compilation, cancellationToken));
@@ -51,7 +45,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 return;
             }
 
-            var isReadModel = ApplicationSymbolFacts.Implements(type, _symbols.ReadModel);
+            var isReadModel = type.AllInterfaces.Any(contract => ApplicationSymbolFacts.Same(contract, _symbols.ReadModel));
             var requestRole = _symbols.RequestSuffix(type);
             if (requestRole is not null)
             {

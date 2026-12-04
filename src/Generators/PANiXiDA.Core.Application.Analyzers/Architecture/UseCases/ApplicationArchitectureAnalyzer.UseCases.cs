@@ -27,8 +27,11 @@ public sealed partial class ApplicationArchitectureAnalyzer
             var stem = requestName.Substring(0, requestName.Length - role.Length);
             var handlers = _participants.Value.Handlers(request);
             var validators = _participants.Value.Validators(request).Where(_symbols.IsSliceValidator).ToArray();
-            AnalyzeParts(context, request, location, handlers, HandlerLabel, HandlerSuffix, stem + HandlerSuffix);
-            AnalyzeParts(context, request, location, validators, ValidatorLabel, ValidatorSuffix, requestName + ValidatorSuffix);
+            var requestNamespace = request.ContainingNamespace.ToDisplayString();
+            var targetNamespace = _layout.NamespaceFromFile(location.SourceTree!, folders => ApplicationLayout.IsUseCase(folders, role))
+                ?? requestNamespace;
+            AnalyzeParts(context, request, location, handlers, (HandlerLabel, HandlerSuffix, stem + HandlerSuffix), (requestNamespace, targetNamespace));
+            AnalyzeParts(context, request, location, validators, (ValidatorLabel, ValidatorSuffix, requestName + ValidatorSuffix), (requestNamespace, targetNamespace));
 
             if (!_layout.HasMatchingFile(request))
             {
@@ -37,25 +40,20 @@ public sealed partial class ApplicationArchitectureAnalyzer
         }
 
         private void AnalyzeParts(SymbolAnalysisContext context, INamedTypeSymbol request, Location requestLocation,
-            INamedTypeSymbol[] parts, string label, string suffix, string expected)
+            INamedTypeSymbol[] parts, (string Label, string Suffix, string Name) expected, (string Current, string Target) namespaces)
         {
             if (parts.Length != 1)
             {
                 var found = string.Join(ApplicationConventions.CommaSeparator,
                     parts.Select(part => part.ToDisplayString()).OrderBy(name => name, StringComparer.Ordinal));
-                var message = string.Format(CultureInfo.InvariantCulture, ParticipantCountFormat, label, parts.Length);
+                var message = string.Format(CultureInfo.InvariantCulture, ParticipantCountFormat, expected.Label, parts.Length);
                 var details = found.Length > 0 ? string.Format(CultureInfo.InvariantCulture, FoundParticipantsFormat, found) : string.Empty;
                 Report(context, ApplicationRules.UseCaseParts, requestLocation, request, message + details);
             }
 
-            var requestNamespace = request.ContainingNamespace.ToDisplayString();
-            var targetNamespace = _featureLayout && requestLocation.SourceTree is { } requestTree
-                && _symbols.RequestSuffix(request) is { } role
-                ? _layout.NamespaceFromFile(requestTree, folders => ApplicationLayout.IsUseCase(folders, role)) ?? requestNamespace
-                : requestNamespace;
             foreach (var part in parts)
             {
-                AnalyzePart(context, request, part, parts.Length == 1, (label, suffix, expected), (requestNamespace, targetNamespace));
+                AnalyzePart(context, request, part, parts.Length == 1, expected, namespaces);
             }
         }
 

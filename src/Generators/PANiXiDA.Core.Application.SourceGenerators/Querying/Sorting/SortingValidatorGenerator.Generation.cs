@@ -33,7 +33,7 @@ public sealed partial class SortingValidatorGenerator
     private const string EscapedIdentifierPrefix = "@";
     private const string GeneratedFileSuffix = ".g.cs";
 
-    private static void Generate(SourceProductionContext context, ImmutableArray<INamedTypeSymbol?> symbols, bool publicValidators)
+    private static void Generate(SourceProductionContext context, ImmutableArray<INamedTypeSymbol?> symbols)
     {
         var models = symbols.OfType<INamedTypeSymbol>().Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).ToArray();
         var names = models.GroupBy(SortingValidatorNames.GetQualifiedValidatorName).ToDictionary(group => group.Key, group => group.Count());
@@ -71,7 +71,8 @@ public sealed partial class SortingValidatorGenerator
             }
 
             source.AppendLine(ValidatorSummary);
-            source.Append(publicValidators || ApplicationConventions.IsPublic(model) ? PublicModifier : InternalModifier)
+            var publicValidator = ApplicationConventions.IsApplication(model.ContainingAssembly) || ApplicationConventions.IsPublic(model);
+            source.Append(publicValidator ? PublicModifier : InternalModifier)
                 .Append(ValidatorDeclaration).Append(name)
                 .AppendLine(ValidatorBase)
                 .AppendLine(OpenBrace)

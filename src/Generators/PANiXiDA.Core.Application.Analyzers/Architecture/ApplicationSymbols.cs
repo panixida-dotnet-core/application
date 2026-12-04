@@ -34,11 +34,6 @@ internal sealed class ApplicationSymbols(Compilation compilation)
     internal INamedTypeSymbol? Filter { get; } = compilation.GetTypeByMetadataName(FilterName);
     internal INamedTypeSymbol? AggregateRoot { get; } = compilation.GetTypeByMetadataName(AggregateRootName);
 
-    internal static bool IsApplication(IAssemblySymbol? assembly)
-    {
-        return assembly?.Name.EndsWith(ApplicationConventions.ApplicationSuffix, StringComparison.Ordinal) == true;
-    }
-
     internal static IEnumerable<INamedTypeSymbol> Contracts(ITypeSymbol type, INamedTypeSymbol? contract)
     {
         return type.AllInterfaces.Where(candidate => ApplicationSymbolFacts.Same(candidate.OriginalDefinition, contract));

@@ -34,6 +34,24 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
         diagnostics.ShouldBeEmpty();
     }
 
+    [Fact(DisplayName = "The read model marker declaration is exempt from concrete layout rules")]
+    public async Task Analyze_WhenTheProjectDeclaresTheReadModelMarker_DoesNotReportLayout()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "Querying/IReadModel.cs", """
+            namespace PANiXiDA.Core.Application.Querying;
+            public interface IReadModel;
+            """);
+        var references = document.Project.MetadataReferences
+            .Where(reference => Path.GetFileName(reference.Display) != "PANiXiDA.Core.Application.dll");
+        var contracts = document.Project.WithMetadataReferences(references);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(contracts);
+
+        diagnostics.ShouldBeEmpty();
+    }
+
     [Fact(DisplayName = "Implicit top-level program symbols do not hide diagnostics on explicit Application types")]
     public async Task Analyze_WhenApplicationHasTopLevelStatements_OnlyReportsExplicitTypes()
     {
@@ -56,8 +74,7 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
     public async Task Analyze_WhenSourceIsGenerated_OnlyChecksConcreteGeneratedConventions()
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", "panixida_application.public_validators = true",
-            "panixida_application.feature_layout = true");
+        var project = workspace.AddProject("Example.Application");
         var document = workspace.AddDocument(project, "Code.g.cs", """
             using FluentValidation;
             namespace Example.Application;
@@ -81,11 +98,10 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
     {
         using var workspace = new ApplicationWorkspace();
         var project = workspace.AddProject("Example.Application");
-        var document = workspace.AddDocument(project, "Incomplete.cs", """
+        workspace.AddDocument(project, "Incomplete.cs", """
             using System.Threading;
             using System.Threading.Tasks;
             using PANiXiDA.Core.Application.Messaging.Mediator.Handlers;
-            using PANiXiDA.Core.Application.Persistence;
             using PANiXiDA.Core.Application.Storage.Models;
             using PANiXiDA.Core.ResultPattern;
             namespace Example.Application;
@@ -94,6 +110,10 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
                 public Task<Result<FileMetadata>> HandleAsync(MissingQuery query, CancellationToken token) =>
                     Task.FromResult(Result.Success<FileMetadata>(null!));
             }
+            """);
+        var document = workspace.AddDocument(project, "Items/Abstractions/IIncompleteReadRepository.cs", """
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application.Items.Abstractions;
             public interface IIncompleteReadRepository : IReadRepository<MissingIdentifier>
             {
                 bool Exists();

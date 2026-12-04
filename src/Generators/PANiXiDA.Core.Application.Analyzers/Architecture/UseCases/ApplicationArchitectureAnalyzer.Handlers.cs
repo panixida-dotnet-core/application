@@ -16,7 +16,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
             var isValidator = ApplicationSymbolFacts.Implements(type, _symbols.Validator);
             if (isValidator)
             {
-                if (_publicValidators && !ApplicationConventions.IsPublic(type))
+                if (!ApplicationConventions.IsPublic(type))
                 {
                     Report(context, ApplicationRules.ValidatorVisibility, location, type);
                 }

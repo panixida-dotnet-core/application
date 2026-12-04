@@ -80,7 +80,7 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
     public async Task Fix_WhenAServiceContainsANestedReadModel_RejectsSortingNameConflicts(bool hasConflict)
     {
         using var workspace = new ApplicationWorkspace();
-        var project = workspace.AddProject("Example.Application", "panixida_application.feature_layout = true");
+        var project = workspace.AddProject("Example.Application");
         var service = workspace.AddDocument(project, "Items/Services/LookupService.cs", """
             using PANiXiDA.Core.Application.Querying;
             namespace Example.Application.Legacy;
@@ -172,7 +172,8 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
             }
             """);
         document = workspace.Current.GetDocument(document.Id)!;
-        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).Single();
+        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(document.Project))
+            .Single(item => item.Id == "PAPPLICATION003");
 
         var actions = await ApplicationWorkspace.ActionsAsync(document, diagnostic, new ApplicationConventionCodeFixProvider());
 

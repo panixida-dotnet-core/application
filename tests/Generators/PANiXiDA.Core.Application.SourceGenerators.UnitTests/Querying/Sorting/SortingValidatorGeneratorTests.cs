@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.CodeAnalysis.Diagnostics;
 using PANiXiDA.Core.Application.SourceGenerators.Querying.Sorting;
 
 namespace PANiXiDA.Core.Application.SourceGenerators.UnitTests.Querying.Sorting;
@@ -16,16 +15,13 @@ public sealed partial class SortingValidatorGeneratorTests
             .Select(path => MetadataReference.CreateFromFile(path))
     ];
 
-    [Theory(DisplayName = "Generator exposes internal read model validators only when host visibility is enabled")]
-    [InlineData(null, false)]
-    [InlineData("false", false)]
-    [InlineData("invalid", false)]
-    [InlineData("true", true)]
-    public void Generate_WhenHostVisibilityIsConfigured_UsesExpectedAccessibility(string? option, bool isPublic)
+    [Theory(DisplayName = "Sorting validators for internal models are public in Application assemblies")]
+    [InlineData("Example.Application", Accessibility.Public)]
+    [InlineData("Example.Application.Tests", Accessibility.Internal)]
+    public void Generate_ForAnInternalReadModel_UsesExpectedAccessibility(string assembly, Accessibility accessibility)
     {
-        var compilation = CreateCompilation("internal sealed record ItemReadModel(int Id) : IReadModel;");
-        var driver = CSharpGeneratorDriver.Create([new SortingValidatorGenerator().AsSourceGenerator()],
-            optionsProvider: new GeneratorOptionsProvider(option));
+        var compilation = CreateCompilation("internal sealed record ItemReadModel(int Id) : IReadModel;").WithAssemblyName(assembly);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new SortingValidatorGenerator());
 
         driver.RunGeneratorsAndUpdateCompilation(compilation, out var generated, out var diagnostics,
             TestContext.Current.CancellationToken);
@@ -34,7 +30,7 @@ public sealed partial class SortingValidatorGeneratorTests
         generated.GetDiagnostics(TestContext.Current.CancellationToken).ShouldNotContain(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
         var validator = generated.GetTypeByMetadataName("ItemReadModelSortingValidator");
         validator.ShouldNotBeNull();
-        validator.DeclaredAccessibility.ShouldBe(isPublic ? Accessibility.Public : Accessibility.Internal);
+        validator.DeclaredAccessibility.ShouldBe(accessibility);
         validator.IsSealed.ShouldBeTrue();
     }
 
@@ -158,25 +154,5 @@ public sealed partial class SortingValidatorGeneratorTests
         diagnostic.Id.ShouldBe(id);
         diagnostic.Descriptor.Category.ShouldBe("PApplication");
         diagnostic.Severity.ShouldBe(DiagnosticSeverity.Error);
-    }
-
-    private sealed class GeneratorOptionsProvider(string? option) : AnalyzerConfigOptionsProvider
-    {
-        private static readonly GeneratorOptions Empty = new(null);
-
-        public override AnalyzerConfigOptions GlobalOptions { get; } = new GeneratorOptions(option);
-
-        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => Empty;
-
-        public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => Empty;
-    }
-
-    private sealed class GeneratorOptions(string? option) : AnalyzerConfigOptions
-    {
-        public override bool TryGetValue(string key, out string value)
-        {
-            value = option ?? "";
-            return key == "panixida_application.public_validators" && option is not null;
-        }
     }
 }
