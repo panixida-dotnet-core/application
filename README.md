@@ -694,8 +694,7 @@ Quality Gate succeeds.
 │   ├── Generators/
 │   │   ├── PANiXiDA.Core.Application.Analyzers.UnitTests/
 │   │   ├── PANiXiDA.Core.Application.CodeFixes.UnitTests/
-│   │   ├── PANiXiDA.Core.Application.SourceGenerators.UnitTests/
-│   │   └── Shared/
+│   │   └── PANiXiDA.Core.Application.SourceGenerators.UnitTests/
 │   └── PANiXiDA.Core.Application.UnitTests/
 ├── Directory.Build.props
 ├── Directory.Build.targets

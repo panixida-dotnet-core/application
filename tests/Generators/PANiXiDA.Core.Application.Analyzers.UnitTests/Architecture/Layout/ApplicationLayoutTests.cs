@@ -1,5 +1,5 @@
 using PANiXiDA.Core.Application.Analyzers.Architecture.Layout;
-using PANiXiDA.Core.Application.Tests.Shared;
+using PANiXiDA.Core.Application.Analyzers.UnitTests.Workspace;
 
 namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture.Layout;
 

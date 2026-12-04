@@ -1,5 +1,5 @@
 using Microsoft.CodeAnalysis;
-using PANiXiDA.Core.Application.Tests.Shared;
+using PANiXiDA.Core.Application.Analyzers.UnitTests.Workspace;
 
 namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture;
 

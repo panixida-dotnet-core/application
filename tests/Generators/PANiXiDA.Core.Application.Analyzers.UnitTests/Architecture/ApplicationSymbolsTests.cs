@@ -3,8 +3,8 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 using PANiXiDA.Core.Application.Analyzers.Architecture;
+using PANiXiDA.Core.Application.Analyzers.UnitTests.Workspace;
 using PANiXiDA.Core.Application.Shared;
-using PANiXiDA.Core.Application.Tests.Shared;
 
 namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture;
 

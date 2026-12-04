@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
 using PANiXiDA.Core.Application.Analyzers.Architecture;
-using PANiXiDA.Core.Application.Tests.Shared;
+using PANiXiDA.Core.Application.Analyzers.UnitTests.Workspace;
 
 namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture.ReadContracts;
 

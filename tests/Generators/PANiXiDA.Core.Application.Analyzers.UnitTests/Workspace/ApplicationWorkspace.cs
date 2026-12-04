@@ -7,9 +7,9 @@ using Microsoft.CodeAnalysis.Text;
 
 using PANiXiDA.Core.Application.Analyzers.Architecture;
 
-namespace PANiXiDA.Core.Application.Tests.Shared;
+namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Workspace;
 
-internal sealed partial class ApplicationWorkspace : IDisposable
+internal sealed class ApplicationWorkspace : IDisposable
 {
     private static readonly ImmutableArray<MetadataReference> References =
     [

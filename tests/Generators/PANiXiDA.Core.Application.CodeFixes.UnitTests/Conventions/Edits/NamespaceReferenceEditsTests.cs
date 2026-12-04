@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
 
 using PANiXiDA.Core.Application.CodeFixes.Conventions.Edits;
-using PANiXiDA.Core.Application.Tests.Shared;
+using PANiXiDA.Core.Application.CodeFixes.UnitTests.Workspace;
 
 namespace PANiXiDA.Core.Application.CodeFixes.UnitTests.Conventions.Edits;
 

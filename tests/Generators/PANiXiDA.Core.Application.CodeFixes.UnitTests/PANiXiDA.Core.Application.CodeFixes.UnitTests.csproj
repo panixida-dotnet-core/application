@@ -13,7 +13,6 @@
     </ItemGroup>
 
     <ItemGroup>
-        <Compile Include="../Shared/ApplicationWorkspace.cs" Link="ApplicationWorkspace.cs" />
         <ProjectReference Include="../../../src/PANiXiDA.Core.Application/PANiXiDA.Core.Application.csproj" />
         <ProjectReference Include="../../../src/Generators/PANiXiDA.Core.Application.Analyzers/PANiXiDA.Core.Application.Analyzers.csproj" />
         <ProjectReference Include="../../../src/Generators/PANiXiDA.Core.Application.SourceGenerators/PANiXiDA.Core.Application.SourceGenerators.csproj" />

@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 
-namespace PANiXiDA.Core.Application.Tests.Shared;
+namespace PANiXiDA.Core.Application.CodeFixes.UnitTests.Workspace;
 
 internal sealed partial class ApplicationWorkspace : IDisposable
 {

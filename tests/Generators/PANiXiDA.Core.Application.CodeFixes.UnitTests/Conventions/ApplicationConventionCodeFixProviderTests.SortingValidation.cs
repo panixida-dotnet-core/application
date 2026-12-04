@@ -3,8 +3,8 @@ using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
+using PANiXiDA.Core.Application.CodeFixes.UnitTests.Workspace;
 using PANiXiDA.Core.Application.SourceGenerators.Querying.Sorting;
-using PANiXiDA.Core.Application.Tests.Shared;
 
 namespace PANiXiDA.Core.Application.CodeFixes.UnitTests;
 
