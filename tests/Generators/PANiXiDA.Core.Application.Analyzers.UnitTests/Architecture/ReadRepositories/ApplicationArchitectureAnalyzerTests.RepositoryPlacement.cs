@@ -108,8 +108,10 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
         diagnostics.Single(item => item.Id == "PAPPLICATION013").Properties["ExpectedNamespace"].ShouldBe(expected);
     }
 
-    [Fact(DisplayName = "Repository diagnostics list plural aggregate names and check agreement with the feature folder")]
-    public async Task Analyze_WhenValidRepositoryNameIsInAnotherFeatureFolder_ReportsTheLocationMismatch()
+    [Theory(DisplayName = "A correctly named repository in the wrong folder reports its placement")]
+    [InlineData("Items/Abstractions/IPeopleReadRepository.cs", true)]
+    [InlineData("People/IPeopleReadRepository.cs", false)]
+    public async Task Analyze_WhenValidRepositoryNameIsInAnotherFolder_ReportsTheLocationMismatch(string path, bool reportName)
     {
         using var workspace = new ApplicationWorkspace();
         var domain = workspace.AddProject("Example.Domain");
@@ -128,7 +130,7 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
             """);
         var project = workspace.AddProject("Example.Application");
         workspace.AddReference(project, domain);
-        var document = workspace.AddDocument(project, "Items/Abstractions/IPeopleReadRepository.cs", """
+        var document = workspace.AddDocument(project, path, """
             using PANiXiDA.Core.Application.Persistence;
             namespace Example.Application.People.Abstractions;
             public interface IPeopleReadRepository : IReadRepository<System.Guid>;
@@ -136,10 +138,17 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
-        var naming = diagnostics.Single(item => item.Id == "PAPPLICATION014");
-        naming.GetMessage().ShouldContain("IItemsReadRepository, IPeopleReadRepository");
-        naming.Properties["ExpectedName"].ShouldBeNull();
         diagnostics.ShouldContain(item => item.Id == "PAPPLICATION013");
+        if (reportName)
+        {
+            var naming = diagnostics.Single(item => item.Id == "PAPPLICATION014");
+            naming.GetMessage().ShouldContain("IItemsReadRepository, IPeopleReadRepository");
+            naming.Properties["ExpectedName"].ShouldBeNull();
+        }
+        else
+        {
+            diagnostics.ShouldNotContain(item => item.Id == "PAPPLICATION014");
+        }
     }
 
     [Fact(DisplayName = "Repository diagnostics require Abstractions even when the name matches the aggregate")]
