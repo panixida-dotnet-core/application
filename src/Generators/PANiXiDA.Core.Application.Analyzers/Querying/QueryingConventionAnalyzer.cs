@@ -60,12 +60,10 @@ public sealed class QueryingConventionAnalyzer : DiagnosticAnalyzer
         var type = (INamedTypeSymbol)context.Symbol;
         if (!type.GetAttributes().Any(attribute => ApplicationSymbolFacts.Same(attribute.AttributeClass, declarations.CompilerGenerated)))
         {
-            foreach (var method in type.GetMembers().OfType<IMethodSymbol>())
+            var methods = type.GetMembers().OfType<IMethodSymbol>().Where(method => IsAnalyzedMethod(method, declarations));
+            foreach (var method in methods)
             {
-                if (IsAnalyzedMethod(method, declarations))
-                {
-                    AnalyzeMethod(context, method, declarations);
-                }
+                AnalyzeMethod(context, method, declarations);
             }
         }
 

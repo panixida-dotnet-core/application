@@ -20,23 +20,29 @@ internal static class QueryProperties
                     continue;
                 }
 
-                if (property.OverriddenProperty is { } overridden)
-                {
-                    overrides.Add(overridden);
-                }
-
-                if (overrides.Contains(property) || signatures.Any(candidate => HasSameSignature(candidate, property)))
-                {
-                    continue;
-                }
-
-                signatures.Add(property);
-                if (property.DeclaredAccessibility == Accessibility.Public && (!inherited || !property.IsStatic))
+                if (AddIfUnshadowed(property, signatures, overrides)
+                    && property.DeclaredAccessibility == Accessibility.Public && (!inherited || !property.IsStatic))
                 {
                     yield return property;
                 }
             }
         }
+    }
+
+    private static bool AddIfUnshadowed(IPropertySymbol property, List<IPropertySymbol> signatures, HashSet<ISymbol> overrides)
+    {
+        if (property.OverriddenProperty is { } overridden)
+        {
+            overrides.Add(overridden);
+        }
+
+        if (overrides.Contains(property) || signatures.Any(candidate => HasSameSignature(candidate, property)))
+        {
+            return false;
+        }
+
+        signatures.Add(property);
+        return true;
     }
 
     private static bool HasSameSignature(IPropertySymbol first, IPropertySymbol second)

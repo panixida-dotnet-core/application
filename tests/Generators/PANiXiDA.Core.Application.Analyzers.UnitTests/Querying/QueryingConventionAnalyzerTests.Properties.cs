@@ -199,12 +199,13 @@ public sealed partial class QueryingConventionAnalyzerTests
         compilation.Emit(stream, cancellationToken: ApplicationWorkspace.CancellationToken).Success.ShouldBeTrue();
         var assembly = Assembly.Load(stream.ToArray());
 
-        return assembly.GetTypes()
+        var unsorted = assembly.GetTypes()
             .Where(type => type.GetInterfaces().Any(contract => contract.IsGenericType && contract.GetGenericTypeDefinition() == typeof(IQuery<>)))
             .Where(type => type.GetProperties().Any(property => property.PropertyType == typeof(PaginationParameters)))
             .Where(type => !type.GetProperties().Any(property => property.PropertyType == typeof(SortingParameters)))
             .Select(type => type.Name.Split('`')[0])
-            .Order()
-            .ToArray();
+            .Order();
+
+        return [.. unsorted];
     }
 }
