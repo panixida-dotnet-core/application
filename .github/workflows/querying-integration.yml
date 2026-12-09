@@ -1,4 +1,4 @@
-name: Core Application Release validation
+name: Querying static analysis details
 
 on:
   push:
@@ -6,24 +6,15 @@ on:
       - verify/querying-convention-package
 
 permissions:
+  checks: read
   contents: read
 
 jobs:
-  release:
+  annotations:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: 8da8aa91f465e0321640c1aea6aeda65557d996d
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: 10.0.x
-      - name: Restore, build, and test in Release
+      - name: Read SonarQube annotations
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git rev-parse HEAD
-          dotnet restore
-          dotnet build --configuration Release --no-restore
-          dotnet test --configuration Release --no-build --no-restore
+          gh api repos/panixida-dotnet-core/application/check-runs/148130705455/annotations --paginate --jq '.[] | [.path, .start_line, .message] | @tsv'
