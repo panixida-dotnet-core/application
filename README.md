@@ -45,28 +45,20 @@ It defines contracts and small reusable building blocks for commands, queries, h
 
 ## Application conventions
 
-The architecture analyzer runs in
-assemblies whose names end in `.Application`. The querying analyzer runs in any production
-assembly that references Core Application and receives the analyzer assets. Read repository
-declarations are also checked across layers. Diagnostics are warnings by default. To treat
-them as errors, add this to `.editorconfig`.
+The package enables diagnostics automatically. Most architecture checks run in assemblies
+whose names end in `.Application`. Querying and read repository contract checks also run in
+other production projects that receive the package's analyzer assets. To treat the default
+warnings as errors, add this to `.editorconfig`.
 
 ```ini
 [*.cs]
 dotnet_analyzer_diagnostic.category-PApplication.severity = error
 ```
 
-The architecture analyzer checks vertical slice folders and namespaces, Abstractions
-layout, and public sealed validators for registration from an external host. In
-`.Application` assemblies, the generator also makes sorting validators public for
-internal read models.
-
-Apply fixes in the IDE or run `dotnet format analyzers` from the solution root. Use
-`dotnet format analyzers --verify-no-changes` to verify formatter changes and
-`dotnet build` to enforce diagnostics configured as errors. When a type name changes,
-the source file must already have the intended name. Use case participants are checked
-within each Application project. The sealed-record convention for read models and filters
-also applies to abstract base classes.
+Apply available fixes in the IDE or run `dotnet format analyzers` from the solution root.
+A type rename fix requires the source file to already have the target name. Use
+`dotnet format analyzers --verify-no-changes` to check for formatter changes and
+`dotnet build` to enforce diagnostics configured as errors.
 
 ## Basic Usage
 
