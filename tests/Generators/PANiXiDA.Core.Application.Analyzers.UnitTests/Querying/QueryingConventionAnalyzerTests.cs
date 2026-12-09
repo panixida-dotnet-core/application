@@ -51,8 +51,8 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.ShouldBeEmpty();
     }
 
-    [Fact(DisplayName = "The analyzer resolves Core Application types when compiling the library")]
-    public async Task Analyze_WhenCompilingCoreApplication_UsesTheDeclaredParameterTypes()
+    [Fact(DisplayName = "A source type with the package type's metadata name is distinct from the contract")]
+    public async Task Analyze_WhenSourceShadowsTheCoreApplicationType_UsesTheReferencedType()
     {
         var diagnostics = await AnalyzeAsync("""
             namespace PANiXiDA.Core.Application.Querying.Pagination
@@ -63,9 +63,9 @@ public sealed partial class QueryingConventionAnalyzerTests
                     public void Map(PaginationParameters page) { }
                 }
             }
-            """, "PANiXiDA.Core.Application", includePackage: false);
+            """);
 
-        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe([ParameterName, MethodSorting]);
+        diagnostics.ShouldBeEmpty();
     }
 
     [Theory(DisplayName = "MSBuild test project flags exclude test declarations")]

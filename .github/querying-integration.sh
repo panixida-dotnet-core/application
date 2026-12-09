@@ -37,6 +37,7 @@ PY
 solution=PANiXiDA.TacticalHeroes.slnx
 dotnet restore "$solution"
 dotnet build "$solution" --configuration Release --no-restore --nologo
+dotnet test --project tests/PANiXiDA.TacticalHeroes.ArchitectureTests/PANiXiDA.TacticalHeroes.ArchitectureTests.csproj --configuration Release --no-build --no-restore -- --filter-class '*PaginationConventionTests'
 python3 - "$version" <<'PY'
 from pathlib import Path
 import sys

@@ -38,10 +38,8 @@ public sealed class QueryingConventionAnalyzer : DiagnosticAnalyzer
             }
 
             var compilation = start.Compilation;
-            var assembly = compilation.Assembly.Name == ApplicationMetadataNames.ApplicationNamespace
-                ? compilation.Assembly
-                : compilation.SourceModule.ReferencedAssemblySymbols.FirstOrDefault(
-                    candidate => candidate.Name == ApplicationMetadataNames.ApplicationNamespace);
+            var assembly = compilation.SourceModule.ReferencedAssemblySymbols.FirstOrDefault(
+                candidate => candidate.Name == ApplicationMetadataNames.ApplicationNamespace);
             if (assembly is null)
             {
                 return;
@@ -79,7 +77,8 @@ public sealed class QueryingConventionAnalyzer : DiagnosticAnalyzer
 
     private static bool IsAnalyzedMethod(IMethodSymbol method, QueryingTypes declarations)
     {
-        return method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation or MethodKind.DelegateInvoke
+        return (method.MethodKind == MethodKind.DelegateInvoke
+                || !method.IsImplicitlyDeclared && method.MethodKind is MethodKind.Ordinary or MethodKind.ExplicitInterfaceImplementation)
             && (!method.IsPartialDefinition || method.PartialImplementationPart is not null)
             && !method.GetAttributes().Any(attribute =>
                 ApplicationSymbolFacts.Same(attribute.AttributeClass, declarations.CompilerGenerated)
