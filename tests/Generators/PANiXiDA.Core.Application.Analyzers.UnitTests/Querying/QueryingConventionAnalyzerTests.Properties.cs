@@ -1,3 +1,13 @@
+using System.Reflection;
+
+using Microsoft.CodeAnalysis;
+
+using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
+using PANiXiDA.Core.Application.Querying.Pagination;
+using PANiXiDA.Core.Application.Querying.Sorting;
+
+using PANiXiDA.Core.Application.Analyzers.UnitTests.Workspace;
+
 namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Querying;
 
 public sealed partial class QueryingConventionAnalyzerTests
@@ -80,6 +90,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [Fact(DisplayName = "Query properties follow reflection hiding and override rules")]
     public async Task Analyze_WhenPropertiesAreHiddenOrOverridden_UsesTheirMetadataSignatures()
     {
+        string[]? reflectedTypes = null;
         var diagnostics = await AnalyzeAsync(QueryingUsings + """
             internal abstract class Settings
             {
@@ -169,11 +180,31 @@ public sealed partial class QueryingConventionAnalyzerTests
                 public PaginationParameters PaginationParameters => null!;
                 public new SortingParameters SortingParameters => null!;
             }
-            """);
+            """, assertCompilation: compilation => reflectedTypes = ReadQueriesWithoutSorting(compilation));
 
-        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe([QuerySorting, QuerySorting, QuerySorting]);
-        diagnostics.ShouldContain(diagnostic => diagnostic.GetMessage().Contains("HiddenSorting", StringComparison.Ordinal));
-        diagnostics.ShouldContain(diagnostic => diagnostic.GetMessage().Contains("GenericHidden", StringComparison.Ordinal));
-        diagnostics.ShouldContain(diagnostic => diagnostic.GetMessage().Contains("SameIndex", StringComparison.Ordinal));
+        var diagnosedTypes = diagnostics.Select(diagnostic =>
+        {
+            diagnostic.Id.ShouldBe(QuerySorting);
+            var span = diagnostic.Location.SourceSpan;
+            return diagnostic.Location.SourceTree!.GetText(ApplicationWorkspace.CancellationToken).ToString(span);
+        }).Order().ToArray();
+
+        diagnosedTypes.ShouldBe(["DifferentOrdinal", "GenericHidden", "HiddenSorting", "SameIndex"]);
+        diagnosedTypes.ShouldBe(reflectedTypes);
+    }
+
+    private static string[] ReadQueriesWithoutSorting(Compilation compilation)
+    {
+        using var stream = new MemoryStream();
+        compilation.Emit(stream, cancellationToken: ApplicationWorkspace.CancellationToken).Success.ShouldBeTrue();
+        var assembly = Assembly.Load(stream.ToArray());
+
+        return assembly.GetTypes()
+            .Where(type => type.GetInterfaces().Any(contract => contract.IsGenericType && contract.GetGenericTypeDefinition() == typeof(IQuery<>)))
+            .Where(type => type.GetProperties().Any(property => property.PropertyType == typeof(PaginationParameters)))
+            .Where(type => !type.GetProperties().Any(property => property.PropertyType == typeof(SortingParameters)))
+            .Select(type => type.Name.Split('`')[0])
+            .Order()
+            .ToArray();
     }
 }

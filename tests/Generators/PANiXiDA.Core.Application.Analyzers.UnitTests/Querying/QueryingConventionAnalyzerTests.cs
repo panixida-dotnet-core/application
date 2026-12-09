@@ -86,7 +86,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     }
 
     private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source, string projectName = "Example.Application",
-        bool includePackage = true, string? config = null, string sourcePath = "Sample.cs")
+        bool includePackage = true, string? config = null, string sourcePath = "Sample.cs", Action<Compilation>? assertCompilation = null)
     {
         using var workspace = new ApplicationWorkspace();
         var project = workspace.AddProject(projectName);
@@ -108,6 +108,7 @@ public sealed partial class QueryingConventionAnalyzerTests
         var cancellationToken = ApplicationWorkspace.CancellationToken;
         var compilation = (await project.GetCompilationAsync(cancellationToken))!;
         compilation.GetDiagnostics(cancellationToken).ShouldNotContain(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        assertCompilation?.Invoke(compilation);
         return await compilation.WithAnalyzers([new QueryingConventionAnalyzer()], project.AnalyzerOptions)
             .GetAnalyzerDiagnosticsAsync(cancellationToken);
     }
