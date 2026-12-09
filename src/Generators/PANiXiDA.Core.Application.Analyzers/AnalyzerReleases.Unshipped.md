@@ -20,3 +20,7 @@ PAPPLICATION015 | PApplication | Warning | Injected repository parameter name
 PAPPLICATION016 | PApplication | Warning | Request validation coverage
 PAPPLICATION017 | PApplication | Warning | Record class keyword
 PAPPLICATION018 | PApplication | Warning | Validator sealing
+PAPPLICATION019 | PApplication | Warning | Querying method parameter names
+PAPPLICATION020 | PApplication | Warning | Querying property names
+PAPPLICATION021 | PApplication | Warning | Sorting parameters on methods
+PAPPLICATION022 | PApplication | Warning | Sorting properties on queries
