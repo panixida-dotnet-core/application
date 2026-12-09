@@ -116,6 +116,17 @@ public sealed partial class QueryingConventionAnalyzerTests
                 public PaginationParameters PaginationParameters => null!;
             }
 
+            internal sealed class GenericHidesConcrete<TValue> : Settings, IQuery<Result>
+            {
+                private new TValue SortingParameters => default!;
+            }
+
+            internal sealed class DifferentOrdinal<TIgnored, TValue> : GenericSettings<TValue>, IQuery<Result>
+            {
+                private new TIgnored SortingParameters => default!;
+                public PaginationParameters PaginationParameters => null!;
+            }
+
             internal sealed class InheritedStaticSignature : Settings, IQuery<Result>
             {
                 public new static SortingParameters SortingParameters => null!;

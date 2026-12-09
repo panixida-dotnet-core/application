@@ -110,13 +110,14 @@ public sealed partial class QueryingConventionAnalyzerTests
             internal delegate void Mapper(PaginationParameters delegatePage, SortingParameters sortingParameters);
             """);
 
-        diagnostics.Select(diagnostic => diagnostic.Id).Order()
-            .ShouldBe([ParameterName, ParameterName, ParameterName, ParameterName, MethodSorting, MethodSorting]);
-        foreach (var parameter in new[] { "nestedPage", "emittedPage", "explicitPage", "delegatePage" })
-        {
-            diagnostics.Count(diagnostic => diagnostic.Id == ParameterName && diagnostic.GetMessage().Contains(parameter, StringComparison.Ordinal))
-                .ShouldBe(1);
-        }
+        diagnostics.Where(diagnostic => diagnostic.Id == ParameterName).Select(diagnostic => diagnostic.GetMessage()).Order().ShouldBe([
+            "Method parameter 'delegatePage' of type 'PaginationParameters' must be named 'paginationParameters'",
+            "Method parameter 'emittedPage' of type 'PaginationParameters' must be named 'paginationParameters'",
+            "Method parameter 'explicitPage' of type 'PaginationParameters' must be named 'paginationParameters'",
+            "Method parameter 'nestedPage' of type 'PaginationParameters' must be named 'paginationParameters'"
+        ]);
+        diagnostics.Count(diagnostic => diagnostic.Id == MethodSorting).ShouldBe(2);
+        diagnostics.Length.ShouldBe(6);
     }
 
     [Fact(DisplayName = "Generated C# participates unless the emitted member is marked CompilerGenerated")]
