@@ -1,7 +1,5 @@
 using System.Collections.Immutable;
 
-using Humanizer;
-
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 
@@ -64,25 +62,6 @@ public sealed partial class ApplicationArchitectureAnalyzer
             var targetNamespace = unambiguous ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder) : null;
             var name = targetNamespace is not null ? inferredName : null;
             return (name, targetNamespace);
-        }
-
-        private string[]? GetAggregateFeatures(Compilation compilation, CancellationToken cancellationToken)
-        {
-            var name = compilation.Assembly.Name;
-            var domainName = name.Substring(0, name.Length - ApplicationConventions.ApplicationSuffix.Length) + ApplicationSymbols.DomainSuffix;
-            var domains = compilation.SourceModule.ReferencedAssemblySymbols.Where(assembly => assembly.Name == domainName).ToArray();
-            if (domains.Length != 1 || _symbols.AggregateRoot is null)
-            {
-                return null;
-            }
-
-            return
-            [
-                .. ApplicationSymbolFacts.Types(domains[0].GlobalNamespace, cancellationToken)
-                    .Where(type => ApplicationSymbols.IsConcreteClass(type) && ApplicationSymbolFacts.Implements(type, _symbols.AggregateRoot))
-                    .Select(type => type.Name.Pluralize(inputIsKnownToBeSingular: true))
-                    .OrderBy(feature => feature, StringComparer.Ordinal)
-            ];
         }
     }
 }

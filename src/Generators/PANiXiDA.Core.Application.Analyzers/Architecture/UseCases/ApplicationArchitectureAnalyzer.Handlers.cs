@@ -33,6 +33,8 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 Report(context, ApplicationRules.SealHandler, location, type);
             }
 
+            AnalyzeOpenRequestValidators(context, type, location, handlers);
+
             if (context.IsGeneratedCode)
             {
                 return;

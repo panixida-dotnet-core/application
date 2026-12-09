@@ -43,6 +43,7 @@ public sealed partial class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
             var conventions = new Conventions(compilation, symbols, new ApplicationLayout(compilation.Assembly.Name, directory),
                 start.CancellationToken);
             start.RegisterSymbolAction(conventions.Analyze, SymbolKind.NamedType);
+            start.RegisterCompilationEndAction(conventions.AnalyzeAggregateFilters);
         });
     }
 }

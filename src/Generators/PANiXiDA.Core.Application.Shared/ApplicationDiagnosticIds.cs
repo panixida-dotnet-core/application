@@ -24,4 +24,8 @@ internal static class ApplicationDiagnosticIds
     internal const string QueryingPropertyName = "PAPPLICATION020";
     internal const string MethodSortingParameters = "PAPPLICATION021";
     internal const string QuerySortingParameters = "PAPPLICATION022";
+    internal const string ReadRepositoryLayer = "PAPPLICATION023";
+    internal const string ByReferenceReadModel = "PAPPLICATION024";
+    internal const string OpenRequestValidator = "PAPPLICATION025";
+    internal const string AggregateFilter = "PAPPLICATION026";
 }

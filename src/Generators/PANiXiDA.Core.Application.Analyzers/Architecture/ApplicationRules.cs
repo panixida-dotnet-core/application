@@ -62,6 +62,18 @@ internal static class ApplicationRules
     private const string SealValidatorTitle = "Seal Application validator";
     private const string SealValidatorMessage = "Validator '{0}' must be sealed";
 
+    private const string ReadRepositoryLayerTitle = "Declare read repositories in Application";
+    private const string ReadRepositoryLayerMessage = "Read repository interface '{0}' must be declared in an Application assembly";
+
+    private const string ByReferenceReadModelTitle = "Return read models by reference";
+    private const string ByReferenceReadModelMessage = "Read repository member '{0}' must return a read model or a supported read-model wrapper by reference";
+
+    private const string OpenRequestValidatorTitle = "Validate open generic requests";
+    private const string OpenRequestValidatorMessage = "Handler '{0}' requires a compatible IValidator<{1}> in this Application project";
+
+    private const string AggregateFilterTitle = "Declare a common filter and validator for the aggregate";
+    private const string AggregateFilterMessage = "Aggregate '{0}': {1}";
+
     private const string GeneratedCodeValue = "true";
 
     internal static ImmutableDictionary<string, string?> GeneratedProperties { get; } =
@@ -104,11 +116,20 @@ internal static class ApplicationRules
     internal static readonly DiagnosticDescriptor SealValidator = Create(
         ApplicationDiagnosticIds.SealValidator, SealValidatorTitle, SealValidatorMessage);
 
+    internal static readonly DiagnosticDescriptor ReadRepositoryLayer = Create(
+        ApplicationDiagnosticIds.ReadRepositoryLayer, ReadRepositoryLayerTitle, ReadRepositoryLayerMessage);
+    internal static readonly DiagnosticDescriptor ByReferenceReadModel = Create(
+        ApplicationDiagnosticIds.ByReferenceReadModel, ByReferenceReadModelTitle, ByReferenceReadModelMessage);
+    internal static readonly DiagnosticDescriptor OpenRequestValidator = Create(
+        ApplicationDiagnosticIds.OpenRequestValidator, OpenRequestValidatorTitle, OpenRequestValidatorMessage);
+    internal static readonly DiagnosticDescriptor AggregateFilter = Create(
+        ApplicationDiagnosticIds.AggregateFilter, AggregateFilterTitle, AggregateFilterMessage);
+
     internal static ImmutableArray<DiagnosticDescriptor> All { get; } =
     [
         ValidatorVisibility, SealHandler, RoleSuffix, ReadModelMarker, RecordShape, RepositoryIdentifier, RepositoryInput,
         RepositoryResult, QueryResult, FeatureLayout, UseCaseParts, Abstractions, RepositoryLocation, RepositoryName,
-        InjectedRepositoryName, HandlerValidator, RecordKeyword, SealValidator
+        InjectedRepositoryName, HandlerValidator, RecordKeyword, SealValidator, OpenRequestValidator, AggregateFilter
     ];
 
     private static DiagnosticDescriptor Create(string id, string title, string message)

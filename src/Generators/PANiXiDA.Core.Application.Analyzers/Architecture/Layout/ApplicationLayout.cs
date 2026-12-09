@@ -60,6 +60,12 @@ internal sealed class ApplicationLayout(string assemblyName, string? projectDire
         });
     }
 
+    internal bool HasExpectedDeclaration(INamedTypeSymbol type, string projectRelativePath)
+    {
+        return _projectPrefix is null || type.DeclaringSyntaxReferences.Any(reference =>
+            ApplicationFilePaths.Normalize(reference.SyntaxTree.FilePath) == _projectPrefix + projectRelativePath);
+    }
+
     internal string? NamespaceFromFile(SyntaxTree tree, Func<string[], bool> matches)
     {
         return SourceFolders(tree) is { } folders && matches(folders)

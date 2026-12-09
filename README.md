@@ -45,10 +45,11 @@ It defines contracts and small reusable building blocks for commands, queries, h
 
 ## Application conventions
 
-The Core Application package includes two analyzers. The architecture analyzer runs in
+The architecture analyzer runs in
 assemblies whose names end in `.Application`. The querying analyzer runs in any production
-assembly that references Core Application and receives the analyzer assets. Both report
-warnings by default. To treat them as errors, add this to `.editorconfig`.
+assembly that references Core Application and receives the analyzer assets. Read repository
+declarations are also checked across layers. Diagnostics are warnings by default. To treat
+them as errors, add this to `.editorconfig`.
 
 ```ini
 [*.cs]
