@@ -20,4 +20,8 @@ internal static class ApplicationDiagnosticIds
     internal const string HandlerValidator = "PAPPLICATION016";
     internal const string RecordKeyword = "PAPPLICATION017";
     internal const string SealValidator = "PAPPLICATION018";
+    internal const string QueryingParameterName = "PAPPLICATION019";
+    internal const string QueryingPropertyName = "PAPPLICATION020";
+    internal const string MethodSortingParameters = "PAPPLICATION021";
+    internal const string QuerySortingParameters = "PAPPLICATION022";
 }

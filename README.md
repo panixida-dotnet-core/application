@@ -58,6 +58,12 @@ The analyzer checks vertical slice folders and namespaces, Abstractions layout, 
 sealed validators for registration from an external host. In `.Application` assemblies, the
 generator also makes sorting validators public for internal read models.
 
+The querying analyzer runs in any assembly that receives the analyzer and references Core
+Application. It checks the names of method parameters and public `IQuery<TResult>`
+properties of type `PaginationParameters` or `SortingParameters`. A method or query
+using pagination must also accept or expose sorting, respectively. Test projects are
+excluded when MSBuild exposes `IsTestProject` or `IsTestingPlatformApplication`.
+
 Apply fixes in the IDE or run `dotnet format analyzers` from the solution root. Use
 `dotnet format analyzers --verify-no-changes` to verify formatter changes and
 `dotnet build` to enforce diagnostics configured as errors. When a type name changes,
