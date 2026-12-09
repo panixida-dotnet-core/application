@@ -177,8 +177,9 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
-        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PAPPLICATION013", "PAPPLICATION014"]);
-        diagnostics.ShouldAllBe(diagnostic => diagnostic.Properties["ExpectedNamespace"] == null);
+        var placement = diagnostics.Where(diagnostic => diagnostic.Id != AggregateFilterId).ToArray();
+        placement.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PAPPLICATION013", "PAPPLICATION014"]);
+        placement.ShouldAllBe(diagnostic => diagnostic.Properties["ExpectedNamespace"] == null);
     }
 
     [Fact(DisplayName = "Injected concrete repositories keep their type name and interfaces can omit a conventional prefix")]

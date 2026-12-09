@@ -15,9 +15,6 @@ public sealed class QueryingConventionAnalyzer : DiagnosticAnalyzer
 {
     private const string CompilerGeneratedAttribute = "System.Runtime.CompilerServices.CompilerGeneratedAttribute";
     private const string SpecialNameAttribute = "System.Runtime.CompilerServices.SpecialNameAttribute";
-    private const string IsTestProject = "build_property.IsTestProject";
-    private const string IsTestingPlatformApplication = "build_property.IsTestingPlatformApplication";
-    private const string TrueValue = "true";
     private const string PaginationParameterName = "paginationParameters";
     private const string SortingParameterName = "sortingParameters";
 
@@ -31,8 +28,7 @@ public sealed class QueryingConventionAnalyzer : DiagnosticAnalyzer
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
         context.RegisterCompilationStartAction(static start =>
         {
-            var options = start.Options.AnalyzerConfigOptionsProvider.GlobalOptions;
-            if (IsEnabled(options, IsTestProject) || IsEnabled(options, IsTestingPlatformApplication))
+            if (ApplicationAnalyzerOptions.IsTestProject(start.Options))
             {
                 return;
             }
@@ -48,11 +44,6 @@ public sealed class QueryingConventionAnalyzer : DiagnosticAnalyzer
             var declarations = new QueryingTypes(assembly, compilation);
             start.RegisterSymbolAction(context => AnalyzeType(context, declarations), SymbolKind.NamedType);
         });
-    }
-
-    private static bool IsEnabled(AnalyzerConfigOptions options, string property)
-    {
-        return options.TryGetValue(property, out var value) && string.Equals(value, TrueValue, StringComparison.OrdinalIgnoreCase);
     }
 
     private static void AnalyzeType(SymbolAnalysisContext context, QueryingTypes declarations)

@@ -92,7 +92,7 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
         consumerText.ShouldContain("IPeopleReadRepository peopleReadRepository");
         consumerText.ShouldContain("= peopleReadRepository;");
         (await ApplicationWorkspace.TextAsync(solution, usage)).ShouldContain("new(peopleReadRepository: repository)");
-        (await ApplicationWorkspace.DiagnosticsAsync(solution.GetProject(application.Id)!)).ShouldBeEmpty();
+        (await ApplicationWorkspace.DiagnosticsAsync(solution.GetProject(application.Id)!)).ShouldNotContain(item => item.Id != "PAPPLICATION026");
     }
 
     [Theory(DisplayName = "Fix All composes constructor parameter renames across the solution")]
@@ -200,6 +200,6 @@ public sealed partial class ApplicationConventionCodeFixProviderTests
         (await ApplicationWorkspace.TextAsync(updated, repository)).ShouldContain("interface IPeopleReadRepository");
         (await ApplicationWorkspace.TextAsync(updated, consumer)).ShouldContain("IPeopleReadRepository peopleReadRepository");
         (await ApplicationWorkspace.TextAsync(updated, callSite)).ShouldContain("new(peopleReadRepository: repository)");
-        (await ApplicationWorkspace.DiagnosticsAsync(updated.GetProject(application.Id)!)).ShouldBeEmpty();
+        (await ApplicationWorkspace.DiagnosticsAsync(updated.GetProject(application.Id)!)).ShouldNotContain(item => item.Id != "PAPPLICATION026");
     }
 }

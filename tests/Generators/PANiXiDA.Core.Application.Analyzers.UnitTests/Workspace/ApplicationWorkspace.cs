@@ -54,10 +54,10 @@ internal sealed class ApplicationWorkspace : IDisposable
         _workspace.TryApplyChanges(project.Solution).ShouldBeTrue();
     }
 
-    internal static async Task<ImmutableArray<Diagnostic>> DiagnosticsAsync(Project project)
+    internal static async Task<ImmutableArray<Diagnostic>> DiagnosticsAsync(Project project, DiagnosticAnalyzer? analyzer = null)
     {
         var compilation = await project.GetCompilationAsync(CancellationToken);
-        return await compilation!.WithAnalyzers([new ApplicationArchitectureAnalyzer()], project.AnalyzerOptions)
+        return await compilation!.WithAnalyzers([analyzer ?? new ApplicationArchitectureAnalyzer()], project.AnalyzerOptions)
             .GetAnalyzerDiagnosticsAsync(CancellationToken);
     }
 

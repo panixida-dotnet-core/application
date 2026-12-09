@@ -31,6 +31,16 @@ public sealed partial class ApplicationArchitectureAnalyzer
             return Find(_validators, request);
         }
 
+        internal bool HasOpenRequestValidator(ITypeSymbol request, ApplicationSymbols symbols)
+        {
+            return _validators.Where(entry => entry.Key is ITypeParameterSymbol
+                    || SymbolEqualityComparer.Default.Equals(entry.Key, request.OriginalDefinition))
+                .SelectMany(entry => entry.Value)
+                .Any(participant => !participant.Type.ContainingNamespace.IsGlobalNamespace
+                    && !symbols.IsSortingValidator(participant.Type)
+                    && RequestTypeMatcher.MatchesOpen(_compilation, participant.Type, participant.Request, request));
+        }
+
         private INamedTypeSymbol[] Find(Dictionary<ITypeSymbol, List<Participant>> index, ITypeSymbol request)
         {
             if (!index.TryGetValue(request.OriginalDefinition, out var participants))

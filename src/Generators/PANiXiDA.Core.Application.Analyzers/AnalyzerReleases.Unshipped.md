@@ -24,3 +24,7 @@ PAPPLICATION019 | PApplication | Warning | Querying method parameter names
 PAPPLICATION020 | PApplication | Warning | Querying property names
 PAPPLICATION021 | PApplication | Warning | Sorting parameters on methods
 PAPPLICATION022 | PApplication | Warning | Sorting properties on queries
+PAPPLICATION023 | PApplication | Warning | Read repository layer
+PAPPLICATION024 | PApplication | Warning | Read repository by-reference result
+PAPPLICATION025 | PApplication | Warning | Open generic request validator
+PAPPLICATION026 | PApplication | Warning | Aggregate filter and validator

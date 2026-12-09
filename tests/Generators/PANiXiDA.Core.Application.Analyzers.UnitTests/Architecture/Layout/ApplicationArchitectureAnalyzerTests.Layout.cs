@@ -39,7 +39,7 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
 
-        diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PAPPLICATION010", "PAPPLICATION012", "PAPPLICATION012", "PAPPLICATION013", "PAPPLICATION014"]);
+        diagnostics.Where(diagnostic => diagnostic.Id != AggregateFilterId).Select(diagnostic => diagnostic.Id).Order().ShouldBe(["PAPPLICATION010", "PAPPLICATION012", "PAPPLICATION012", "PAPPLICATION013", "PAPPLICATION014"]);
         diagnostics.Single(diagnostic => diagnostic.Id == "PAPPLICATION014").GetMessage().ShouldContain("IPeopleReadRepository");
     }
 
