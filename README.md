@@ -45,9 +45,10 @@ It defines contracts and small reusable building blocks for commands, queries, h
 
 ## Application conventions
 
-Reference the package directly in each project you want to analyze. The architecture analyzer
-runs automatically in assemblies whose names end in `.Application` and reports warnings by
-default. To treat these diagnostics as errors, add this to `.editorconfig`.
+The Core Application package includes two analyzers. The architecture analyzer runs in
+assemblies whose names end in `.Application`. The querying analyzer runs in any production
+assembly that references Core Application and receives the analyzer assets. Both report
+warnings by default. To treat them as errors, add this to `.editorconfig`.
 
 ```ini
 [*.cs]
@@ -57,12 +58,6 @@ dotnet_analyzer_diagnostic.category-PApplication.severity = error
 The analyzer checks vertical slice folders and namespaces, Abstractions layout, and public
 sealed validators for registration from an external host. In `.Application` assemblies, the
 generator also makes sorting validators public for internal read models.
-
-The querying analyzer runs in any assembly that receives the analyzer and references Core
-Application. It checks the names of method parameters and public `IQuery<TResult>`
-properties of type `PaginationParameters` or `SortingParameters`. A method or query
-using pagination must also accept or expose sorting, respectively. Test projects are
-excluded when MSBuild exposes `IsTestProject` or `IsTestingPlatformApplication`.
 
 Apply fixes in the IDE or run `dotnet format analyzers` from the solution root. Use
 `dotnet format analyzers --verify-no-changes` to verify formatter changes and
