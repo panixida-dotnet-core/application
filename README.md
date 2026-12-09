@@ -55,9 +55,10 @@ warnings by default. To treat them as errors, add this to `.editorconfig`.
 dotnet_analyzer_diagnostic.category-PApplication.severity = error
 ```
 
-The analyzer checks vertical slice folders and namespaces, Abstractions layout, and public
-sealed validators for registration from an external host. In `.Application` assemblies, the
-generator also makes sorting validators public for internal read models.
+The architecture analyzer checks vertical slice folders and namespaces, Abstractions
+layout, and public sealed validators for registration from an external host. In
+`.Application` assemblies, the generator also makes sorting validators public for
+internal read models.
 
 Apply fixes in the IDE or run `dotnet format analyzers` from the solution root. Use
 `dotnet format analyzers --verify-no-changes` to verify formatter changes and
