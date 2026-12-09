@@ -15,12 +15,11 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 return;
             }
 
-            foreach (var request in contracts.Select(contract => contract.TypeArguments[0]))
+            var requestsWithoutValidators = contracts.Select(contract => contract.TypeArguments[0])
+                .Where(request => RequestTypeMatcher.HasUnboundParameters(request) && !_participants.Value.HasOpenRequestValidator(request, _symbols));
+            foreach (var request in requestsWithoutValidators)
             {
-                if (RequestTypeMatcher.HasUnboundParameters(request) && !_participants.Value.HasOpenRequestValidator(request, _symbols))
-                {
-                    Report(context, ApplicationRules.OpenRequestValidator, location, handler, request);
-                }
+                Report(context, ApplicationRules.OpenRequestValidator, location, handler, request);
             }
         }
     }

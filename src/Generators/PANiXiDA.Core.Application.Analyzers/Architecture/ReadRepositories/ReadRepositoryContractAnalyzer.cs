@@ -5,7 +5,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 using PANiXiDA.Core.Application.Shared;
 
-namespace PANiXiDA.Core.Application.Analyzers.Architecture;
+namespace PANiXiDA.Core.Application.Analyzers.Architecture.ReadRepositories;
 
 /// <summary>
 /// Checks read repository interfaces in every assembly that references the contract.
@@ -56,15 +56,13 @@ public sealed class ReadRepositoryContractAnalyzer : DiagnosticAnalyzer
             context.ReportDiagnostic(Diagnostic.Create(ApplicationRules.ReadRepositoryLayer, type.Locations[0], type));
         }
 
-        var byReferenceMembers = type.GetMembers().OfType<IMethodSymbol>()
-            .Where(method => method is { DeclaredAccessibility: Accessibility.Public, IsStatic: false, RefKind: not RefKind.None });
-        foreach (var method in byReferenceMembers)
+        var invalidMembers = type.GetMembers().OfType<IMethodSymbol>()
+            .Where(method => method is { DeclaredAccessibility: Accessibility.Public, IsStatic: false, RefKind: not RefKind.None }
+                && !readSide.IsByReferenceReadModelResult(method.ReturnType, context.CancellationToken));
+        foreach (var method in invalidMembers)
         {
-            if (!readSide.IsByReferenceReadModelResult(method.ReturnType, context.CancellationToken))
-            {
-                var member = method.AssociatedSymbol ?? method;
-                context.ReportDiagnostic(Diagnostic.Create(ApplicationRules.ByReferenceReadModel, member.Locations[0], member));
-            }
+            var member = method.AssociatedSymbol ?? method;
+            context.ReportDiagnostic(Diagnostic.Create(ApplicationRules.ByReferenceReadModel, member.Locations[0], member));
         }
     }
 }

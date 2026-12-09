@@ -2,10 +2,10 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
 
-using PANiXiDA.Core.Application.Analyzers.Architecture;
+using PANiXiDA.Core.Application.Analyzers.Architecture.ReadRepositories;
 using PANiXiDA.Core.Application.Analyzers.UnitTests.Workspace;
 
-namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture;
+namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture.ReadRepositories;
 
 public sealed class ReadRepositoryContractAnalyzerTests
 {
