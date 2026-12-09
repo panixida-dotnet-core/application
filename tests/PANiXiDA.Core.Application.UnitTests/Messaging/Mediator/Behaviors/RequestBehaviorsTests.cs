@@ -239,11 +239,9 @@ public sealed class RequestBehaviorsTests
     {
         var eventBus = new TestEventBus();
         var aggregateTracker = new TestAggregateTracker();
-        var aggregateRoot = new TestAggregateRoot(new TestAggregateRootId(Guid.NewGuid()));
-        var firstEvent = new TestDomainEvent();
-        var secondEvent = new TestDomainEvent();
-        aggregateRoot.Raise(firstEvent);
-        aggregateRoot.Raise(secondEvent);
+        var aggregateRoot = new TestAggregateRoot(TestAggregateRootId.New());
+        var firstEvent = aggregateRoot.Raise();
+        var secondEvent = aggregateRoot.Raise();
         aggregateTracker.Track(aggregateRoot);
 
         IMessage request = messageKind switch
@@ -270,8 +268,8 @@ public sealed class RequestBehaviorsTests
     {
         var eventBus = new TestEventBus();
         var aggregateTracker = new TestAggregateTracker();
-        var aggregateRoot = new TestAggregateRoot(new TestAggregateRootId(Guid.NewGuid()));
-        aggregateRoot.Raise(new TestDomainEvent());
+        var aggregateRoot = new TestAggregateRoot(TestAggregateRootId.New());
+        aggregateRoot.Raise();
         aggregateTracker.Track(aggregateRoot);
         var behavior = new PublishDomainEventsBehavior<IMessage, Result<string>>(eventBus, aggregateTracker);
         var result = succeeds ? Result.Success("query") : Result.Failure<string>(Error.Failure("Failed query."));
@@ -289,8 +287,8 @@ public sealed class RequestBehaviorsTests
     {
         var eventBus = new TestEventBus();
         var aggregateTracker = new TestAggregateTracker();
-        var aggregateRoot = new TestAggregateRoot(new TestAggregateRootId(Guid.NewGuid()));
-        aggregateRoot.Raise(new TestDomainEvent());
+        var aggregateRoot = new TestAggregateRoot(TestAggregateRootId.New());
+        aggregateRoot.Raise();
         aggregateTracker.Track(aggregateRoot);
 
         var behavior = new PublishDomainEventsBehavior<TestCommand, Result>(eventBus, aggregateTracker);
@@ -311,8 +309,8 @@ public sealed class RequestBehaviorsTests
             Exception = new InvalidOperationException("Publish failed.")
         };
         var aggregateTracker = new TestAggregateTracker();
-        var aggregateRoot = new TestAggregateRoot(new TestAggregateRootId(Guid.NewGuid()));
-        aggregateRoot.Raise(new TestDomainEvent());
+        var aggregateRoot = new TestAggregateRoot(TestAggregateRootId.New());
+        aggregateRoot.Raise();
         aggregateTracker.Track(aggregateRoot);
 
         var behavior = new PublishDomainEventsBehavior<TestCommand, Result>(eventBus, aggregateTracker);
