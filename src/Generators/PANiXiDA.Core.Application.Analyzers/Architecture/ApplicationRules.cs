@@ -51,7 +51,8 @@ internal static class ApplicationRules
     private const string RepositoryNameMessage = "Read repository '{0}' must use a plural aggregate feature and a corresponding name: {1}";
 
     private const string InjectedRepositoryNameTitle = "Name injected read repository after its type";
-    private const string InjectedRepositoryNameMessage = "Constructor parameter '{0}' of type '{1}' must be named '{2}'";
+    private const string InjectedWriteRepositoryNameTitle = "Name injected write repository after its type";
+    private const string RepositoryParameterNameMessage = "Constructor parameter '{0}' of type '{1}' must be named '{2}'";
 
     private const string HandlerValidatorTitle = "Validate command and query requests";
     private const string HandlerValidatorMessage = "Handler '{0}' requires a validator implementing IValidator<{1}> in this Application project";
@@ -108,7 +109,7 @@ internal static class ApplicationRules
     internal static readonly DiagnosticDescriptor RepositoryName = Create(
         ApplicationDiagnosticIds.RepositoryName, RepositoryNameTitle, RepositoryNameMessage);
     internal static readonly DiagnosticDescriptor InjectedRepositoryName = Create(
-        ApplicationDiagnosticIds.InjectedRepositoryName, InjectedRepositoryNameTitle, InjectedRepositoryNameMessage);
+        ApplicationDiagnosticIds.InjectedRepositoryName, InjectedRepositoryNameTitle, RepositoryParameterNameMessage);
     internal static readonly DiagnosticDescriptor HandlerValidator = Create(
         ApplicationDiagnosticIds.HandlerValidator, HandlerValidatorTitle, HandlerValidatorMessage);
     internal static readonly DiagnosticDescriptor RecordKeyword = Create(
@@ -124,12 +125,15 @@ internal static class ApplicationRules
         ApplicationDiagnosticIds.OpenRequestValidator, OpenRequestValidatorTitle, OpenRequestValidatorMessage);
     internal static readonly DiagnosticDescriptor AggregateFilter = Create(
         ApplicationDiagnosticIds.AggregateFilter, AggregateFilterTitle, AggregateFilterMessage);
+    internal static readonly DiagnosticDescriptor InjectedWriteRepositoryName = Create(
+        ApplicationDiagnosticIds.InjectedWriteRepositoryName, InjectedWriteRepositoryNameTitle, RepositoryParameterNameMessage);
 
     internal static ImmutableArray<DiagnosticDescriptor> All { get; } =
     [
         ValidatorVisibility, SealHandler, RoleSuffix, ReadModelMarker, RecordShape, RepositoryIdentifier, RepositoryInput,
         RepositoryResult, QueryResult, FeatureLayout, UseCaseParts, Abstractions, RepositoryLocation, RepositoryName,
-        InjectedRepositoryName, HandlerValidator, RecordKeyword, SealValidator, OpenRequestValidator, AggregateFilter
+        InjectedRepositoryName, HandlerValidator, RecordKeyword, SealValidator, OpenRequestValidator, AggregateFilter,
+        InjectedWriteRepositoryName
     ];
 
     private static DiagnosticDescriptor Create(string id, string title, string message)
