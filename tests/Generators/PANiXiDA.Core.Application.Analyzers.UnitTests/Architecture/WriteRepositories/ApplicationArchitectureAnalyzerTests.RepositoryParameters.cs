@@ -30,7 +30,6 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
         }
         public interface IBaseRepository<T> : IRepository<ItemId, Item>;
         public interface IItemsRepository<T> : IBaseRepository<T>;
-        public interface IlegacyRepository : IBaseRepository<int>;
         public interface I : IBaseRepository<int>;
         public record ConcreteRepository : IItemsRepository<int>
         {
@@ -38,6 +37,11 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
             public void Add(Item item) { }
             public void Update(Item item) { }
             public void Delete(Item item) { }
+        }
+        public sealed record ItemRepository : ConcreteRepository, PANiXiDA.Core.Application.Persistence.IReadRepository<Guid>
+        {
+            public Task<bool> ExistsByIdAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult(false);
+            public Task<bool> AnyAsync(CancellationToken cancellationToken) => Task.FromResult(false);
         }
         """;
 
@@ -58,7 +62,7 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
                 private Consumer(IItemsRepository<long> hidden) { }
                 internal Consumer(IRepository<ItemId, Item> direct, int count) { }
                 public Consumer(ConcreteRepository implementation, long count) { }
-                private Consumer(IlegacyRepository legacyRepository, I i) { }
+                private Consumer(I i) { }
                 private Consumer(IItemsRepository<string> itemsRepository) { }
             }
             internal sealed class Generic<T>(T dependency) where T : IBaseRepository<int>;
@@ -90,6 +94,25 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
             && item.GetMessage().EndsWith("'tRepository'", StringComparison.Ordinal));
         diagnostics.ShouldContain(item => item.GetMessage().Contains("'original'", StringComparison.Ordinal)
             && item.GetMessage().EndsWith("'localRepository'", StringComparison.Ordinal));
+    }
+
+    [Fact(DisplayName = "Concrete repository names keep their initial letter for both repository contracts")]
+    public async Task Analyze_WriteRepositoryParameters_AgreesWithReadRepositoryNamingOnConcreteTypes()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = AddWriteRepositoryConsumerProject(workspace, "Example.Application");
+        var document = workspace.AddDocument(project, "Consumer.cs", """
+            using Example.Contracts;
+            namespace Example.Application;
+            public sealed class Consumer(ItemRepository itemRepository);
+            public sealed class InvalidConsumer(ItemRepository dependency);
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        diagnostics.Select(item => item.Id).Order().ShouldBe(["PAPPLICATION015", WriteRepositoryParameterId]);
+        diagnostics.ShouldAllBe(item => item.GetMessage().Contains("parameter 'dependency'", StringComparison.Ordinal)
+            && item.GetMessage().EndsWith("must be named 'itemRepository'", StringComparison.Ordinal));
     }
 
     [Theory(DisplayName = "Write repository naming applies only to value parameters on concrete Application classes")]

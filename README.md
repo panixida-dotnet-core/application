@@ -55,6 +55,10 @@ warnings as errors, add this to `.editorconfig`.
 dotnet_analyzer_diagnostic.category-PApplication.severity = error
 ```
 
+`PAPPLICATION027` checks domain repository parameters on instance constructors of concrete
+`.Application` classes, including non-public, primary, and generated constructors. Name the
+parameter after its declared type, for example `IFactionsRepository factionsRepository`.
+
 Apply available fixes in the IDE or run `dotnet format analyzers` from the solution root.
 A type rename fix requires the source file to already have the target name. Use
 `dotnet format analyzers --verify-no-changes` to check for formatter changes and
