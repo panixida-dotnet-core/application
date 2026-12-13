@@ -162,14 +162,24 @@ public sealed partial class QueryingConventionAnalyzerTests
             .IsPaginatedResult(compilation.GetTypeByMetadataName("Constrained`1")!.TypeParameters[0]).ShouldBe(false);
     }
 
-    [Fact(DisplayName = "Incomplete query result types are left to compiler diagnostics")]
-    public async Task Analyze_UnresolvedPaginationResult_DoesNotReportASecondaryDiagnostic()
+    [Fact(DisplayName = "Incomplete query and handler contracts are left to compiler diagnostics")]
+    public async Task Analyze_UnresolvedPaginationContracts_DoNotReportSecondaryDiagnostics()
     {
         using var workspace = new ApplicationWorkspace();
         var project = workspace.AddProject("Example.Application");
         var document = workspace.AddDocument(project, "Incomplete.cs", PaginationUsings + """
             public sealed record Incomplete(PaginationParameters PaginationParameters, SortingParameters SortingParameters)
                 : IQuery<Result<MissingPage>>;
+
+            public sealed class MissingResultHandler : IQueryHandler<Incomplete, Result<MissingPage>>
+            {
+                public Task<Result<MissingPage>> HandleAsync(Incomplete query, CancellationToken token) => throw new NotImplementedException();
+            }
+
+            public sealed class MissingQueryHandler : IQueryHandler<MissingQuery, Result<PaginationResult<int>>>
+            {
+                public Task<Result<PaginationResult<int>>> HandleAsync(MissingQuery query, CancellationToken token) => throw new NotImplementedException();
+            }
             """);
 
         var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project, new QueryingConventionAnalyzer());
