@@ -15,6 +15,8 @@ public sealed partial class QueryingConventionAnalyzerTests
     private const string PropertyName = "PAPPLICATION020";
     private const string MethodSorting = "PAPPLICATION021";
     private const string QuerySorting = "PAPPLICATION022";
+    private const string QueryPagination = "PAPPLICATION029";
+    private const string HandlerPagination = "PAPPLICATION030";
 
     private const string QueryingUsings = """
         using System;
@@ -33,7 +35,7 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         var rules = analyzer.SupportedDiagnostics;
 
-        rules.Select(rule => rule.Id).ShouldBe([ParameterName, PropertyName, MethodSorting, QuerySorting]);
+        rules.Select(rule => rule.Id).ShouldBe([ParameterName, PropertyName, MethodSorting, QuerySorting, QueryPagination, HandlerPagination]);
         rules.ShouldAllBe(rule => rule.Category == "PApplication" && rule.DefaultSeverity == DiagnosticSeverity.Warning && rule.IsEnabledByDefault);
     }
 

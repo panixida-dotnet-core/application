@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 using PANiXiDA.Core.Application.Shared;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying;
@@ -11,7 +12,7 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying;
 /// Checks pagination and sorting conventions on method signatures and query properties.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
-public sealed class QueryingConventionAnalyzer : DiagnosticAnalyzer
+public sealed partial class QueryingConventionAnalyzer : DiagnosticAnalyzer
 {
     private const string CompilerGeneratedAttribute = "System.Runtime.CompilerServices.CompilerGeneratedAttribute";
     private const string SpecialNameAttribute = "System.Runtime.CompilerServices.SpecialNameAttribute";
@@ -58,10 +59,13 @@ public sealed class QueryingConventionAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        if (type.AllInterfaces.Any(contract => ApplicationSymbolFacts.Same(contract.OriginalDefinition, declarations.Query)))
+        var queryContracts = type.AllInterfaces.Where(contract => ApplicationSymbolFacts.Same(contract.OriginalDefinition, declarations.Query)).ToArray();
+        if (queryContracts.Length != 0)
         {
-            AnalyzeQuery(context, type, declarations);
+            AnalyzeQuery(context, type, declarations, queryContracts);
         }
+
+        AnalyzeHandlerPagination(context, type, declarations);
     }
 
     private static bool IsAnalyzedMethod(IMethodSymbol method, QueryingTypes declarations)
@@ -114,7 +118,8 @@ public sealed class QueryingConventionAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static void AnalyzeQuery(SymbolAnalysisContext context, INamedTypeSymbol query, QueryingTypes declarations)
+    private static void AnalyzeQuery(SymbolAnalysisContext context, INamedTypeSymbol query, QueryingTypes declarations,
+        INamedTypeSymbol[] contracts)
     {
         var hasPagination = false;
         var hasSorting = false;
@@ -150,13 +155,17 @@ public sealed class QueryingConventionAnalyzer : DiagnosticAnalyzer
         {
             context.ReportDiagnostic(Diagnostic.Create(QueryingRules.QuerySorting, query.Locations[0], query));
         }
+
+        AnalyzeQueryPagination(context, query, declarations.PaginationPairs, contracts, hasPagination);
     }
 
     private sealed class QueryingTypes(IAssemblySymbol assembly, Compilation compilation)
     {
-        internal INamedTypeSymbol? Pagination { get; } = assembly.GetTypeByMetadataName(ApplicationMetadataNames.PaginationParameters);
+        internal PaginationContracts PaginationPairs { get; } = new(assembly, compilation);
+        internal INamedTypeSymbol? Pagination => PaginationPairs.Parameters;
         internal INamedTypeSymbol? Sorting { get; } = assembly.GetTypeByMetadataName(ApplicationMetadataNames.SortingParameters);
         internal INamedTypeSymbol? Query { get; } = assembly.GetTypeByMetadataName(ApplicationMetadataNames.Query);
+        internal INamedTypeSymbol? QueryHandler { get; } = assembly.GetTypeByMetadataName(ApplicationMetadataNames.QueryHandler);
         internal INamedTypeSymbol? CompilerGenerated { get; } = compilation.GetTypeByMetadataName(CompilerGeneratedAttribute);
         internal INamedTypeSymbol? SpecialName { get; } = compilation.GetTypeByMetadataName(SpecialNameAttribute);
     }
