@@ -33,7 +33,9 @@ public sealed class ReadModelSourceGenerator : IIncrementalGenerator
             .Where(static source => source.HasValue)
             .Select(static (source, _) => source!.Value)
             .Combine(project)
-            .Select(static (pair, _) => (pair.Left.Key, Slice: ReadModelSourcePath.Slice(pair.Left.Path, pair.Right)));
+            .Select(static (pair, _) => (pair.Left.Key, Slice: ReadModelSourcePath.Slice(pair.Left.Path, pair.Right)))
+            .Where(static source => source.Slice is not null)
+            .Select(static (source, _) => (source.Key, Slice: source.Slice!));
 
         context.RegisterSourceOutput(sources.Collect(), Generate);
     }
@@ -54,8 +56,7 @@ public sealed class ReadModelSourceGenerator : IIncrementalGenerator
             return null;
         }
 
-        var path = ApplicationFilePaths.Normalize(syntax.Node.SyntaxTree.FilePath);
-        return ReadModelSourcePath.IsExcluded(path) ? null : (KeyPrefix + type.GetDocumentationCommentId(), path);
+        return (KeyPrefix + type.GetDocumentationCommentId(), ApplicationFilePaths.Normalize(syntax.Node.SyntaxTree.FilePath));
     }
 
     private static void Generate(SourceProductionContext context, ImmutableArray<(string Key, string Slice)> sources)

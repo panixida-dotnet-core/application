@@ -26,6 +26,7 @@ public sealed class ReadModelSourceGeneratorTests
     ];
 
     [Theory(DisplayName = "Reference assemblies carry only the physical feature and final read folder")]
+    [InlineData("/home/Generated/repo/Example.Application", "/home/Generated/repo/Example.Application/Items/Read/List/Item.cs", "Items/List")]
     [InlineData(Project, Project + "Items/Read/Search/Details/Info.cs", "Items/Details")]
     [InlineData(Project, Project + "Items/Common/ReadModels/Shared/Info.cs", "Items/Common")]
     [InlineData(Project, Project + "Items/Common/ReadModels/Info.cs", "Items/Common")]
@@ -129,7 +130,7 @@ public sealed class ReadModelSourceGeneratorTests
             path: file.Path, cancellationToken: TestContext.Current.CancellationToken)), References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
-    private static GeneratorDriver Driver(string? directory) =>
+    private static CSharpGeneratorDriver Driver(string? directory) =>
         CSharpGeneratorDriver.Create([new ReadModelSourceGenerator().AsSourceGenerator()], optionsProvider: new Options(directory));
 
     private static Compilation Generate(Compilation input, string? directory)

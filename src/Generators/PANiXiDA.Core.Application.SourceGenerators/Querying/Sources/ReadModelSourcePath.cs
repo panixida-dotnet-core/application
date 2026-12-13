@@ -14,9 +14,7 @@ internal static class ReadModelSourcePath
         "bin", "obj", "Generated", "Migrations"
     };
 
-    internal static bool IsExcluded(string path) => path.Split(Separator).Any(ExcludedDirectories.Contains);
-
-    internal static string Slice(string path, string? project)
+    internal static string? Slice(string path, string? project)
     {
         if (string.IsNullOrWhiteSpace(project))
         {
@@ -31,6 +29,11 @@ internal static class ReadModelSourcePath
         }
 
         var parts = path.Substring(root.Length).Split(Separator);
+        if (parts.Take(parts.Length - 1).Any(ExcludedDirectories.Contains))
+        {
+            return null;
+        }
+
         if (parts.Length < 4 || parts.Any(part => part is "" or "." or ".."))
         {
             return string.Empty;
