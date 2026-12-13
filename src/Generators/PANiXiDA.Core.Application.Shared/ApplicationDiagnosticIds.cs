@@ -28,4 +28,5 @@ internal static class ApplicationDiagnosticIds
     internal const string ByReferenceReadModel = "PAPPLICATION024";
     internal const string OpenRequestValidator = "PAPPLICATION025";
     internal const string AggregateFilter = "PAPPLICATION026";
+    internal const string InjectedWriteRepositoryName = "PAPPLICATION027";
 }

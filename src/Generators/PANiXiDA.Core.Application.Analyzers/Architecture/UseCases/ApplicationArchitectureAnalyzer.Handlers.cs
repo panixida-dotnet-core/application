@@ -34,6 +34,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
             }
 
             AnalyzeOpenRequestValidators(context, type, location, handlers);
+            AnalyzeInjectedWriteRepositories(context, type, location);
 
             if (context.IsGeneratedCode)
             {

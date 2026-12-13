@@ -15,7 +15,8 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
 
         var rules = analyzer.SupportedDiagnostics;
 
-        rules.Select(rule => rule.Id).Order().ShouldBe(Enumerable.Range(1, 18).Select(number => $"PAPPLICATION{number:D3}").Concat(["PAPPLICATION025", "PAPPLICATION026"]));
+        rules.Select(rule => rule.Id).Order().ShouldBe(Enumerable.Range(1, 18).Concat(Enumerable.Range(25, 3))
+            .Select(number => $"PAPPLICATION{number:D3}"));
         rules.ShouldAllBe(rule => rule.Category == "PApplication" && rule.DefaultSeverity == DiagnosticSeverity.Warning && rule.IsEnabledByDefault);
     }
 

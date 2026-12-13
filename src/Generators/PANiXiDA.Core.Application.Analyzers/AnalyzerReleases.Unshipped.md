@@ -28,3 +28,4 @@ PAPPLICATION023 | PApplication | Warning | Read repository layer
 PAPPLICATION024 | PApplication | Warning | Read repository by-reference result
 PAPPLICATION025 | PApplication | Warning | Open generic request validator
 PAPPLICATION026 | PApplication | Warning | Aggregate filter and validator
+PAPPLICATION027 | PApplication | Warning | Injected write repository parameter name
