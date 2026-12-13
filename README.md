@@ -55,6 +55,10 @@ warnings as errors, add this to `.editorconfig`.
 dotnet_analyzer_diagnostic.category-PApplication.severity = error
 ```
 
+For each `IReadModel` in a `.Application` project, the generator records the feature
+and final read folder in assembly metadata for downstream analyzers. Models under
+`<Feature>/Common/ReadModels` use `Common`. Keep all partial declarations in the same slice.
+
 Apply available fixes in the IDE or run `dotnet format analyzers` from the solution root.
 A type rename fix requires the source file to already have the target name. Use
 `dotnet format analyzers --verify-no-changes` to check for formatter changes and
