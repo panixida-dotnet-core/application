@@ -1,0 +1,64 @@
+using Microsoft.CodeAnalysis;
+
+using PANiXiDA.Core.Application.Shared;
+
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+
+internal sealed class PaginationContracts(IAssemblySymbol application, Compilation compilation)
+{
+    private readonly INamedTypeSymbol? _paginationResult = application.GetTypeByMetadataName(ApplicationMetadataNames.PaginationResult);
+    private readonly INamedTypeSymbol? _readModel = application.GetTypeByMetadataName(ApplicationMetadataNames.ReadModel);
+    private readonly INamedTypeSymbol? _task = compilation.GetTypeByMetadataName(ApplicationMetadataNames.Task);
+    private readonly INamedTypeSymbol? _valueTask = compilation.GetTypeByMetadataName(ApplicationMetadataNames.ValueTask);
+    private readonly INamedTypeSymbol? _result = compilation.GetTypeByMetadataName(ApplicationMetadataNames.Result);
+
+    internal INamedTypeSymbol? Parameters { get; } = application.GetTypeByMetadataName(ApplicationMetadataNames.PaginationParameters);
+
+    internal bool HasPaginationParameters(ITypeSymbol type)
+    {
+        return GetProperties(type).Any(property => property.RefKind == RefKind.None && ApplicationSymbolFacts.Same(property.Type, Parameters));
+    }
+
+    internal bool? IsPaginatedResult(ITypeSymbol type)
+    {
+        while (type is INamedTypeSymbol { IsGenericType: true, TypeKind: not TypeKind.Error } named)
+        {
+            var definition = named.OriginalDefinition;
+            if (ApplicationSymbolFacts.Same(definition, _paginationResult))
+            {
+                return true;
+            }
+
+            if (!ApplicationSymbolFacts.Same(definition, _task) && !ApplicationSymbolFacts.Same(definition, _valueTask)
+                && !ApplicationSymbolFacts.Same(definition, _result))
+            {
+                return false;
+            }
+
+            type = named.TypeArguments[0];
+        }
+
+        return type.TypeKind == TypeKind.Error ? null : HasReadModelPage(type);
+    }
+
+    private bool HasReadModelPage(ITypeSymbol type)
+    {
+        return IsReadModel(type) && GetProperties(type).Count(property =>
+            !property.IsStatic && property.RefKind == RefKind.None
+            && ApplicationSymbolFacts.Same(property.Type.OriginalDefinition, _paginationResult)) == 1;
+    }
+
+    private bool IsReadModel(ITypeSymbol type)
+    {
+        return type is ITypeParameterSymbol
+            ? _readModel is not null && compilation.ClassifyCommonConversion(type, _readModel).IsImplicit
+            : ApplicationSymbolFacts.Implements(type, _readModel);
+    }
+
+    private static IEnumerable<IPropertySymbol> GetProperties(ITypeSymbol type)
+    {
+        var owner = type as INamedTypeSymbol ?? (type as ITypeParameterSymbol)?.ConstraintTypes
+            .OfType<INamedTypeSymbol>().FirstOrDefault(constraint => constraint.TypeKind == TypeKind.Class);
+        return owner is null ? [] : QueryProperties.GetPublicProperties(owner);
+    }
+}

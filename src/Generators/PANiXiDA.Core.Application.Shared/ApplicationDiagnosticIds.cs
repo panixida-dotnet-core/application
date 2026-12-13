@@ -29,4 +29,7 @@ internal static class ApplicationDiagnosticIds
     internal const string OpenRequestValidator = "PAPPLICATION025";
     internal const string AggregateFilter = "PAPPLICATION026";
     internal const string InjectedWriteRepositoryName = "PAPPLICATION027";
+    internal const string DirectCommandConstraint = "PAPPLICATION028";
+    internal const string QueryPaginationPair = "PAPPLICATION029";
+    internal const string QueryHandlerPaginationPair = "PAPPLICATION030";
 }

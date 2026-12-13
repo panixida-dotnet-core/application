@@ -29,3 +29,6 @@ PAPPLICATION024 | PApplication | Warning | Read repository by-reference result
 PAPPLICATION025 | PApplication | Warning | Open generic request validator
 PAPPLICATION026 | PApplication | Warning | Aggregate filter and validator
 PAPPLICATION027 | PApplication | Warning | Injected write repository parameter name
+PAPPLICATION028 | PApplication | Warning | Direct FluentValidation constraints in command validator files
+PAPPLICATION029 | PApplication | Warning | Query pagination parameter and result pair
+PAPPLICATION030 | PApplication | Warning | Query handler pagination parameter and result pair

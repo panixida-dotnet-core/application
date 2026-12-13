@@ -6,11 +6,14 @@ internal static class ApplicationMetadataNames
     internal const string QueryingNamespace = ApplicationNamespace + ".Querying";
     internal const string MediatorNamespace = ApplicationNamespace + ".Messaging.Mediator";
     internal const string Query = MediatorNamespace + ".Contracts.IQuery`1";
+    internal const string QueryHandler = MediatorNamespace + ".Handlers.IQueryHandler`2";
     internal const string PaginationParameters = QueryingNamespace + ".Pagination.PaginationParameters";
+    internal const string PaginationResult = QueryingNamespace + ".Pagination.PaginationResult`1";
     internal const string SortingParameters = QueryingNamespace + ".Sorting.SortingParameters";
     internal const string ReadRepository = ApplicationNamespace + ".Persistence.IReadRepository`1";
     internal const string ReadModel = QueryingNamespace + ".IReadModel";
     internal const string SortingParametersValidator = QueryingNamespace + ".Sorting.SortingParametersValidator";
+    internal const string Result = "PANiXiDA.Core.ResultPattern.Result`1";
 
     internal const string SystemNamespace = "System";
     internal const string SystemNamespacePrefix = SystemNamespace + NamespaceSeparator;
@@ -19,6 +22,8 @@ internal static class ApplicationMetadataNames
     internal const string DateOnly = SystemNamespacePrefix + "DateOnly";
     internal const string TimeOnly = SystemNamespacePrefix + "TimeOnly";
     internal const string TimeSpan = SystemNamespacePrefix + "TimeSpan";
+    internal const string Task = SystemNamespacePrefix + "Threading.Tasks.Task`1";
+    internal const string ValueTask = SystemNamespacePrefix + "Threading.Tasks.ValueTask`1";
 
     internal const string NamespaceSeparator = ".";
     internal const string GlobalNamespacePrefix = "global::";

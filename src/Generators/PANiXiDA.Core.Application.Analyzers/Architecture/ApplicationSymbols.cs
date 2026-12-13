@@ -13,7 +13,6 @@ internal sealed class ApplicationSymbols(Compilation compilation)
     private const string MediatorNamespace = ApplicationMetadataNames.MediatorNamespace;
     private const string CommandName = MediatorNamespace + ".Contracts.ICommand`1";
     private const string CommandHandlerName = MediatorNamespace + ".Handlers.ICommandHandler`2";
-    private const string QueryHandlerName = MediatorNamespace + ".Handlers.IQueryHandler`2";
     private const string EventHandlerName = ApplicationMetadataNames.ApplicationNamespace + ".Messaging.EventBus.Handlers.IEventHandler`1";
     private const string ValidatorName = "FluentValidation.IValidator`1";
     private const string AbstractValidatorName = "FluentValidation.AbstractValidator`1";
@@ -24,7 +23,7 @@ internal sealed class ApplicationSymbols(Compilation compilation)
     internal INamedTypeSymbol? Command { get; } = compilation.GetTypeByMetadataName(CommandName);
     internal INamedTypeSymbol? Query { get; } = compilation.GetTypeByMetadataName(ApplicationMetadataNames.Query);
     internal INamedTypeSymbol? CommandHandler { get; } = compilation.GetTypeByMetadataName(CommandHandlerName);
-    internal INamedTypeSymbol? QueryHandler { get; } = compilation.GetTypeByMetadataName(QueryHandlerName);
+    internal INamedTypeSymbol? QueryHandler { get; } = compilation.GetTypeByMetadataName(ApplicationMetadataNames.QueryHandler);
     internal INamedTypeSymbol? EventHandler { get; } = compilation.GetTypeByMetadataName(EventHandlerName);
     internal INamedTypeSymbol? Validator { get; } = compilation.GetTypeByMetadataName(ValidatorName);
     internal INamedTypeSymbol? AbstractValidator { get; } = compilation.GetTypeByMetadataName(AbstractValidatorName);
