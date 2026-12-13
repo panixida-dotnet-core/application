@@ -27,14 +27,16 @@ public sealed partial class QueryingConventionAnalyzer
         }
 
         var pagination = declarations.PaginationPairs;
-        var mismatches = handler.AllInterfaces.Where(contract => ApplicationSymbolFacts.Same(contract.OriginalDefinition, declarations.QueryHandler)
-            && contract.TypeArguments[0].TypeKind != TypeKind.Error
-            && pagination.IsPaginatedResult(contract.TypeArguments[1]) is { } hasResult
-            && pagination.HasPaginationParameters(contract.TypeArguments[0]) != hasResult);
-        foreach (var contract in mismatches)
+        var mismatches = handler.AllInterfaces
+            .Where(contract => ApplicationSymbolFacts.Same(contract.OriginalDefinition, declarations.QueryHandler))
+            .Select(contract => contract.TypeArguments)
+            .Where(arguments => arguments[0].TypeKind != TypeKind.Error
+                && pagination.IsPaginatedResult(arguments[1]) is { } hasResult
+                && pagination.HasPaginationParameters(arguments[0]) != hasResult);
+        foreach (var arguments in mismatches)
         {
             context.ReportDiagnostic(Diagnostic.Create(QueryingRules.HandlerPagination, handler.Locations[0],
-                handler, contract.TypeArguments[0], contract.TypeArguments[1]));
+                handler, arguments[0], arguments[1]));
         }
     }
 }

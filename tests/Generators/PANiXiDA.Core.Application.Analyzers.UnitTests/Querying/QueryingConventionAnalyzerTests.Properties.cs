@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Reflection;
 
 using Microsoft.CodeAnalysis;
@@ -35,7 +34,7 @@ public sealed partial class QueryingConventionAnalyzerTests
             internal sealed record Unrelated(PaginationParameters Page);
             """);
 
-        diagnostics = diagnostics.Where(diagnostic => diagnostic.Id != QueryPagination).ToImmutableArray();
+        diagnostics = [.. diagnostics.Where(diagnostic => diagnostic.Id != QueryPagination)];
         diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe([PropertyName, PropertyName, QuerySorting]);
         diagnostics.Count(diagnostic => diagnostic.GetMessage().Contains("WrongNames", StringComparison.Ordinal)).ShouldBe(2);
         diagnostics.Single(diagnostic => diagnostic.Id == QuerySorting).GetMessage().ShouldContain("HiddenSorting");
@@ -82,7 +81,7 @@ public sealed partial class QueryingConventionAnalyzerTests
             internal sealed record Generated(PaginationParameters Page) : IQuery<Result>;
             """, "Example.Contracts");
 
-        diagnostics = diagnostics.Where(diagnostic => diagnostic.Id != QueryPagination).ToImmutableArray();
+        diagnostics = [.. diagnostics.Where(diagnostic => diagnostic.Id != QueryPagination)];
         diagnostics.Select(diagnostic => diagnostic.Id).Order()
             .ShouldBe([PropertyName, PropertyName, PropertyName, QuerySorting, QuerySorting]);
         diagnostics.Count(diagnostic => diagnostic.GetMessage().Contains("Inherited", StringComparison.Ordinal)).ShouldBe(2);
