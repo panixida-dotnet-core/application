@@ -90,6 +90,15 @@ public sealed partial class QueryingConventionAnalyzerTests
             {
                 public abstract Task<Result> HandleAsync(PagedQuery query, CancellationToken token);
             }
+            public sealed class ByReferenceQuery : IQuery<Result>
+            {
+                private PaginationParameters _page = new();
+                public ref PaginationParameters PaginationParameters => ref _page;
+            }
+            public sealed class ByReferenceHandler : IQueryHandler<ByReferenceQuery, Result>
+            {
+                public Task<Result> HandleAsync(ByReferenceQuery query, CancellationToken token) => throw new NotImplementedException();
+            }
             """, projectName: "Example.Presentation");
 
         diagnostics.ShouldAllBe(item => item.Id == HandlerPagination);
@@ -148,8 +157,24 @@ public sealed partial class QueryingConventionAnalyzerTests
             });
         pagination.IsPaginatedResult(compilation.GetTypeByMetadataName("Constrained`1")!.TypeParameters[0]).ShouldBe(true);
         pagination.IsPaginatedResult(compilation.GetTypeByMetadataName("Unconstrained`1")!.TypeParameters[0]).ShouldBe(false);
+        pagination.HasPaginationParameters(compilation.CreateArrayTypeSymbol(shapes)).ShouldBeFalse();
         new PaginationContracts(compilation.Assembly, compilation)
             .IsPaginatedResult(compilation.GetTypeByMetadataName("Constrained`1")!.TypeParameters[0]).ShouldBe(false);
+    }
+
+    [Fact(DisplayName = "Incomplete query result types are left to compiler diagnostics")]
+    public async Task Analyze_UnresolvedPaginationResult_DoesNotReportASecondaryDiagnostic()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var document = workspace.AddDocument(project, "Incomplete.cs", PaginationUsings + """
+            public sealed record Incomplete(PaginationParameters PaginationParameters, SortingParameters SortingParameters)
+                : IQuery<Result<MissingPage>>;
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project, new QueryingConventionAnalyzer());
+
+        diagnostics.ShouldBeEmpty();
     }
 
     [Fact(DisplayName = "Generated queries and handlers are checked in the compilation that receives them")]
