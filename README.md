@@ -60,9 +60,6 @@ A type rename fix requires the source file to already have the target name. Use
 `dotnet format analyzers --verify-no-changes` to check for formatter changes and
 `dotnet build` to enforce diagnostics configured as errors.
 
-Command validator files are checked for direct FluentValidation constraints. Queries and
-query handlers are checked for matching page parameters and results.
-
 ## Basic Usage
 
 `Microsoft.Extensions.Logging.Abstractions` is a transitive dependency, so application
