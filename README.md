@@ -60,10 +60,6 @@ A type rename fix requires the source file to already have the target name. Use
 `dotnet format analyzers --verify-no-changes` to check for formatter changes and
 `dotnet build` to enforce diagnostics configured as errors.
 
-`PAPPLICATION031` checks that public instance methods and explicit interface implementations
-on read repositories pair `PaginationParameters` with `PaginationResult<T>`. The result can
-be wrapped in `Task<T>`, `ValueTask<T>`, or `Result<T>`.
-
 ## Basic Usage
 
 `Microsoft.Extensions.Logging.Abstractions` is a transitive dependency, so application
