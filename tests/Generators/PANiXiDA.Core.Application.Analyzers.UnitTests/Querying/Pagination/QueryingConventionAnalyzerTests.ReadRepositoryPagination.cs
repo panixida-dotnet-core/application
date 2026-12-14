@@ -116,11 +116,30 @@ public sealed partial class QueryingConventionAnalyzerTests
                 Other.PaginationResult<int> FakeResult(PaginationParameters paginationParameters, SortingParameters sortingParameters);
                 Other.Task<PaginationResult<int>> FakeWrapper(PaginationParameters paginationParameters, SortingParameters sortingParameters);
             }
+
+            namespace System.Threading.Tasks
+            {
+                public sealed class Task<T>;
+                public readonly struct ValueTask<T>;
+            }
+
+            namespace PANiXiDA.Core.ResultPattern
+            {
+                public sealed class Result<T>;
+            }
+
+            public interface IShadowedWrapperRepository : IReadRepository<Guid>
+            {
+                Task<PaginationResult<int>> FakePlatformTask(PaginationParameters paginationParameters, SortingParameters sortingParameters);
+                ValueTask<PaginationResult<int>> FakePlatformValueTask(PaginationParameters paginationParameters, SortingParameters sortingParameters);
+                Result<PaginationResult<int>> FakeResultPattern(PaginationParameters paginationParameters, SortingParameters sortingParameters);
+            }
             """);
 
         diagnostics.ShouldAllBe(item => item.Id == ReadRepositoryPagination);
         diagnostics.Select(item => item.Location.SourceTree!.GetRoot(ApplicationWorkspace.CancellationToken)
-            .FindToken(item.Location.SourceSpan.Start).ValueText).Order(StringComparer.Ordinal).ShouldBe(["FakeParameter", "FakeResult", "FakeWrapper"]);
+            .FindToken(item.Location.SourceSpan.Start).ValueText).Order(StringComparer.Ordinal).ShouldBe(
+                ["FakeParameter", "FakePlatformTask", "FakePlatformValueTask", "FakeResult", "FakeResultPattern", "FakeWrapper"]);
     }
 
     [Fact(DisplayName = "The read repository rule checks generated and partial methods once")]
@@ -173,16 +192,19 @@ public sealed partial class QueryingConventionAnalyzerTests
     {
         using var stream = new MemoryStream();
         compilation.Emit(stream, cancellationToken: ApplicationWorkspace.CancellationToken).Success.ShouldBeTrue();
-        return Assembly.Load(stream.ToArray()).GetTypes()
-            .Where(type => !type.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false)
-                && type.GetInterfaces().Append(type).Any(contract => contract.IsGenericType
-                    && contract.GetGenericTypeDefinition() == typeof(IReadRepository<>)))
-            .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
-            .Where(method => (method.IsPublic || method.IsPrivate && method.IsFinal) && !method.IsSpecialName
-                && !method.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))
-            .Where(method => method.GetParameters().Any(parameter => parameter.ParameterType == typeof(PaginationParameters))
-                != IsReflectedPaginationResult(method.ReturnType))
-            .Select(method => method.Name.Split('.').Last()).Order(StringComparer.Ordinal).ToArray();
+        return
+        [
+            .. Assembly.Load(stream.ToArray()).GetTypes()
+                .Where(type => !type.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false)
+                    && type.GetInterfaces().Append(type).Any(contract => contract.IsGenericType
+                        && contract.GetGenericTypeDefinition() == typeof(IReadRepository<>)))
+                .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+                .Where(method => (method.IsPublic || method.IsPrivate && method.IsFinal) && !method.IsSpecialName
+                    && !method.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))
+                .Where(method => method.GetParameters().Any(parameter => parameter.ParameterType == typeof(PaginationParameters))
+                    != IsReflectedPaginationResult(method.ReturnType))
+                .Select(method => method.Name.Split('.').Last()).Order(StringComparer.Ordinal)
+        ];
     }
 
     private static bool IsReflectedPaginationResult(Type type)
