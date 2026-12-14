@@ -32,4 +32,5 @@ internal static class ApplicationDiagnosticIds
     internal const string DirectCommandConstraint = "PAPPLICATION028";
     internal const string QueryPaginationPair = "PAPPLICATION029";
     internal const string QueryHandlerPaginationPair = "PAPPLICATION030";
+    internal const string ReadRepositoryPaginationPair = "PAPPLICATION031";
 }

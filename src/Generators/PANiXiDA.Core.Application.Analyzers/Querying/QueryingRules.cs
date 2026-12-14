@@ -20,6 +20,8 @@ internal static class QueryingRules
     private const string QueryPaginationMessage = "Query '{0}' must pair a public PaginationParameters property with a paginated result in '{1}'";
     private const string HandlerPaginationTitle = "Pair query handler pagination parameters and results";
     private const string HandlerPaginationMessage = "Query handler '{0}' must pair a public PaginationParameters property on '{1}' with a paginated result '{2}'";
+    private const string ReadRepositoryPaginationTitle = "Pair read repository pagination parameters and results";
+    private const string ReadRepositoryPaginationMessage = "Read repository method '{0}' must pair a PaginationParameters parameter with a PaginationResult<T> result";
 
     internal static readonly DiagnosticDescriptor ParameterName = Create(
         ApplicationDiagnosticIds.QueryingParameterName, ParameterNameTitle, ParameterNameMessage);
@@ -33,9 +35,11 @@ internal static class QueryingRules
         ApplicationDiagnosticIds.QueryPaginationPair, QueryPaginationTitle, QueryPaginationMessage);
     internal static readonly DiagnosticDescriptor HandlerPagination = Create(
         ApplicationDiagnosticIds.QueryHandlerPaginationPair, HandlerPaginationTitle, HandlerPaginationMessage);
+    internal static readonly DiagnosticDescriptor ReadRepositoryPagination = Create(
+        ApplicationDiagnosticIds.ReadRepositoryPaginationPair, ReadRepositoryPaginationTitle, ReadRepositoryPaginationMessage);
 
     internal static ImmutableArray<DiagnosticDescriptor> All { get; } =
-        [ParameterName, PropertyName, MethodSorting, QuerySorting, QueryPagination, HandlerPagination];
+        [ParameterName, PropertyName, MethodSorting, QuerySorting, QueryPagination, HandlerPagination, ReadRepositoryPagination];
 
     private static DiagnosticDescriptor Create(string id, string title, string message)
     {

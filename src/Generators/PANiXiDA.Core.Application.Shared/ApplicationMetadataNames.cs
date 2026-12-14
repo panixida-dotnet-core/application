@@ -13,7 +13,8 @@ internal static class ApplicationMetadataNames
     internal const string ReadRepository = ApplicationNamespace + ".Persistence.IReadRepository`1";
     internal const string ReadModel = QueryingNamespace + ".IReadModel";
     internal const string SortingParametersValidator = QueryingNamespace + ".Sorting.SortingParametersValidator";
-    internal const string Result = "PANiXiDA.Core.ResultPattern.Result`1";
+    internal const string ResultPatternAssembly = "PANiXiDA.Core.ResultPattern";
+    internal const string Result = ResultPatternAssembly + ".Result`1";
 
     internal const string SystemNamespace = "System";
     internal const string SystemNamespacePrefix = SystemNamespace + NamespaceSeparator;

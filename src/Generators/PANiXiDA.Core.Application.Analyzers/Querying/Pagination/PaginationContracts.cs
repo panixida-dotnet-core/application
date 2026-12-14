@@ -8,9 +8,10 @@ internal sealed class PaginationContracts(IAssemblySymbol application, Compilati
 {
     private readonly INamedTypeSymbol? _paginationResult = application.GetTypeByMetadataName(ApplicationMetadataNames.PaginationResult);
     private readonly INamedTypeSymbol? _readModel = application.GetTypeByMetadataName(ApplicationMetadataNames.ReadModel);
-    private readonly INamedTypeSymbol? _task = compilation.GetTypeByMetadataName(ApplicationMetadataNames.Task);
-    private readonly INamedTypeSymbol? _valueTask = compilation.GetTypeByMetadataName(ApplicationMetadataNames.ValueTask);
-    private readonly INamedTypeSymbol? _result = compilation.GetTypeByMetadataName(ApplicationMetadataNames.Result);
+    private readonly INamedTypeSymbol? _task = GetRuntimeType(compilation, ApplicationMetadataNames.Task);
+    private readonly INamedTypeSymbol? _valueTask = GetRuntimeType(compilation, ApplicationMetadataNames.ValueTask);
+    private readonly INamedTypeSymbol? _result = compilation.GetTypesByMetadataName(ApplicationMetadataNames.Result)
+        .FirstOrDefault(type => type.ContainingAssembly.Name == ApplicationMetadataNames.ResultPatternAssembly);
 
     internal INamedTypeSymbol? Parameters { get; } = application.GetTypeByMetadataName(ApplicationMetadataNames.PaginationParameters);
 
@@ -19,7 +20,7 @@ internal sealed class PaginationContracts(IAssemblySymbol application, Compilati
         return GetProperties(type).Any(property => property.RefKind == RefKind.None && ApplicationSymbolFacts.Same(property.Type, Parameters));
     }
 
-    internal bool? IsPaginatedResult(ITypeSymbol type)
+    internal bool? IsPaginatedResult(ITypeSymbol type, bool allowReadModelEnvelope = true)
     {
         while (type is INamedTypeSymbol { IsGenericType: true, TypeKind: not TypeKind.Error } named)
         {
@@ -38,7 +39,7 @@ internal sealed class PaginationContracts(IAssemblySymbol application, Compilati
             type = named.TypeArguments[0];
         }
 
-        return type.TypeKind == TypeKind.Error ? null : HasReadModelPage(type);
+        return type.TypeKind == TypeKind.Error ? null : allowReadModelEnvelope && HasReadModelPage(type);
     }
 
     private bool HasReadModelPage(ITypeSymbol type)
@@ -60,5 +61,12 @@ internal sealed class PaginationContracts(IAssemblySymbol application, Compilati
         var owner = type as INamedTypeSymbol ?? (type as ITypeParameterSymbol)?.ConstraintTypes
             .OfType<INamedTypeSymbol>().FirstOrDefault(constraint => constraint.TypeKind == TypeKind.Class);
         return owner is null ? [] : QueryProperties.GetPublicProperties(owner);
+    }
+
+    private static INamedTypeSymbol? GetRuntimeType(Compilation compilation, string metadataName)
+    {
+        var runtime = compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
+        return compilation.GetTypesByMetadataName(metadataName)
+            .FirstOrDefault(type => SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, runtime));
     }
 }

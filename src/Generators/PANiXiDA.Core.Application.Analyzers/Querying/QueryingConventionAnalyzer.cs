@@ -52,10 +52,11 @@ public sealed partial class QueryingConventionAnalyzer : DiagnosticAnalyzer
         var type = (INamedTypeSymbol)context.Symbol;
         if (!type.GetAttributes().Any(attribute => ApplicationSymbolFacts.Same(attribute.AttributeClass, declarations.CompilerGenerated)))
         {
+            var isReadRepository = ApplicationSymbolFacts.Implements(type, declarations.ReadRepository);
             var methods = type.GetMembers().OfType<IMethodSymbol>().Where(method => IsAnalyzedMethod(method, declarations));
             foreach (var method in methods)
             {
-                AnalyzeMethod(context, method, declarations);
+                AnalyzeMethod(context, method, declarations, isReadRepository);
             }
         }
 
@@ -78,7 +79,8 @@ public sealed partial class QueryingConventionAnalyzer : DiagnosticAnalyzer
                 || ApplicationSymbolFacts.Same(attribute.AttributeClass, declarations.SpecialName));
     }
 
-    private static void AnalyzeMethod(SymbolAnalysisContext context, IMethodSymbol method, QueryingTypes declarations)
+    private static void AnalyzeMethod(SymbolAnalysisContext context, IMethodSymbol method, QueryingTypes declarations,
+        bool isReadRepository)
     {
         IParameterSymbol? pagination = null;
         var hasSorting = false;
@@ -115,6 +117,11 @@ public sealed partial class QueryingConventionAnalyzer : DiagnosticAnalyzer
         if (pagination is not null && !hasSorting)
         {
             context.ReportDiagnostic(Diagnostic.Create(QueryingRules.MethodSorting, pagination.Locations[0], method.Name));
+        }
+
+        if (isReadRepository)
+        {
+            AnalyzeReadRepositoryPagination(context, method, declarations.PaginationPairs, pagination is not null);
         }
     }
 
@@ -166,6 +173,7 @@ public sealed partial class QueryingConventionAnalyzer : DiagnosticAnalyzer
         internal INamedTypeSymbol? Sorting { get; } = assembly.GetTypeByMetadataName(ApplicationMetadataNames.SortingParameters);
         internal INamedTypeSymbol? Query { get; } = assembly.GetTypeByMetadataName(ApplicationMetadataNames.Query);
         internal INamedTypeSymbol? QueryHandler { get; } = assembly.GetTypeByMetadataName(ApplicationMetadataNames.QueryHandler);
+        internal INamedTypeSymbol? ReadRepository { get; } = assembly.GetTypeByMetadataName(ApplicationMetadataNames.ReadRepository);
         internal INamedTypeSymbol? CompilerGenerated { get; } = compilation.GetTypeByMetadataName(CompilerGeneratedAttribute);
         internal INamedTypeSymbol? SpecialName { get; } = compilation.GetTypeByMetadataName(SpecialNameAttribute);
     }
