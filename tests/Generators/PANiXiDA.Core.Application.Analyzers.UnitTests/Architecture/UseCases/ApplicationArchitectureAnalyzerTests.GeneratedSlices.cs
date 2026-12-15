@@ -146,18 +146,7 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
             public abstract partial class LoadHandler<TValue>;
             """);
         var root = Path.Combine(Path.GetTempPath(), project.Name);
-        var metadata = $$"""
-            is_global = true
-            {{ApplicationSourceFiles.CompileInputsOption}} = true
-
-            [{{wrongFile.FilePath!.Replace('\\', '/')}}]
-            {{ApplicationSourceFiles.CompileExtensionOption}} = .cs
-
-            [{{handler.FilePath!.Replace('\\', '/')}}]
-            {{ApplicationSourceFiles.CompileExtensionOption}} = .cs
-            """;
-        var configured = handler.Project.AddAnalyzerConfigDocument("CompileInputs.globalconfig", SourceText.From(metadata),
-            filePath: Path.Combine(root, "CompileInputs.globalconfig")).Project;
+        var configured = WithCompileInputs(handler.Project, wrongFile, handler);
         var source = OpenGeneratedSlice + "\nnamespace Example.Application.Items.Abstractions { public interface IPort; }";
         source = source.Replace("namespace Example.Application.Items.Write.Load;", "namespace Example.Application.Items.Write.Load {", StringComparison.Ordinal)
             .Replace("abstract class LoadHandler", "abstract partial class LoadHandler", StringComparison.Ordinal)
@@ -168,6 +157,41 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
         var diagnostic = diagnostics.ShouldHaveSingleItem();
         diagnostic.Id.ShouldBe("PAPPLICATION012");
         diagnostic.Location.SourceTree!.FilePath.ShouldBe(wrongFile.FilePath);
+    }
+
+    [Fact(DisplayName = "A synthetic request path never supplies a namespace fix for an authored handler")]
+    public async Task Analyze_UsesTheRequestNamespace_When_TheVirtualPathPointsToTheHandlerFolder()
+    {
+        using var workspace = new ApplicationWorkspace();
+        var project = workspace.AddProject("Example.Application");
+        var handler = workspace.AddDocument(project, "Items/Write/Load/Generator/Feature/LoadHandler.cs", """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Example.Application.Items.Write.Load;
+            using PANiXiDA.Core.Application.Messaging.Mediator.Handlers;
+            using PANiXiDA.Core.ResultPattern;
+            namespace Example.Application.Items.Write.Load.Wrong;
+            public abstract class LoadHandler<T> : ICommandHandler<LoadCommand<T>, Result>
+            {
+                public abstract Task<Result> HandleAsync(LoadCommand<T> request, CancellationToken cancellationToken);
+            }
+            """);
+        var configured = WithCompileInputs(handler.Project, handler);
+        var generatedPath = Path.Combine(Path.GetDirectoryName(handler.FilePath!)!, "VirtualSource.g.cs");
+        const string generated = """
+            using FluentValidation;
+            using PANiXiDA.Core.Application.Messaging.Mediator.Contracts;
+            using PANiXiDA.Core.ResultPattern;
+            namespace Example.Application.Items.Write.Load;
+            public abstract record LoadCommand<T> : ICommand<Result>;
+            public abstract class LoadCommandValidator<T> : AbstractValidator<LoadCommand<T>>;
+            """;
+
+        var diagnostics = await AnalyzeWithGeneratorAsync(configured, generated, virtualFilePath: generatedPath);
+
+        var diagnostic = diagnostics.ShouldHaveSingleItem();
+        diagnostic.Id.ShouldBe("PAPPLICATION011");
+        diagnostic.Properties["ExpectedNamespace"].ShouldBeNull();
     }
 
     [Fact(DisplayName = "Generated trees in the intermediate directory need no canonical project files without MSBuild metadata")]
@@ -197,15 +221,30 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
             && diagnostic.Properties.ContainsKey("GeneratedCode"));
     }
 
+    private static Project WithCompileInputs(Project project, params Document[] inputs)
+    {
+        var sections = inputs.Select(document =>
+            $"[{document.FilePath!.Replace('\\', '/')}]\n{ApplicationSourceFiles.CompileExtensionOption} = .cs");
+        var metadata = $"is_global = true\n{ApplicationSourceFiles.CompileInputsOption} = true\n\n" + string.Join("\n\n", sections);
+        return project.AddAnalyzerConfigDocument("CompileInputs.globalconfig", SourceText.From(metadata),
+            filePath: Path.Combine(Path.GetTempPath(), project.Name, "CompileInputs.globalconfig")).Project;
+    }
+
     private static async Task<Diagnostic[]> AnalyzeWithGeneratorAsync(Project project, string source, string? outputDirectory = null,
-        string hint = "SliceFixtures.g.cs")
+        string hint = "SliceFixtures.g.cs", string? virtualFilePath = null)
     {
         var cancellationToken = ApplicationWorkspace.CancellationToken;
         var compilation = await project.GetCompilationAsync(cancellationToken);
         var driver = CSharpGeneratorDriver.Create([new SliceFixtureGenerator(source, hint).AsSourceGenerator()],
             parseOptions: (CSharpParseOptions)project.ParseOptions!,
             driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, false, outputDirectory));
-        driver.RunGeneratorsAndUpdateCompilation(compilation!, out var generated, out var generatorDiagnostics, cancellationToken);
+        var run = driver.RunGeneratorsAndUpdateCompilation(compilation!, out var generated, out var generatorDiagnostics, cancellationToken);
+        if (virtualFilePath is not null)
+        {
+            var tree = run.GetRunResult().GeneratedTrees.Single();
+            generated = generated.ReplaceSyntaxTree(tree, tree.WithFilePath(virtualFilePath));
+        }
+
         generatorDiagnostics.ShouldBeEmpty();
         generated.GetDiagnostics(cancellationToken).ShouldNotContain(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
         return (await generated.WithAnalyzers([new ApplicationArchitectureAnalyzer()], project.AnalyzerOptions)

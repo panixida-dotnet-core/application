@@ -98,8 +98,9 @@ public sealed partial class ApplicationArchitectureAnalyzer
             }
 
             var requestTree = UseCaseLocation(request).SourceTree!;
-            var targetNamespace = _layout.NamespaceFromFile(requestTree, folders => ApplicationLayout.IsUseCase(folders, expected.Role))
-                ?? currentNamespace;
+            var targetNamespace = HasUseCaseFilePath(requestTree)
+                ? _layout.NamespaceFromFile(requestTree, folders => ApplicationLayout.IsUseCase(folders, expected.Role)) ?? currentNamespace
+                : currentNamespace;
             var expectedNamespace = fix.CanFix && _layout.NamespaceFromFile(location.SourceTree!, _ => true) == targetNamespace
                 ? targetNamespace : null;
             ReportSourceFix(context, part, ApplicationRules.UseCaseParts, location, fix.Name, expectedNamespace, request,
