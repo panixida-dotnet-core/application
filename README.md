@@ -60,10 +60,6 @@ A type rename fix requires the source file to already have the target name. Use
 `dotnet format analyzers --verify-no-changes` to check for formatter changes and
 `dotnet build` to enforce diagnostics configured as errors.
 
-Use case checks include abstract and open generic participants in the current Application
-assembly. Handwritten `Abstractions` declarations in the compilation must have a matching
-namespace and filename and be interfaces, non-static abstract classes, or delegates.
-
 ## Basic Usage
 
 `Microsoft.Extensions.Logging.Abstractions` is a transitive dependency, so application
