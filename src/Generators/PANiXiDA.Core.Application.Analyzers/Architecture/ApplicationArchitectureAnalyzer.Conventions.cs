@@ -53,14 +53,11 @@ public sealed partial class ApplicationArchitectureAnalyzer
             if (requestRole is not null)
             {
                 var requestName = AnalyzeSuffix(context, type, location, requestRole);
-                if (!type.IsAbstract && type.TypeKind != TypeKind.Interface)
-                {
-                    AnalyzeUseCase(context, type, location, requestName, requestRole);
-                }
+                AnalyzeUseCase(context, type, location, requestName, requestRole);
             }
 
             AnalyzeModels(context, type, location, isReadModel);
-            AnalyzeLocation(context, type, location, requestRole, isReadModel);
+            AnalyzeFeatureLocations(context, type, location, _layout.NamespaceFolders(type), requestRole, isReadModel);
             if (type.TypeKind == TypeKind.Interface)
             {
                 var repositories = ApplicationSymbols.Contracts(type, _symbols.ReadRepository).ToArray();
@@ -109,10 +106,16 @@ public sealed partial class ApplicationArchitectureAnalyzer
         private static void ReportFix(SymbolAnalysisContext context, DiagnosticDescriptor rule, Location location,
             string? expectedName, string? expectedNamespace, params object[] arguments)
         {
+            context.ReportDiagnostic(CreateFixDiagnostic(rule, location, expectedName, expectedNamespace, arguments));
+        }
+
+        private static Diagnostic CreateFixDiagnostic(DiagnosticDescriptor rule, Location location,
+            string? expectedName, string? expectedNamespace, params object[] arguments)
+        {
             var properties = ImmutableDictionary<string, string?>.Empty
                 .Add(ApplicationDiagnosticProperties.ExpectedName, expectedName)
                 .Add(ApplicationDiagnosticProperties.ExpectedNamespace, expectedNamespace);
-            context.ReportDiagnostic(Diagnostic.Create(rule, location, properties, arguments));
+            return Diagnostic.Create(rule, location, properties, arguments);
         }
     }
 }

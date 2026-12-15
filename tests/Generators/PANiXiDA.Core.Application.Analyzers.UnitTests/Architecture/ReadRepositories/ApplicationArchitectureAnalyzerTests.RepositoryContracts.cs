@@ -49,9 +49,10 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
             public partial interface IItemsReadRepository : IReadRepository<Token>;
             """);
 
-        var diagnostic = (await ApplicationWorkspace.DiagnosticsAsync(declaration.Project)).ShouldHaveSingleItem();
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(declaration.Project);
 
-        diagnostic.Id.ShouldBe("PAPPLICATION006");
+        diagnostics.Select(item => item.Id).Order().ShouldBe(["PAPPLICATION006", "PAPPLICATION012"]);
+        var diagnostic = diagnostics.Single(item => item.Id == "PAPPLICATION006");
         diagnostic.Location.SourceTree!.FilePath.ShouldBe(declaration.FilePath);
         var text = await declaration.GetTextAsync(ApplicationWorkspace.CancellationToken);
         text.ToString(diagnostic.Location.SourceSpan).ShouldBe("Token");

@@ -12,6 +12,7 @@ internal sealed class ApplicationLayout(string assemblyName, string? projectDire
     internal const string QueryUseCasePath = $"{FeaturePathPrefix}{ReadFolder}/{UseCasePlaceholder}";
     internal const string CommandUseCasePath = $"{FeaturePathPrefix}({WriteFolder}|{RecurringFolder}|{DeferredFolder})/{UseCasePlaceholder}";
     internal const string ReadModelPath = $"{FeaturePathPrefix}<Operation>/{UseCasePlaceholder} or {FeaturePathPrefix}{CommonFolder}/{ReadModelsFolder}";
+    internal const string AbstractionsFolder = "Abstractions";
 
     private const string UseCasePlaceholder = "<UseCase>";
     private const string ReadFolder = "Read";
@@ -19,11 +20,12 @@ internal sealed class ApplicationLayout(string assemblyName, string? projectDire
     private const string RecurringFolder = "Recurring";
     private const string DeferredFolder = "Deferred";
     private const string ReadModelsFolder = "ReadModels";
-    private const string AbstractionsFolder = "Abstractions";
 
     private readonly string? _projectPrefix = string.IsNullOrWhiteSpace(projectDirectory)
         ? null
         : ApplicationFilePaths.Normalize(projectDirectory!).TrimEnd('/') + PathSeparator;
+
+    internal bool HasProjectDirectory => _projectPrefix is not null;
 
     internal string[]? NamespaceFolders(INamedTypeSymbol type)
     {
@@ -49,14 +51,15 @@ internal sealed class ApplicationLayout(string assemblyName, string? projectDire
         return [.. parts.Take(parts.Length - 1)];
     }
 
-    internal bool HasMatchingFile(INamedTypeSymbol type)
+    internal bool HasMatchingFile(INamedTypeSymbol type, bool requireProjectFile = false)
     {
         var folders = NamespaceFolders(type);
         return folders is not null && type.DeclaringSyntaxReferences.Any(reference =>
         {
             var source = SourceFolders(reference.SyntaxTree);
-            return source is null || (source.SequenceEqual(folders, StringComparer.Ordinal)
-                && ApplicationFilePaths.FileName(reference.SyntaxTree) == type.Name);
+            return source is null
+                ? !requireProjectFile || !HasProjectDirectory
+                : source.SequenceEqual(folders, StringComparer.Ordinal) && ApplicationFilePaths.FileName(reference.SyntaxTree) == type.Name;
         });
     }
 

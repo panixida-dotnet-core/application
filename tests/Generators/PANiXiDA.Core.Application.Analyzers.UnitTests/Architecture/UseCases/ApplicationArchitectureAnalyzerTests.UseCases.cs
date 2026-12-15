@@ -36,8 +36,8 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
         diagnostic.Properties["ExpectedName"].ShouldBe(expected);
     }
 
-    [Fact(DisplayName = "Abstract requests and derived request interfaces do not need their own use case parts")]
-    public async Task Analyze_RequiresParticipantsOnlyForConcreteRequests_When_RequestsShareAnAbstraction()
+    [Fact(DisplayName = "Concrete request participants do not also satisfy abstract requests and request interfaces")]
+    public async Task Analyze_ReportsMissingPartsOnAbstractRequests_When_RequestsShareAnAbstraction()
     {
         using var workspace = new ApplicationWorkspace();
         var project = workspace.AddProject("Example.Application");
@@ -75,11 +75,19 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
             public sealed class GetQueryValidator : AbstractValidator<GetQuery>;
             """);
 
-        (await ApplicationWorkspace.DiagnosticsAsync(document.Project)).ShouldBeEmpty();
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        diagnostics.Length.ShouldBe(4);
+        diagnostics.ShouldAllBe(diagnostic => diagnostic.Id == "PAPPLICATION011"
+            && diagnostic.GetMessage().Contains("found 0", StringComparison.Ordinal));
+        diagnostics.Select(diagnostic => Path.GetFileName(diagnostic.Location.SourceTree!.FilePath)).Order()
+            .ShouldBe(["BaseQuery.cs", "BaseQuery.cs", "ISharedQuery.cs", "ISharedQuery.cs"]);
     }
 
-    [Fact(DisplayName = "Local use case participants must have a single handler and validator")]
-    public async Task Analyze_ReportsMissingOrDuplicateParts_When_RequestsAreDeclared()
+    [Theory(DisplayName = "Local use case counts include abstract participants when they share the request contract")]
+    [InlineData(false, 2)]
+    [InlineData(true, 4)]
+    public async Task Analyze_ReportsMissingOrDuplicateParts_When_RequestsAreDeclared(bool hasAbstractHandlers, int handlerCount)
     {
         using var workspace = new ApplicationWorkspace();
         var project = workspace.AddProject("Example.Application");
@@ -88,17 +96,23 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
             namespace Example.Application;
             public sealed record OpenCommand : ICommand<PANiXiDA.Core.ResultPattern.Result>;
             """);
-        workspace.AddDocument(project, "OpenHandler.cs", """
+        var abstractHandlers = hasAbstractHandlers ? """
+            public interface ICommandContract : ICommandHandler<OpenCommand, PANiXiDA.Core.ResultPattern.Result>;
+            public abstract class BaseHandler : ICommandContract
+            {
+                public abstract Task<PANiXiDA.Core.ResultPattern.Result> HandleAsync(OpenCommand command, CancellationToken token);
+            }
+            """ : string.Empty;
+        workspace.AddDocument(project, "OpenHandler.cs", $$"""
             using System.Threading;
             using System.Threading.Tasks;
             using PANiXiDA.Core.Application.Messaging.Mediator.Handlers;
             namespace Example.Application;
-            public interface ICommandContract : ICommandHandler<OpenCommand, PANiXiDA.Core.ResultPattern.Result>;
-            public abstract class BaseHandler : ICommandContract
+            {{abstractHandlers}}
+            public class OpenHandler : ICommandHandler<OpenCommand, PANiXiDA.Core.ResultPattern.Result>
             {
                 public Task<PANiXiDA.Core.ResultPattern.Result> HandleAsync(OpenCommand command, CancellationToken token) => throw new System.NotImplementedException();
             }
-            public class OpenHandler : BaseHandler;
             """);
         var document = workspace.AddDocument(project, "AlternateHandler.cs", """
             using System.Threading;
@@ -115,8 +129,10 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
 
         diagnostics.Count(diagnostic => diagnostic.Id == "PAPPLICATION016").ShouldBe(2);
         diagnostics.Count(diagnostic => diagnostic.Id == "PAPPLICATION002").ShouldBe(1);
-        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PAPPLICATION011" && diagnostic.GetMessage().Contains("exactly one handler; found 2", StringComparison.Ordinal));
-        diagnostics.ShouldContain(diagnostic => diagnostic.Id == "PAPPLICATION011" && diagnostic.GetMessage().Contains("exactly one validator; found 0", StringComparison.Ordinal));
+        diagnostics.Count(diagnostic => diagnostic.Id == "PAPPLICATION011"
+            && diagnostic.GetMessage().Contains($"exactly one handler; found {handlerCount}", StringComparison.Ordinal)).ShouldBe(1);
+        diagnostics.Count(diagnostic => diagnostic.Id == "PAPPLICATION011"
+            && diagnostic.GetMessage().Contains("exactly one validator; found 0", StringComparison.Ordinal)).ShouldBe(1);
         diagnostics.ShouldNotContain(diagnostic => diagnostic.Id == "AD0001" || diagnostic.Severity == DiagnosticSeverity.Error);
     }
 }
