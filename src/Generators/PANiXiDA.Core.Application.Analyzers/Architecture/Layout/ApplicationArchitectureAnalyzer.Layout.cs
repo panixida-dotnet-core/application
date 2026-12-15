@@ -20,25 +20,6 @@ public sealed partial class ApplicationArchitectureAnalyzer
         private const string FactoriesFolder = "Factories";
         private const string MatchingFileSuffix = " and file";
 
-        private void AnalyzeLocation(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, string? requestRole, bool isReadModel)
-        {
-            var tree = location.SourceTree!;
-            var folders = _layout.NamespaceFolders(type);
-            AnalyzeFeatureLocations(context, type, location, folders, requestRole, isReadModel);
-
-            if (ApplicationLayout.HasAbstractions(folders) || ApplicationLayout.HasAbstractions(_layout.SourceFolders(tree)))
-            {
-                var allowed = type.TypeKind is TypeKind.Interface or TypeKind.Delegate || type.IsAbstract || type.IsStatic;
-                if (!allowed || !ApplicationLayout.HasAbstractions(folders) || !_layout.HasMatchingFile(type))
-                {
-                    var expectedNamespace = allowed && ApplicationFilePaths.FileName(tree) == type.Name
-                        ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder)
-                        : null;
-                    ReportFix(context, ApplicationRules.Abstractions, location, null, expectedNamespace, type);
-                }
-            }
-        }
-
         private void AnalyzeFeatureLocations(SymbolAnalysisContext context, INamedTypeSymbol type, Location location,
             string[]? folders, string? requestRole, bool isReadModel)
         {

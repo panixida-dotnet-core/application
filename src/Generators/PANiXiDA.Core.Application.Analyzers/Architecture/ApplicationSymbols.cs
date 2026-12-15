@@ -64,8 +64,9 @@ internal sealed class ApplicationSymbols(Compilation compilation)
         return ApplicationSymbolFacts.BaseTypes(type).Any(candidate => ApplicationSymbolFacts.Same(candidate.OriginalDefinition, SortingValidator));
     }
 
-    internal bool IsSliceValidator(INamedTypeSymbol type)
+    internal ITypeSymbol? SliceValidatorRequest(INamedTypeSymbol type)
     {
-        return ApplicationSymbolFacts.BaseTypes(type).Any(candidate => ApplicationSymbolFacts.Same(candidate.OriginalDefinition, AbstractValidator));
+        return ApplicationSymbolFacts.BaseTypes(type)
+            .FirstOrDefault(candidate => ApplicationSymbolFacts.Same(candidate.OriginalDefinition, AbstractValidator))?.TypeArguments[0];
     }
 }

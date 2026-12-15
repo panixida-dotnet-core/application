@@ -10,20 +10,41 @@ public sealed partial class ApplicationArchitectureAnalyzer
         private readonly CSharpCompilation _compilation;
         private readonly Dictionary<ITypeSymbol, List<Participant>> _handlers = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<ITypeSymbol, List<Participant>> _validators = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<ITypeSymbol, List<Participant>> _sliceValidators = new(SymbolEqualityComparer.Default);
 
         internal UseCaseParticipants(CSharpCompilation compilation, IEnumerable<INamedTypeSymbol> types, ApplicationSymbols symbols)
         {
             _compilation = compilation;
-            foreach (var type in types.Where(ApplicationSymbols.IsConcreteClass))
+            foreach (var type in types)
             {
-                Index(_handlers, type, symbols.RequestHandlers(type));
-                Index(_validators, type, ApplicationSymbols.Contracts(type, symbols.Validator));
+                IndexContracts(_handlers, type, symbols.RequestHandlers(type));
+                if (ApplicationSymbols.IsConcreteClass(type))
+                {
+                    IndexContracts(_validators, type, ApplicationSymbols.Contracts(type, symbols.Validator));
+                }
+
+                if (symbols.SliceValidatorRequest(type) is { } request)
+                {
+                    Index(_sliceValidators, type, request);
+                }
             }
         }
 
-        internal INamedTypeSymbol[] Handlers(ITypeSymbol request)
+        internal (bool UsesAbstractOrOpenTypes, INamedTypeSymbol[] Handlers, INamedTypeSymbol[] Validators) ForSlice(
+            INamedTypeSymbol request, ApplicationSymbols symbols)
         {
-            return Find(_handlers, request);
+            var handlers = Find(_handlers, request);
+            var sliceValidators = Find(_sliceValidators, request);
+            var localHandlers = handlers.Where(HasNamespace).ToArray();
+            var localValidators = sliceValidators.Where(HasNamespace).ToArray();
+            var isAbstractOrOpen = IsAbstractOrOpen;
+            if (IsAbstractOrOpen(request) || localHandlers.Any(isAbstractOrOpen) || localValidators.Any(isAbstractOrOpen))
+            {
+                return (true, localHandlers, localValidators);
+            }
+
+            return (false, handlers.Where(ApplicationSymbols.IsConcreteClass).ToArray(),
+                Validators(request).Where(type => symbols.SliceValidatorRequest(type) is not null).ToArray());
         }
 
         internal INamedTypeSymbol[] Validators(ITypeSymbol request)
@@ -55,20 +76,35 @@ public sealed partial class ApplicationArchitectureAnalyzer
             ];
         }
 
-        private static void Index(Dictionary<ITypeSymbol, List<Participant>> index, INamedTypeSymbol type,
+        private static bool HasNamespace(INamedTypeSymbol type)
+        {
+            return !type.ContainingNamespace.IsGlobalNamespace;
+        }
+
+        private static bool IsAbstractOrOpen(INamedTypeSymbol type)
+        {
+            return type.IsAbstract || type.TypeKind == TypeKind.Interface || RequestTypeMatcher.HasUnboundParameters(type);
+        }
+
+        private static void IndexContracts(Dictionary<ITypeSymbol, List<Participant>> index, INamedTypeSymbol type,
             IEnumerable<INamedTypeSymbol> contracts)
         {
             foreach (var request in contracts.Select(contract => contract.TypeArguments[0]).Distinct<ITypeSymbol>(SymbolEqualityComparer.Default))
             {
-                var definition = request.OriginalDefinition;
-                if (!index.TryGetValue(definition, out var participants))
-                {
-                    participants = [];
-                    index.Add(definition, participants);
-                }
-
-                participants.Add(new Participant(request, type));
+                Index(index, type, request);
             }
+        }
+
+        private static void Index(Dictionary<ITypeSymbol, List<Participant>> index, INamedTypeSymbol type, ITypeSymbol request)
+        {
+            var definition = request.OriginalDefinition;
+            if (!index.TryGetValue(definition, out var participants))
+            {
+                participants = [];
+                index.Add(definition, participants);
+            }
+
+            participants.Add(new Participant(request, type));
         }
 
         private sealed class Participant(ITypeSymbol request, INamedTypeSymbol type)

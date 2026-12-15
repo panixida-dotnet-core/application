@@ -25,22 +25,24 @@ public sealed partial class ApplicationArchitectureAnalyzer
             string requestName, string role)
         {
             var stem = requestName.Substring(0, requestName.Length - role.Length);
-            var handlers = _participants.Value.Handlers(request);
-            var validators = _participants.Value.Validators(request).Where(_symbols.IsSliceValidator).ToArray();
+            var (usesAbstractOrOpenTypes, handlers, validators) = _participants.Value.ForSlice(request, _symbols);
             var requestNamespace = request.ContainingNamespace.ToDisplayString();
             var targetNamespace = _layout.NamespaceFromFile(location.SourceTree!, folders => ApplicationLayout.IsUseCase(folders, role))
                 ?? requestNamespace;
-            AnalyzeParts(context, request, location, handlers, (HandlerLabel, HandlerSuffix, stem + HandlerSuffix), (requestNamespace, targetNamespace));
-            AnalyzeParts(context, request, location, validators, (ValidatorLabel, ValidatorSuffix, requestName + ValidatorSuffix), (requestNamespace, targetNamespace));
+            AnalyzeParts(context, request, location, handlers, (HandlerLabel, HandlerSuffix, stem + HandlerSuffix),
+                (requestNamespace, targetNamespace), usesAbstractOrOpenTypes);
+            AnalyzeParts(context, request, location, validators, (ValidatorLabel, ValidatorSuffix, requestName + ValidatorSuffix),
+                (requestNamespace, targetNamespace), usesAbstractOrOpenTypes);
 
-            if (!_layout.HasMatchingFile(request))
+            if (!_layout.HasMatchingFile(request, requireProjectFile: usesAbstractOrOpenTypes))
             {
                 Report(context, ApplicationRules.UseCaseParts, location, request, UseCaseFileRequirement);
             }
         }
 
         private void AnalyzeParts(SymbolAnalysisContext context, INamedTypeSymbol request, Location requestLocation,
-            INamedTypeSymbol[] parts, (string Label, string Suffix, string Name) expected, (string Current, string Target) namespaces)
+            INamedTypeSymbol[] parts, (string Label, string Suffix, string Name) expected, (string Current, string Target) namespaces,
+            bool usesAbstractOrOpenTypes)
         {
             if (parts.Length != 1)
             {
@@ -53,12 +55,12 @@ public sealed partial class ApplicationArchitectureAnalyzer
 
             foreach (var part in parts)
             {
-                AnalyzePart(context, request, part, parts.Length == 1, expected, namespaces);
+                AnalyzePart(context, request, part, parts.Length == 1, expected, namespaces, usesAbstractOrOpenTypes);
             }
         }
 
         private void AnalyzePart(SymbolAnalysisContext context, INamedTypeSymbol request, INamedTypeSymbol part, bool unique,
-            (string Label, string Suffix, string Name) expected, (string Current, string Target) namespaces)
+            (string Label, string Suffix, string Name) expected, (string Current, string Target) namespaces, bool usesAbstractOrOpenTypes)
         {
             var partLocation = part.Locations.First(location => location.IsInSource);
             var tree = partLocation.SourceTree!;
@@ -73,7 +75,8 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 ReportFix(context, ApplicationRules.RoleSuffix, partLocation, fixName, null, part, expected.Suffix);
             }
 
-            if (part.Name != expected.Name || part.ContainingNamespace.ToDisplayString() != namespaces.Current || !_layout.HasMatchingFile(part))
+            if (part.Name != expected.Name || part.ContainingNamespace.ToDisplayString() != namespaces.Current
+                || !_layout.HasMatchingFile(part, requireProjectFile: usesAbstractOrOpenTypes))
             {
                 var expectedNamespace = _layout.NamespaceFromFile(tree, _ => true) == namespaces.Target ? namespaces.Target : null;
                 ReportFix(context, ApplicationRules.UseCaseParts, partLocation, fixName, unambiguous ? expectedNamespace : null, request,
