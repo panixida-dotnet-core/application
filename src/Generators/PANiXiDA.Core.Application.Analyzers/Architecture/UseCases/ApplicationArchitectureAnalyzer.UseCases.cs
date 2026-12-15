@@ -51,8 +51,8 @@ public sealed partial class ApplicationArchitectureAnalyzer
 
         private void AnalyzeUseCaseParticipation(SymbolAnalysisContext context, INamedTypeSymbol part)
         {
-            AnalyzeUseCaseParticipation(context, part, _symbols.RequestHandlers(part).ToArray(), isHandler: true);
-            AnalyzeUseCaseParticipation(context, part, ApplicationSymbols.Contracts(part, _symbols.Validator).ToArray(), isHandler: false);
+            AnalyzeUseCaseParticipation(context, part, [.. _symbols.RequestHandlers(part)], isHandler: true);
+            AnalyzeUseCaseParticipation(context, part, [.. ApplicationSymbols.Contracts(part, _symbols.Validator)], isHandler: false);
         }
 
         private void AnalyzeUseCaseParticipation(SymbolAnalysisContext context, INamedTypeSymbol part,

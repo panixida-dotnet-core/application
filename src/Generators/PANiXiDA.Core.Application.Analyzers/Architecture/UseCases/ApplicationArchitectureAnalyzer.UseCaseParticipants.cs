@@ -73,8 +73,8 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 return new SliceParticipants(true, localHandlers, localValidators);
             }
 
-            return new SliceParticipants(false, handlers.Where(ApplicationSymbols.IsConcreteClass).ToArray(),
-                Validators(request).Where(type => _symbols.SliceValidatorRequest(type) is not null).ToArray());
+            return new SliceParticipants(false, [.. handlers.Where(ApplicationSymbols.IsConcreteClass)],
+                [.. Validators(request).Where(type => _symbols.SliceValidatorRequest(type) is not null)]);
         }
 
         internal INamedTypeSymbol[] Validators(ITypeSymbol request)

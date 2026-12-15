@@ -247,8 +247,9 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
 
         generatorDiagnostics.ShouldBeEmpty();
         generated.GetDiagnostics(cancellationToken).ShouldNotContain(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
-        return (await generated.WithAnalyzers([new ApplicationArchitectureAnalyzer()], project.AnalyzerOptions)
-            .GetAnalyzerDiagnosticsAsync(cancellationToken)).ToArray();
+        var diagnostics = await generated.WithAnalyzers([new ApplicationArchitectureAnalyzer()], project.AnalyzerOptions)
+            .GetAnalyzerDiagnosticsAsync(cancellationToken);
+        return [.. diagnostics];
     }
 
     private sealed class SliceFixtureGenerator(string source, string hint) : IIncrementalGenerator

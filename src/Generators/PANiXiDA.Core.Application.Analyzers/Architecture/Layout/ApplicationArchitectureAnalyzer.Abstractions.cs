@@ -29,14 +29,11 @@ public sealed partial class ApplicationArchitectureAnalyzer
 
             var inAbstractionsFolder = pathFolders.Contains(ApplicationLayout.AbstractionsFolder, StringComparer.OrdinalIgnoreCase);
             var root = tree.GetRoot(context.CancellationToken);
+            var declarations = root.DescendantNodes(static node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax)
+                .Where(static declaration => declaration is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax);
             var hasDeclaration = false;
-            foreach (var declaration in root.DescendantNodes(static node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax))
+            foreach (var declaration in declarations)
             {
-                if (declaration is not (BaseTypeDeclarationSyntax or DelegateDeclarationSyntax))
-                {
-                    continue;
-                }
-
                 hasDeclaration = true;
                 if (context.SemanticModel.GetDeclaredSymbol(declaration, context.CancellationToken) is INamedTypeSymbol type)
                 {
@@ -67,9 +64,8 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 || type is { TypeKind: TypeKind.Class, IsAbstract: true, IsStatic: false };
             var tree = context.SemanticModel.SyntaxTree;
             var matchingFile = ApplicationFilePaths.FileName(tree) == type.Name;
-            var matchingFolders = !_layout.HasProjectDirectory || (sourceFolders is not null && namespaceFolders is not null
-                && sourceFolders.SequenceEqual(namespaceFolders, StringComparer.Ordinal));
-            if (allowed && (!source.Physical || (inAbstractionsNamespace && matchingFile && matchingFolders)))
+            var matchingSource = inAbstractionsNamespace && matchingFile && MatchesProjectNamespace(sourceFolders, namespaceFolders);
+            if (allowed && (!source.Physical || matchingSource))
             {
                 return;
             }
@@ -84,6 +80,12 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 var expectedNamespace = allowed && matchingFile ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder) : null;
                 context.ReportDiagnostic(CreateFixDiagnostic(ApplicationRules.Abstractions, location, null, expectedNamespace, type, requirement));
             }
+        }
+
+        private bool MatchesProjectNamespace(string[]? sourceFolders, string[]? namespaceFolders)
+        {
+            return !_layout.HasProjectDirectory || (sourceFolders is not null && namespaceFolders is not null
+                && sourceFolders.SequenceEqual(namespaceFolders, StringComparer.Ordinal));
         }
     }
 }
