@@ -12,21 +12,17 @@ public sealed partial class ApplicationArchitectureAnalyzer
 {
     private sealed partial class Conventions
     {
-        private const string BuildOutputFolder = "bin";
-        private const string IntermediateOutputFolder = "obj";
+        private const string AbstractionKind = "must be an interface, non-static abstract class or delegate in Abstractions";
+        private const string AbstractionPlacement = "must use a matching Abstractions namespace and file";
+        private const string EmptyAbstractionFile = "must declare an abstraction";
 
         internal void AnalyzeAbstractions(SemanticModelAnalysisContext context)
         {
-            if (context.IsGeneratedCode)
-            {
-                return;
-            }
-
             var tree = context.SemanticModel.SyntaxTree;
-            var sourceFolders = _layout.SourceFolders(tree);
-            var pathFolders = sourceFolders ?? Path.GetDirectoryName(ApplicationFilePaths.Normalize(tree.FilePath))?.Split('/') ?? [];
-            if (pathFolders.Contains(BuildOutputFolder, StringComparer.OrdinalIgnoreCase)
-                || pathFolders.Contains(IntermediateOutputFolder, StringComparer.OrdinalIgnoreCase))
+            var physical = _sources.IsPhysical(tree);
+            var sourceFolders = physical ? _layout.SourceFolders(tree) : null;
+            var pathFolders = physical ? ApplicationLayout.PathFolders(tree, sourceFolders) : [];
+            if (ApplicationLayout.IsBuildOutput(pathFolders))
             {
                 return;
             }
@@ -45,23 +41,24 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 if (context.SemanticModel.GetDeclaredSymbol(declaration, context.CancellationToken) is INamedTypeSymbol type)
                 {
                     var identifier = declaration is BaseTypeDeclarationSyntax named ? named.Identifier : ((DelegateDeclarationSyntax)declaration).Identifier;
-                    AnalyzeAbstractionDeclaration(context, type, identifier.GetLocation(), sourceFolders, inAbstractionsFolder);
+                    AnalyzeAbstractionDeclaration(context, type, identifier.GetLocation(), sourceFolders, (physical, inAbstractionsFolder));
                 }
             }
 
             if (inAbstractionsFolder && !hasDeclaration)
             {
+                var properties = context.IsGeneratedCode ? ApplicationRules.GeneratedProperties : null;
                 context.ReportDiagnostic(Diagnostic.Create(ApplicationRules.Abstractions, root.GetFirstToken(includeZeroWidth: true).GetLocation(),
-                    ApplicationFilePaths.FileName(tree)));
+                    properties, ApplicationFilePaths.FileName(tree), EmptyAbstractionFile));
             }
         }
 
         private void AnalyzeAbstractionDeclaration(SemanticModelAnalysisContext context, INamedTypeSymbol type, Location location,
-            string[]? sourceFolders, bool inAbstractionsFolder)
+            string[]? sourceFolders, (bool Physical, bool InAbstractionsFolder) source)
         {
             var namespaceFolders = _layout.NamespaceFolders(type);
             var inAbstractionsNamespace = ApplicationLayout.HasAbstractions(namespaceFolders ?? type.ContainingNamespace.ToDisplayString().Split('.'));
-            if (!inAbstractionsFolder && !inAbstractionsNamespace)
+            if (!source.InAbstractionsFolder && !inAbstractionsNamespace)
             {
                 return;
             }
@@ -72,13 +69,21 @@ public sealed partial class ApplicationArchitectureAnalyzer
             var matchingFile = ApplicationFilePaths.FileName(tree) == type.Name;
             var matchingFolders = !_layout.HasProjectDirectory || (sourceFolders is not null && namespaceFolders is not null
                 && sourceFolders.SequenceEqual(namespaceFolders, StringComparer.Ordinal));
-            if (allowed && inAbstractionsNamespace && matchingFile && matchingFolders)
+            if (allowed && (!source.Physical || (inAbstractionsNamespace && matchingFile && matchingFolders)))
             {
                 return;
             }
 
-            var expectedNamespace = allowed && matchingFile ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder) : null;
-            context.ReportDiagnostic(CreateFixDiagnostic(ApplicationRules.Abstractions, location, null, expectedNamespace, type));
+            var requirement = allowed ? AbstractionPlacement : AbstractionKind;
+            if (context.IsGeneratedCode || !source.Physical)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(ApplicationRules.Abstractions, location, ApplicationRules.GeneratedProperties, type, requirement));
+            }
+            else
+            {
+                var expectedNamespace = allowed && matchingFile ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder) : null;
+                context.ReportDiagnostic(CreateFixDiagnostic(ApplicationRules.Abstractions, location, null, expectedNamespace, type, requirement));
+            }
         }
     }
 }

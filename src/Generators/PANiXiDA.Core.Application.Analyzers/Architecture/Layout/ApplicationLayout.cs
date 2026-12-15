@@ -20,6 +20,8 @@ internal sealed class ApplicationLayout(string assemblyName, string? projectDire
     private const string RecurringFolder = "Recurring";
     private const string DeferredFolder = "Deferred";
     private const string ReadModelsFolder = "ReadModels";
+    private const string BuildOutputFolder = "bin";
+    private const string IntermediateOutputFolder = "obj";
 
     private readonly string? _projectPrefix = string.IsNullOrWhiteSpace(projectDirectory)
         ? null
@@ -47,19 +49,40 @@ internal sealed class ApplicationLayout(string assemblyName, string? projectDire
             return null;
         }
 
-        var parts = path.Substring(_projectPrefix.Length).Split('/');
+        return SplitFolders(path.Substring(_projectPrefix.Length));
+    }
+
+    internal static string[] PathFolders(SyntaxTree tree, string[]? sourceFolders)
+    {
+        return sourceFolders ?? SplitFolders(ApplicationFilePaths.Normalize(tree.FilePath));
+    }
+
+    private static string[] SplitFolders(string path)
+    {
+        var parts = path.Split('/');
         return [.. parts.Take(parts.Length - 1)];
     }
 
-    internal bool HasMatchingFile(INamedTypeSymbol type, bool requireProjectFile = false)
+    internal static bool IsBuildOutput(string[] pathFolders)
+    {
+        return pathFolders.Contains(BuildOutputFolder, StringComparer.OrdinalIgnoreCase)
+            || pathFolders.Contains(IntermediateOutputFolder, StringComparer.OrdinalIgnoreCase);
+    }
+
+    internal bool HasMatchingFile(INamedTypeSymbol type)
+    {
+        return HasMatchingFile(type, type.DeclaringSyntaxReferences.Select(reference => reference.SyntaxTree), requireProjectFile: false);
+    }
+
+    internal bool HasMatchingFile(INamedTypeSymbol type, IEnumerable<SyntaxTree> trees, bool requireProjectFile)
     {
         var folders = NamespaceFolders(type);
-        return folders is not null && type.DeclaringSyntaxReferences.Any(reference =>
+        return folders is not null && trees.Any(tree =>
         {
-            var source = SourceFolders(reference.SyntaxTree);
+            var source = SourceFolders(tree);
             return source is null
                 ? !requireProjectFile || !HasProjectDirectory
-                : source.SequenceEqual(folders, StringComparer.Ordinal) && ApplicationFilePaths.FileName(reference.SyntaxTree) == type.Name;
+                : source.SequenceEqual(folders, StringComparer.Ordinal) && ApplicationFilePaths.FileName(tree) == type.Name;
         });
     }
 

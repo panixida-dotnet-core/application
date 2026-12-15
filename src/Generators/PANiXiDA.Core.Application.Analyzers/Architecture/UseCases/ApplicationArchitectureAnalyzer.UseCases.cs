@@ -16,72 +16,123 @@ public sealed partial class ApplicationArchitectureAnalyzer
         private const string HandlerSuffix = "Handler";
         private const string ValidatorLabel = "validator";
         private const string ValidatorSuffix = "Validator";
+        private const string MatchingParticipantFile = " and its matching file";
         private const string UseCaseFileRequirement = "must have a source file matching its name and namespace";
         private const string ParticipantCountFormat = "must have exactly one {0}; found {1}";
         private const string FoundParticipantsFormat = " ({0})";
-        private const string ParticipantLocationFormat = "requires {0} '{1}' in namespace '{2}' and its matching file; found '{3}'";
+        private const string ParticipantLocationFormat = "requires {0} '{1}' in namespace '{2}'{3}; found '{4}'";
 
-        private void AnalyzeUseCase(SymbolAnalysisContext context, INamedTypeSymbol request, Location location,
-            string requestName, string role)
+        private void AnalyzeUseCase(SymbolAnalysisContext context, INamedTypeSymbol request, string role)
         {
-            var stem = requestName.Substring(0, requestName.Length - role.Length);
-            var (usesAbstractOrOpenTypes, handlers, validators) = _participants.Value.ForSlice(request, _symbols);
-            var requestNamespace = request.ContainingNamespace.ToDisplayString();
-            var targetNamespace = _layout.NamespaceFromFile(location.SourceTree!, folders => ApplicationLayout.IsUseCase(folders, role))
-                ?? requestNamespace;
-            AnalyzeParts(context, request, location, handlers, (HandlerLabel, HandlerSuffix, stem + HandlerSuffix),
-                (requestNamespace, targetNamespace), usesAbstractOrOpenTypes);
-            AnalyzeParts(context, request, location, validators, (ValidatorLabel, ValidatorSuffix, requestName + ValidatorSuffix),
-                (requestNamespace, targetNamespace), usesAbstractOrOpenTypes);
-
-            if (!_layout.HasMatchingFile(request, requireProjectFile: usesAbstractOrOpenTypes))
+            var location = UseCaseLocation(request);
+            AnalyzeSuffix(context, request, location, role);
+            var slice = _participants.Value.ForSlice(request);
+            AnalyzeParticipantCount(context, request, location, slice.Handlers, HandlerLabel);
+            AnalyzeParticipantCount(context, request, location, slice.Validators, ValidatorLabel);
+            var files = PhysicalUseCaseFiles(request);
+            if (files.Length > 0 && !_layout.HasMatchingFile(request, files, slice.UsesAbstractOrOpenTypes))
             {
                 Report(context, ApplicationRules.UseCaseParts, location, request, UseCaseFileRequirement);
             }
         }
 
-        private void AnalyzeParts(SymbolAnalysisContext context, INamedTypeSymbol request, Location requestLocation,
-            INamedTypeSymbol[] parts, (string Label, string Suffix, string Name) expected, (string Current, string Target) namespaces,
-            bool usesAbstractOrOpenTypes)
+        private static void AnalyzeParticipantCount(SymbolAnalysisContext context, INamedTypeSymbol request, Location location,
+            INamedTypeSymbol[] parts, string label)
         {
             if (parts.Length != 1)
             {
                 var found = string.Join(ApplicationConventions.CommaSeparator,
                     parts.Select(part => part.ToDisplayString()).OrderBy(name => name, StringComparer.Ordinal));
-                var message = string.Format(CultureInfo.InvariantCulture, ParticipantCountFormat, expected.Label, parts.Length);
+                var message = string.Format(CultureInfo.InvariantCulture, ParticipantCountFormat, label, parts.Length);
                 var details = found.Length > 0 ? string.Format(CultureInfo.InvariantCulture, FoundParticipantsFormat, found) : string.Empty;
-                Report(context, ApplicationRules.UseCaseParts, requestLocation, request, message + details);
-            }
-
-            foreach (var part in parts)
-            {
-                AnalyzePart(context, request, part, parts.Length == 1, expected, namespaces, usesAbstractOrOpenTypes);
+                Report(context, ApplicationRules.UseCaseParts, location, request, message + details);
             }
         }
 
-        private void AnalyzePart(SymbolAnalysisContext context, INamedTypeSymbol request, INamedTypeSymbol part, bool unique,
-            (string Label, string Suffix, string Name) expected, (string Current, string Target) namespaces, bool usesAbstractOrOpenTypes)
+        private void AnalyzeUseCaseParticipation(SymbolAnalysisContext context, INamedTypeSymbol part)
         {
-            var partLocation = part.Locations.First(location => location.IsInSource);
-            var tree = partLocation.SourceTree!;
-            var contracts = expected.Label == HandlerLabel
-                ? _symbols.RequestHandlers(part)
-                : ApplicationSymbols.Contracts(part, _symbols.Validator);
-            var unambiguous = unique && contracts.Select(contract => contract.TypeArguments[0])
-                .Distinct<ITypeSymbol>(SymbolEqualityComparer.Default).Count() == 1;
-            var fixName = unambiguous && ApplicationFilePaths.FileName(tree) == expected.Name ? expected.Name : null;
-            if (!HasSuffix(part.Name, expected.Suffix))
+            AnalyzeUseCaseParticipation(context, part, _symbols.RequestHandlers(part).ToArray(), isHandler: true);
+            AnalyzeUseCaseParticipation(context, part, ApplicationSymbols.Contracts(part, _symbols.Validator).ToArray(), isHandler: false);
+        }
+
+        private void AnalyzeUseCaseParticipation(SymbolAnalysisContext context, INamedTypeSymbol part,
+            INamedTypeSymbol[] contracts, bool isHandler)
+        {
+            if (contracts.Length == 0)
             {
-                ReportFix(context, ApplicationRules.RoleSuffix, partLocation, fixName, null, part, expected.Suffix);
+                return;
             }
 
-            if (part.Name != expected.Name || part.ContainingNamespace.ToDisplayString() != namespaces.Current
-                || !_layout.HasMatchingFile(part, requireProjectFile: usesAbstractOrOpenTypes))
+            var location = UseCaseLocation(part);
+            var label = isHandler ? HandlerLabel : ValidatorLabel;
+            var suffix = isHandler ? HandlerSuffix : ValidatorSuffix;
+            var reportSuffix = !HasSuffix(part.Name, suffix);
+            var singleContract = contracts.Select(contract => contract.TypeArguments[0]).Distinct<ITypeSymbol>(SymbolEqualityComparer.Default).Count() == 1;
+            foreach (var (request, role, unique, requireProjectFile) in _participants.Value.ForParticipant(part, contracts, isHandler))
             {
-                var expectedNamespace = _layout.NamespaceFromFile(tree, _ => true) == namespaces.Target ? namespaces.Target : null;
-                ReportFix(context, ApplicationRules.UseCaseParts, partLocation, fixName, unambiguous ? expectedNamespace : null, request,
-                    string.Format(CultureInfo.InvariantCulture, ParticipantLocationFormat, expected.Label, expected.Name, namespaces.Current, part));
+                var requestName = HasSuffix(request.Name, role) ? request.Name : request.Name + role;
+                var expectedName = (isHandler ? requestName.Substring(0, requestName.Length - role.Length) : requestName) + suffix;
+                var canFix = singleContract && unique;
+                var fixName = canFix && ApplicationFilePaths.FileName(location.SourceTree!) == expectedName ? expectedName : null;
+                if (reportSuffix)
+                {
+                    ReportSourceFix(context, part, ApplicationRules.RoleSuffix, location, fixName, null, part, suffix);
+                    reportSuffix = false;
+                }
+
+                AnalyzePartPlacement(context, part, location, request, (label, expectedName, role),
+                    (requireProjectFile, canFix, fixName));
             }
+        }
+
+        private void AnalyzePartPlacement(SymbolAnalysisContext context, INamedTypeSymbol part, Location location,
+            INamedTypeSymbol request, (string Label, string Name, string Role) expected,
+            (bool RequireProjectFile, bool CanFix, string? Name) fix)
+        {
+            var currentNamespace = request.ContainingNamespace.ToDisplayString();
+            var files = PhysicalUseCaseFiles(part);
+            if (part.Name == expected.Name && part.ContainingNamespace.ToDisplayString() == currentNamespace
+                && (files.Length == 0 || _layout.HasMatchingFile(part, files, fix.RequireProjectFile)))
+            {
+                return;
+            }
+
+            var requestTree = UseCaseLocation(request).SourceTree!;
+            var targetNamespace = _layout.NamespaceFromFile(requestTree, folders => ApplicationLayout.IsUseCase(folders, expected.Role))
+                ?? currentNamespace;
+            var expectedNamespace = fix.CanFix && _layout.NamespaceFromFile(location.SourceTree!, _ => true) == targetNamespace
+                ? targetNamespace : null;
+            ReportSourceFix(context, part, ApplicationRules.UseCaseParts, location, fix.Name, expectedNamespace, request,
+                string.Format(CultureInfo.InvariantCulture, ParticipantLocationFormat, expected.Label, expected.Name, currentNamespace,
+                    files.Length == 0 ? string.Empty : MatchingParticipantFile, part));
+        }
+
+        private SyntaxTree[] PhysicalUseCaseFiles(INamedTypeSymbol type)
+        {
+            return [.. type.DeclaringSyntaxReferences.Select(reference => reference.SyntaxTree).Where(HasUseCaseFilePath)];
+        }
+
+        private Location UseCaseLocation(INamedTypeSymbol type)
+        {
+            var locations = type.Locations.Where(location => location.IsInSource);
+            return locations.FirstOrDefault(location => HasUseCaseFilePath(location.SourceTree!)) ?? locations.First();
+        }
+
+        private bool HasUseCaseFilePath(SyntaxTree tree)
+        {
+            return _sources.HasUseCaseFilePath(tree, _layout);
+        }
+
+        private void ReportSourceFix(SymbolAnalysisContext context, INamedTypeSymbol type, DiagnosticDescriptor rule, Location location,
+            string? expectedName, string? expectedNamespace, params object[] arguments)
+        {
+            if (context.IsGeneratedCode || type.DeclaringSyntaxReferences.Any(reference => !HasUseCaseFilePath(reference.SyntaxTree)))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(rule, location, ApplicationRules.GeneratedProperties, arguments));
+                return;
+            }
+
+            ReportFix(context, rule, location, expectedName, expectedNamespace, arguments);
         }
     }
 }

@@ -1,0 +1,13 @@
+<Project>
+    <Target Name="PANiXiDAApplicationExposeCompileInputs" BeforeTargets="GenerateMSBuildEditorConfigFileShouldRun"
+            Condition="$(AssemblyName.EndsWith('.Application'))">
+        <PropertyGroup>
+            <_PANiXiDAApplicationCompileInputs>true</_PANiXiDAApplicationCompileInputs>
+        </PropertyGroup>
+
+        <ItemGroup>
+            <CompilerVisibleProperty Include="_PANiXiDAApplicationCompileInputs" />
+            <CompilerVisibleItemMetadata Include="Compile" MetadataName="Extension" />
+        </ItemGroup>
+    </Target>
+</Project>
