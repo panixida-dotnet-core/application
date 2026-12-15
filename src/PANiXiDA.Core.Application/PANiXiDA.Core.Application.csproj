@@ -45,6 +45,7 @@
               PackagePath="analyzers/dotnet/cs"
               Visible="false" />
         <None Update="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" Visible="false" />
+        <None Update="buildTransitive/PANiXiDA.Core.Application.targets" Pack="true" PackagePath="buildTransitive/PANiXiDA.Core.Application.targets" Visible="false" />
         <None Include="$(PkgHumanizer_Core)/lib/netstandard2.0/Humanizer.dll"
               Pack="true"
               PackagePath="analyzers/dotnet/cs"

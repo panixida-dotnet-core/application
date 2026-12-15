@@ -55,6 +55,10 @@ warnings as errors, add this to `.editorconfig`.
 dotnet_analyzer_diagnostic.category-PApplication.severity = error
 ```
 
+Application slice and `Abstractions` checks include generated declarations. File and folder
+checks use the files passed to the compiler as MSBuild `Compile` items. The related code fixes
+target authored declarations.
+
 Apply available fixes in the IDE or run `dotnet format analyzers` from the solution root.
 A type rename fix requires the source file to already have the target name. Use
 `dotnet format analyzers --verify-no-changes` to check for formatter changes and

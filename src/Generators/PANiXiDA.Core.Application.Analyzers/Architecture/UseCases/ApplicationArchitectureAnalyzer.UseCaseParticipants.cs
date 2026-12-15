@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -8,6 +10,8 @@ public sealed partial class ApplicationArchitectureAnalyzer
     private sealed class UseCaseParticipants
     {
         private readonly CSharpCompilation _compilation;
+        private readonly ApplicationSymbols _symbols;
+        private readonly ConcurrentDictionary<INamedTypeSymbol, SliceParticipants> _slices = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<ITypeSymbol, List<Participant>> _handlers = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<ITypeSymbol, List<Participant>> _validators = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<ITypeSymbol, List<Participant>> _sliceValidators = new(SymbolEqualityComparer.Default);
@@ -15,6 +19,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
         internal UseCaseParticipants(CSharpCompilation compilation, IEnumerable<INamedTypeSymbol> types, ApplicationSymbols symbols)
         {
             _compilation = compilation;
+            _symbols = symbols;
             foreach (var type in types)
             {
                 IndexContracts(_handlers, type, symbols.RequestHandlers(type));
@@ -30,8 +35,33 @@ public sealed partial class ApplicationArchitectureAnalyzer
             }
         }
 
-        internal (bool UsesAbstractOrOpenTypes, INamedTypeSymbol[] Handlers, INamedTypeSymbol[] Validators) ForSlice(
-            INamedTypeSymbol request, ApplicationSymbols symbols)
+        internal SliceParticipants ForSlice(INamedTypeSymbol request)
+        {
+            return _slices.GetOrAdd(request, FindSlice);
+        }
+
+        internal IEnumerable<(INamedTypeSymbol Request, string Role, bool Unique, bool RequireProjectFile)> ForParticipant(
+            INamedTypeSymbol part, INamedTypeSymbol[] contracts, bool isHandler)
+        {
+            foreach (var request in contracts.Select(contract => contract.TypeArguments[0].OriginalDefinition)
+                         .OfType<INamedTypeSymbol>().Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default))
+            {
+                if (!SymbolEqualityComparer.Default.Equals(request.ContainingAssembly, _compilation.Assembly)
+                    || _symbols.RequestSuffix(request) is not { } role)
+                {
+                    continue;
+                }
+
+                var slice = ForSlice(request);
+                var parts = isHandler ? slice.Handlers : slice.Validators;
+                if (parts.Contains(part, SymbolEqualityComparer.Default))
+                {
+                    yield return (request, role, parts.Length == 1, slice.UsesAbstractOrOpenTypes);
+                }
+            }
+        }
+
+        private SliceParticipants FindSlice(INamedTypeSymbol request)
         {
             var handlers = Find(_handlers, request);
             var sliceValidators = Find(_sliceValidators, request);
@@ -40,11 +70,11 @@ public sealed partial class ApplicationArchitectureAnalyzer
             var isAbstractOrOpen = IsAbstractOrOpen;
             if (IsAbstractOrOpen(request) || localHandlers.Any(isAbstractOrOpen) || localValidators.Any(isAbstractOrOpen))
             {
-                return (true, localHandlers, localValidators);
+                return new SliceParticipants(true, localHandlers, localValidators);
             }
 
-            return (false, handlers.Where(ApplicationSymbols.IsConcreteClass).ToArray(),
-                Validators(request).Where(type => symbols.SliceValidatorRequest(type) is not null).ToArray());
+            return new SliceParticipants(false, [.. handlers.Where(ApplicationSymbols.IsConcreteClass)],
+                [.. Validators(request).Where(type => _symbols.SliceValidatorRequest(type) is not null)]);
         }
 
         internal INamedTypeSymbol[] Validators(ITypeSymbol request)
@@ -111,6 +141,13 @@ public sealed partial class ApplicationArchitectureAnalyzer
         {
             internal ITypeSymbol Request { get; } = request;
             internal INamedTypeSymbol Type { get; } = type;
+        }
+
+        internal sealed class SliceParticipants(bool usesAbstractOrOpenTypes, INamedTypeSymbol[] handlers, INamedTypeSymbol[] validators)
+        {
+            internal bool UsesAbstractOrOpenTypes { get; } = usesAbstractOrOpenTypes;
+            internal INamedTypeSymbol[] Handlers { get; } = handlers;
+            internal INamedTypeSymbol[] Validators { get; } = validators;
         }
     }
 }

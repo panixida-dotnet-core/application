@@ -42,7 +42,7 @@ internal static class ApplicationRules
     private const string UseCasePartsMessage = "Use case '{0}' {1}";
 
     private const string AbstractionsTitle = "Keep Application abstractions together";
-    private const string AbstractionsMessage = "'{0}' must be an interface, non-static abstract class or delegate in Abstractions with a matching namespace and file";
+    private const string AbstractionsMessage = "'{0}' {1}";
 
     private const string RepositoryLocationTitle = "Place read repositories in Abstractions";
     private const string RepositoryLocationMessage = "Read repository '{0}' must be in Abstractions with a matching namespace and file";
