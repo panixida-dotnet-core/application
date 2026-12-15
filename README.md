@@ -61,8 +61,8 @@ A type rename fix requires the source file to already have the target name. Use
 `dotnet build` to enforce diagnostics configured as errors.
 
 Use case checks include abstract and open generic participants in the current Application
-assembly. Compiled `Abstractions` declarations require a matching namespace and filename
-and must be interfaces, non-static abstract classes, or delegates.
+assembly. Handwritten `Abstractions` declarations in the compilation must have a matching
+namespace and filename and be interfaces, non-static abstract classes, or delegates.
 
 ## Basic Usage
 

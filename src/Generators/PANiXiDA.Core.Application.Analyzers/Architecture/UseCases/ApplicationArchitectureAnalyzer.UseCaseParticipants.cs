@@ -37,7 +37,8 @@ public sealed partial class ApplicationArchitectureAnalyzer
             var sliceValidators = Find(_sliceValidators, request);
             var localHandlers = handlers.Where(HasNamespace).ToArray();
             var localValidators = sliceValidators.Where(HasNamespace).ToArray();
-            if (IsAbstractOrOpen(request) || localHandlers.Any(IsAbstractOrOpen) || localValidators.Any(IsAbstractOrOpen))
+            var isAbstractOrOpen = IsAbstractOrOpen;
+            if (IsAbstractOrOpen(request) || localHandlers.Any(isAbstractOrOpen) || localValidators.Any(isAbstractOrOpen))
             {
                 return (true, localHandlers, localValidators);
             }
