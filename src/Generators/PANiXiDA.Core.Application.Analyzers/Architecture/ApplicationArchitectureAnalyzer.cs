@@ -38,9 +38,10 @@ public sealed partial class ApplicationArchitectureAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
-            var options = start.Options.AnalyzerConfigOptionsProvider.GlobalOptions;
-            options.TryGetValue(ProjectDirectoryOption, out var directory);
-            var conventions = new Conventions(compilation, symbols, new ApplicationLayout(compilation.Assembly.Name, directory),
+            var options = start.Options.AnalyzerConfigOptionsProvider;
+            options.GlobalOptions.TryGetValue(ProjectDirectoryOption, out var directory);
+            var layout = new ApplicationLayout(compilation.Assembly.Name, directory);
+            var conventions = new Conventions(compilation, symbols, layout, new ApplicationSourceFiles(compilation, options, layout),
                 start.CancellationToken);
             start.RegisterSymbolAction(conventions.Analyze, SymbolKind.NamedType);
             start.RegisterSemanticModelAction(conventions.AnalyzeAbstractions);

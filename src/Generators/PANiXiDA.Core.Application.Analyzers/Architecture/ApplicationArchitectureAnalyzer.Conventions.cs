@@ -15,16 +15,18 @@ public sealed partial class ApplicationArchitectureAnalyzer
     {
         private readonly ApplicationSymbols _symbols;
         private readonly ApplicationLayout _layout;
+        private readonly ApplicationSourceFiles _sources;
         private readonly ReadSideContracts _readSide;
         private readonly Lazy<UseCaseParticipants> _participants;
         private readonly Lazy<INamedTypeSymbol[]?> _aggregates;
         private readonly Lazy<string[]?> _aggregateFeatures;
 
-        internal Conventions(Compilation compilation, ApplicationSymbols symbols, ApplicationLayout layout,
+        internal Conventions(Compilation compilation, ApplicationSymbols symbols, ApplicationLayout layout, ApplicationSourceFiles sources,
             CancellationToken cancellationToken)
         {
             _symbols = symbols;
             _layout = layout;
+            _sources = sources;
             _readSide = new ReadSideContracts(compilation, symbols);
             _participants = new Lazy<UseCaseParticipants>(() => new UseCaseParticipants(
                 (CSharpCompilation)compilation, ApplicationSymbolFacts.Types(compilation.Assembly.GlobalNamespace, cancellationToken), symbols));
@@ -43,19 +45,19 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 AnalyzeConcreteType(context, type, location);
             }
 
+            var requestRole = _symbols.RequestSuffix(type);
+            if (requestRole is not null)
+            {
+                AnalyzeUseCase(context, type, requestRole);
+            }
+
+            AnalyzeUseCaseParticipation(context, type);
             if (context.IsGeneratedCode)
             {
                 return;
             }
 
             var isReadModel = type.AllInterfaces.Any(contract => ApplicationSymbolFacts.Same(contract, _symbols.ReadModel));
-            var requestRole = _symbols.RequestSuffix(type);
-            if (requestRole is not null)
-            {
-                var requestName = AnalyzeSuffix(context, type, location, requestRole);
-                AnalyzeUseCase(context, type, location, requestName, requestRole);
-            }
-
             AnalyzeModels(context, type, location, isReadModel);
             AnalyzeFeatureLocations(context, type, location, _layout.NamespaceFolders(type), requestRole, isReadModel);
             if (type.TypeKind == TypeKind.Interface)
@@ -68,23 +70,19 @@ public sealed partial class ApplicationArchitectureAnalyzer
             }
         }
 
-        private static string AnalyzeSuffix(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, string suffix)
-        {
-            if (HasSuffix(type.Name, suffix))
-            {
-                return type.Name;
-            }
-
-            var expected = type.Name + suffix;
-            var fileName = ApplicationFilePaths.FileName(location.SourceTree!);
-            var fixName = fileName == expected ? expected : null;
-            ReportFix(context, ApplicationRules.RoleSuffix, location, fixName, null, type, suffix);
-            return expected;
-        }
-
         private static bool HasSuffix(string name, string suffix)
         {
             return name.EndsWith(suffix, StringComparison.Ordinal);
+        }
+
+        private void AnalyzeSuffix(SymbolAnalysisContext context, INamedTypeSymbol type, Location location, string suffix)
+        {
+            if (!HasSuffix(type.Name, suffix))
+            {
+                var expectedName = type.Name + suffix;
+                var fixName = ApplicationFilePaths.FileName(location.SourceTree!) == expectedName ? expectedName : null;
+                ReportSourceFix(context, type, ApplicationRules.RoleSuffix, location, fixName, null, type, suffix);
+            }
         }
 
         private static Location? SourceLocation(ISymbol symbol)
