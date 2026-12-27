@@ -24,12 +24,12 @@ public sealed partial class ApplicationArchitectureAnalyzer
 
         private void AnalyzeUseCase(SymbolAnalysisContext context, INamedTypeSymbol request, string role)
         {
-            var location = UseCaseLocation(request);
+            var location = UseCaseLocation(request, context.CancellationToken);
             AnalyzeSuffix(context, request, location, role);
             var slice = _participants.Value.ForSlice(request);
             AnalyzeParticipantCount(context, request, location, slice.Handlers, HandlerLabel);
             AnalyzeParticipantCount(context, request, location, slice.Validators, ValidatorLabel);
-            var files = PhysicalUseCaseFiles(request);
+            var files = AuthoredUseCaseFiles(request, context.CancellationToken);
             if (files.Length > 0 && !_layout.HasMatchingFile(request, files, slice.UsesAbstractOrOpenTypes))
             {
                 Report(context, ApplicationRules.UseCaseParts, location, request, UseCaseFileRequirement);
@@ -63,7 +63,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 return;
             }
 
-            var location = UseCaseLocation(part);
+            var location = UseCaseLocation(part, context.CancellationToken);
             var label = isHandler ? HandlerLabel : ValidatorLabel;
             var suffix = isHandler ? HandlerSuffix : ValidatorSuffix;
             var reportSuffix = !HasSuffix(part.Name, suffix);
@@ -90,15 +90,15 @@ public sealed partial class ApplicationArchitectureAnalyzer
             (bool RequireProjectFile, bool CanFix, string? Name) fix)
         {
             var currentNamespace = request.ContainingNamespace.ToDisplayString();
-            var files = PhysicalUseCaseFiles(part);
+            var files = AuthoredUseCaseFiles(part, context.CancellationToken);
             if (part.Name == expected.Name && part.ContainingNamespace.ToDisplayString() == currentNamespace
                 && (files.Length == 0 || _layout.HasMatchingFile(part, files, fix.RequireProjectFile)))
             {
                 return;
             }
 
-            var requestTree = UseCaseLocation(request).SourceTree!;
-            var targetNamespace = HasUseCaseFilePath(requestTree)
+            var requestTree = UseCaseLocation(request, context.CancellationToken).SourceTree!;
+            var targetNamespace = _sources.HasAuthoredDeclaration(request, requestTree, context.CancellationToken)
                 ? _layout.NamespaceFromFile(requestTree, folders => ApplicationLayout.IsUseCase(folders, expected.Role)) ?? currentNamespace
                 : currentNamespace;
             var expectedNamespace = fix.CanFix && _layout.NamespaceFromFile(location.SourceTree!, _ => true) == targetNamespace
@@ -108,26 +108,23 @@ public sealed partial class ApplicationArchitectureAnalyzer
                     files.Length == 0 ? string.Empty : MatchingParticipantFile, part));
         }
 
-        private SyntaxTree[] PhysicalUseCaseFiles(INamedTypeSymbol type)
+        private SyntaxTree[] AuthoredUseCaseFiles(INamedTypeSymbol type, CancellationToken cancellationToken)
         {
-            return [.. type.DeclaringSyntaxReferences.Select(reference => reference.SyntaxTree).Where(HasUseCaseFilePath)];
+            return [.. type.DeclaringSyntaxReferences.Select(reference => reference.SyntaxTree)
+                .Where(tree => _sources.HasAuthoredDeclaration(type, tree, cancellationToken))];
         }
 
-        private Location UseCaseLocation(INamedTypeSymbol type)
+        private Location UseCaseLocation(INamedTypeSymbol type, CancellationToken cancellationToken)
         {
             var locations = type.Locations.Where(location => location.IsInSource);
-            return locations.FirstOrDefault(location => HasUseCaseFilePath(location.SourceTree!)) ?? locations.First();
-        }
-
-        private bool HasUseCaseFilePath(SyntaxTree tree)
-        {
-            return _sources.HasUseCaseFilePath(tree, _layout);
+            return locations.FirstOrDefault(location => _sources.HasAuthoredDeclaration(type, location.SourceTree!, cancellationToken)) ?? locations.First();
         }
 
         private void ReportSourceFix(SymbolAnalysisContext context, INamedTypeSymbol type, DiagnosticDescriptor rule, Location location,
             string? expectedName, string? expectedNamespace, params object[] arguments)
         {
-            if (context.IsGeneratedCode || type.DeclaringSyntaxReferences.Any(reference => !HasUseCaseFilePath(reference.SyntaxTree)))
+            if (context.IsGeneratedCode || type.DeclaringSyntaxReferences.Any(reference =>
+                    !_sources.HasAuthoredDeclaration(type, reference.SyntaxTree, context.CancellationToken)))
             {
                 context.ReportDiagnostic(Diagnostic.Create(rule, location, ApplicationRules.GeneratedProperties, arguments));
                 return;

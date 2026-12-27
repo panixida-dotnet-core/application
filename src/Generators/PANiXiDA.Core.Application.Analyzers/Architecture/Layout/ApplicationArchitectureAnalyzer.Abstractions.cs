@@ -19,15 +19,10 @@ public sealed partial class ApplicationArchitectureAnalyzer
         internal void AnalyzeAbstractions(SemanticModelAnalysisContext context)
         {
             var tree = context.SemanticModel.SyntaxTree;
-            var physical = _sources.IsPhysical(tree);
-            var sourceFolders = physical ? _layout.SourceFolders(tree) : null;
-            var pathFolders = physical ? ApplicationLayout.PathFolders(tree, sourceFolders) : [];
-            if (ApplicationLayout.IsBuildOutput(pathFolders))
-            {
-                return;
-            }
-
-            var inAbstractionsFolder = pathFolders.Contains(ApplicationLayout.AbstractionsFolder, StringComparer.OrdinalIgnoreCase);
+            var authored = !context.IsGeneratedCode && _sources.HasAuthoredFilePath(tree, context.CancellationToken);
+            var sourceFolders = authored ? _layout.SourceFolders(tree) : null;
+            var inAbstractionsFolder = authored && ApplicationLayout.PathFolders(tree, sourceFolders)
+                .Contains(ApplicationLayout.AbstractionsFolder, StringComparer.OrdinalIgnoreCase);
             var root = tree.GetRoot(context.CancellationToken);
             var declarations = root.DescendantNodes(static node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax or TypeDeclarationSyntax)
                 .Where(static declaration => declaration is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax);
@@ -38,54 +33,60 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 if (context.SemanticModel.GetDeclaredSymbol(declaration, context.CancellationToken) is INamedTypeSymbol type)
                 {
                     var identifier = declaration is BaseTypeDeclarationSyntax named ? named.Identifier : ((DelegateDeclarationSyntax)declaration).Identifier;
-                    AnalyzeAbstractionDeclaration(context, type, identifier.GetLocation(), sourceFolders, (physical, inAbstractionsFolder));
+                    AnalyzeAbstractionDeclaration(context, type, identifier.GetLocation(), sourceFolders, (authored, inAbstractionsFolder));
                 }
             }
 
             if (inAbstractionsFolder && !hasDeclaration)
             {
-                var properties = context.IsGeneratedCode ? ApplicationRules.GeneratedProperties : null;
                 context.ReportDiagnostic(Diagnostic.Create(ApplicationRules.Abstractions, root.GetFirstToken(includeZeroWidth: true).GetLocation(),
-                    properties, ApplicationFilePaths.FileName(tree), EmptyAbstractionFile));
+                    ApplicationFilePaths.FileName(tree), EmptyAbstractionFile));
             }
         }
 
         private void AnalyzeAbstractionDeclaration(SemanticModelAnalysisContext context, INamedTypeSymbol type, Location location,
-            string[]? sourceFolders, (bool Physical, bool InAbstractionsFolder) source)
+            string[]? sourceFolders, (bool Authored, bool InAbstractionsFolder) source)
         {
             var namespaceFolders = _layout.NamespaceFolders(type);
             var inAbstractionsNamespace = ApplicationLayout.HasAbstractions(namespaceFolders ?? type.ContainingNamespace.ToDisplayString().Split('.'));
-            if (!source.InAbstractionsFolder && !inAbstractionsNamespace)
+            if (!inAbstractionsNamespace && !source.InAbstractionsFolder)
+            {
+                return;
+            }
+
+            var authored = source.Authored && !_sources.HasGeneratedCodeAttribute(type, context.SemanticModel.SyntaxTree);
+            if (!inAbstractionsNamespace && !authored)
             {
                 return;
             }
 
             var allowed = type.TypeKind is TypeKind.Interface or TypeKind.Delegate
                 || type is { TypeKind: TypeKind.Class, IsAbstract: true, IsStatic: false };
+            if (!allowed)
+            {
+                var properties = authored ? null : ApplicationRules.GeneratedProperties;
+                context.ReportDiagnostic(Diagnostic.Create(ApplicationRules.Abstractions, location, properties, type, AbstractionKind));
+            }
+            else if (authored)
+            {
+                AnalyzeAbstractionPlacement(context, type, location, sourceFolders, namespaceFolders, inAbstractionsNamespace);
+            }
+        }
+
+        private void AnalyzeAbstractionPlacement(SemanticModelAnalysisContext context, INamedTypeSymbol type, Location location,
+            string[]? sourceFolders, string[]? namespaceFolders, bool inAbstractionsNamespace)
+        {
             var tree = context.SemanticModel.SyntaxTree;
             var matchingFile = ApplicationFilePaths.FileName(tree) == type.Name;
-            var matchingSource = inAbstractionsNamespace && matchingFile && MatchesProjectNamespace(sourceFolders, namespaceFolders);
-            if (allowed && (!source.Physical || matchingSource))
+            var matchingFolders = !_layout.HasProjectDirectory || (sourceFolders is not null && namespaceFolders is not null
+                && sourceFolders.SequenceEqual(namespaceFolders, StringComparer.Ordinal));
+            if (inAbstractionsNamespace && matchingFile && matchingFolders)
             {
                 return;
             }
 
-            var requirement = allowed ? AbstractionPlacement : AbstractionKind;
-            if (context.IsGeneratedCode || !source.Physical)
-            {
-                context.ReportDiagnostic(Diagnostic.Create(ApplicationRules.Abstractions, location, ApplicationRules.GeneratedProperties, type, requirement));
-            }
-            else
-            {
-                var expectedNamespace = allowed && matchingFile ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder) : null;
-                context.ReportDiagnostic(CreateFixDiagnostic(ApplicationRules.Abstractions, location, null, expectedNamespace, type, requirement));
-            }
-        }
-
-        private bool MatchesProjectNamespace(string[]? sourceFolders, string[]? namespaceFolders)
-        {
-            return !_layout.HasProjectDirectory || (sourceFolders is not null && namespaceFolders is not null
-                && sourceFolders.SequenceEqual(namespaceFolders, StringComparer.Ordinal));
+            var expectedNamespace = matchingFile ? _layout.NamespaceFromFile(tree, IsAbstractionsFolder) : null;
+            context.ReportDiagnostic(CreateFixDiagnostic(ApplicationRules.Abstractions, location, null, expectedNamespace, type, AbstractionPlacement));
         }
     }
 }
