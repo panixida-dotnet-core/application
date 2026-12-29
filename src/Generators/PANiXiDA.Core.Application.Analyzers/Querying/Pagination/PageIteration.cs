@@ -1,7 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
-using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, Microsoft.CodeAnalysis.IMethodSymbol? Predicate, int Count, object? Previous);
+using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int Count, object? Previous);
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
@@ -15,7 +15,7 @@ internal enum PageConsumption
 }
 
 internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation factory, IInvocationOperation cursor,
-    (int Block, int Offset) position, PageConsumption consumption, (int Order, bool ShortCircuit, IMethodSymbol? Predicate)? terminal = null, object? pipeline = null)
+    (int Block, int Offset) position, PageConsumption consumption, (int Order, bool ShortCircuit, object? Predicate)? terminal = null, object? pipeline = null)
 {
     internal const int Buffered = -1;
     internal IMethodSymbol Method { get; } = method;
@@ -24,7 +24,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal int Block { get; } = position.Block;
     internal int Offset { get; } = position.Offset;
     internal bool ShortCircuit { get; } = terminal?.ShortCircuit ?? false;
-    internal IMethodSymbol? Predicate { get; } = terminal?.Predicate;
+    internal object? Predicate { get; } = terminal?.Predicate;
     internal int Order { get; } = terminal?.Order ?? 0;
     internal PageConsumption Consumption { get; } = consumption;
     internal bool Advance => Consumption is PageConsumption.Advance or PageConsumption.First;
@@ -57,7 +57,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
 
     internal static bool Includes(object? previous, IInvocationOperation call) => Walk(previous).Any(stage => stage.Call == call);
 
-    internal static object? Append(object? previous, IInvocationOperation call, IMethodSymbol? predicate, int count)
+    internal static object? Append(object? previous, IInvocationOperation call, object? predicate, int count)
     {
         if (predicate is null && count == int.MaxValue && !Buffers(call) && call.TargetMethod.Name != nameof(Enumerable.Concat))
         {

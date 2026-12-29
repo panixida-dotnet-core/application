@@ -3,20 +3,51 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
 using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
-using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, Microsoft.CodeAnalysis.IMethodSymbol? Predicate, int Count, object? Previous);
+using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int Count, object? Previous);
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageCalls
 {
-    private static PageState ReadBuffer(PageIteration step, PageState state, List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
+    private PageState ReadBuffer(PageIteration step, PageState state, List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
     {
-        if (state.ReadBuffer(step, out var value))
+        var stages = step.Stages.Reverse().TakeWhile(stage => !PageIteration.Buffers(stage.Call)).Reverse().ToArray();
+        var counts = state.CursorCounts(step);
+        var offset = step.Offset;
+        while (state.ReadBuffer(step, offset, out var element))
         {
-            elements.Add((step, value));
+            offset++;
+            var item = Restore(state, element);
+            var accepted = Filter(stages, state, ref item, counts, out var exhausted);
+            if (exhausted)
+            {
+                state.ReadBuffer(step, int.MaxValue, out _);
+            }
+
+            if (accepted != false)
+            {
+                elements.Add((step, state.Element(item)));
+                state.SaveCounts(step, PageIteration.Buffered, offset, counts);
+                break;
+            }
+
+            if (exhausted)
+            {
+                break;
+            }
         }
 
         return state;
+    }
+
+    private static IOperation? Restore(PageState state, Element element)
+    {
+        if (element.Item is { } item)
+        {
+            state.RecordValue(item, element.Value);
+        }
+
+        return element.Item;
     }
 
     private PageState Advance(PageIteration step, PageState state, List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
@@ -40,50 +71,69 @@ internal sealed partial class PageCalls
             }
 
             var item = yielded.Value;
-            if (Accept(step, state, ref item, counts) || !visited.Add((yielded.Block.Ordinal, yielded.Offset)))
+            var accepted = Filter(step.Stages, state, ref item, counts, out var exhausted);
+            if (accepted != false || !visited.Add((yielded.Block.Ordinal, yielded.Offset)))
             {
                 state.SaveCounts(step, yielded.Block.Ordinal, yielded.Offset, counts);
                 elements.Add((step, state.Element(item)));
                 return state;
             }
 
+            if (exhausted)
+            {
+                return DisposeIterator(functions[step.Method], state, step, yielded.Block);
+            }
+
             current = new PageIteration(step.Method, step.Factory, step.Cursor, (yielded.Block.Ordinal, yielded.Offset), PageConsumption.Advance);
         }
     }
 
-    private bool Accept(PageIteration step, PageState state, ref IOperation? item, Dictionary<IInvocationOperation, int> counts)
+    private bool? Filter(IEnumerable<Stage> stages, PageState state, ref IOperation? item, Dictionary<IInvocationOperation, int> counts, out bool exhausted)
     {
-        var exhausted = false;
-        foreach (var (call, predicate, count, _) in step.Stages)
+        exhausted = false;
+        var known = true;
+        foreach (var (call, predicate, count, _) in stages)
         {
-            var rejected = predicate is null
-                ? PageIteration.Skip(call, count, counts, ref exhausted)
-                : ApplyStage(predicate, call, state, ref item) == false;
-            if (rejected)
+            var result = predicate is null
+                ? !PageIteration.Skip(call, count, counts, ref exhausted)
+                : ApplyStage(predicate, call, state, ref item);
+            if (result == false)
             {
+                exhausted |= call.TargetMethod.Name == nameof(Enumerable.TakeWhile);
                 return false;
             }
+
+            known &= result.HasValue;
         }
 
-        return true;
+        return known ? true : null;
     }
 
     private void Flush(PageIteration step, PageState state, List<Element> buffer, Dictionary<IInvocationOperation, int> counts, ref bool found)
     {
         var stages = step.Stages.SkipWhile(stage => !PageIteration.Buffers(stage.Call)).ToArray();
-        var elements = Order(stages[0], state, buffer);
+        var ordered = Order(stages[0], state, buffer);
+        var streaming = new List<Stage>();
         foreach (var stage in stages.Skip(1))
         {
-            elements = PageIteration.Buffers(stage.Call) ? Order(stage, state, elements) : Transform(stage, state, elements, counts);
+            if (PageIteration.Buffers(stage.Call))
+            {
+                ordered = Order(stage, state, Transform(streaming, state, ordered, counts).ToList());
+                streaming.Clear();
+            }
+            else
+            {
+                streaming.Add(stage);
+            }
         }
 
         if (step.Consumption == PageConsumption.Advance)
         {
-            state.Buffer(step, [.. elements.Select(element => element.Value)]);
+            state.Buffer(step, ordered);
             return;
         }
 
-        foreach (var (item, value) in elements)
+        foreach (var (item, value) in Transform(streaming, state, ordered, counts))
         {
             var matched = TestTerminal(step, state, item, value);
             if (step.ShortCircuit && matched == true)
@@ -104,7 +154,7 @@ internal sealed partial class PageCalls
 
         var keys = elements.Select(element =>
         {
-            var expression = Callback(stage.Predicate, stage.Call, state, element.Item);
+            var expression = Callback(stage.Predicate, stage.Call, state, Restore(state, element));
             var key = expression is IParameterReferenceOperation ? element.Item : expression;
             return (Element: element, Key: key?.ConstantValue.Value);
         }).ToArray();
@@ -114,32 +164,20 @@ internal sealed partial class PageCalls
         return [.. ordered.Select(pair => pair.Element)];
     }
 
-    private List<Element> Transform(Stage stage, PageState state, List<Element> elements, Dictionary<IInvocationOperation, int> counts)
+    private IEnumerable<Element> Transform(List<Stage> stages, PageState state, List<Element> elements, Dictionary<IInvocationOperation, int> counts)
     {
-        if (stage.Predicate is null)
+        foreach (var element in elements)
         {
-            counts.TryGetValue(stage.Call, out var previous);
-            if (stage.Call.TargetMethod.Name == nameof(Enumerable.Skip))
+            var item = Restore(state, element);
+            if (Filter(stages, state, ref item, counts, out var exhausted) != false)
             {
-                counts[stage.Call] = previous + elements.Count;
-                return [.. elements.Skip(stage.Count - previous)];
+                yield return (item, state.Element(item));
             }
 
-            var limited = elements.Take(stage.Count - previous).ToList();
-            counts[stage.Call] = previous + limited.Count;
-            return limited;
-        }
-
-        var result = new List<Element>();
-        foreach (var (original, value) in elements)
-        {
-            var item = original;
-            if (ApplyStage(stage.Predicate, stage.Call, state, ref item) != false)
+            if (exhausted)
             {
-                result.Add((item, item == original ? value : state.Element(item)));
+                yield break;
             }
         }
-
-        return result;
     }
 }

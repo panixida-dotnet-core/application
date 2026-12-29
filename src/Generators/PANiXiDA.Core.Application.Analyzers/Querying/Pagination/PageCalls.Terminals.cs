@@ -74,29 +74,21 @@ internal sealed partial class PageCalls
 
     private bool? SelectElement(PageIteration step, PageState state, IOperation? item, Dictionary<IInvocationOperation, int> counts, List<Element> buffer)
     {
-        var known = true;
-        var exhausted = false;
-        foreach (var (call, predicate, count, _) in step.Stages)
+        var streaming = step.Stages.TakeWhile(stage => !PageIteration.Buffers(stage.Call));
+        var accepted = Filter(streaming, state, ref item, counts, out var exhausted);
+        if (accepted == false)
         {
-            if (PageIteration.Buffers(call))
-            {
-                buffer.Add((item, state.Element(item)));
-                return exhausted;
-            }
+            return exhausted;
+        }
 
-            var result = predicate is null
-                ? !PageIteration.Skip(call, count, counts, ref exhausted)
-                : ApplyStage(predicate, call, state, ref item);
-            if (result == false)
-            {
-                return exhausted;
-            }
-
-            known &= result.HasValue;
+        if (step.Buffer is not null)
+        {
+            buffer.Add((item, state.Element(item)));
+            return exhausted;
         }
 
         var match = TestTerminal(step, state, item, state.Element(item));
-        return Stop(exhausted, step.ShortCircuit, known, match);
+        return Stop(exhausted, step.ShortCircuit, accepted.HasValue, match);
     }
 
     private bool? TestTerminal(PageIteration step, PageState state, IOperation? item, ImmutableHashSet<object>? selected)
@@ -128,10 +120,10 @@ internal sealed partial class PageCalls
         return known ? match : null;
     }
 
-    private bool? ApplyStage(IMethodSymbol predicate, IInvocationOperation call, PageState state, ref IOperation? item)
+    private bool? ApplyStage(object predicate, IInvocationOperation call, PageState state, ref IOperation? item)
     {
         var expression = Callback(predicate, call, state, item);
-        if (call.TargetMethod.Name == nameof(Enumerable.Where))
+        if (call.TargetMethod.Name is nameof(Enumerable.Where) or nameof(Enumerable.TakeWhile))
         {
             return EvaluatePredicate(expression, item);
         }
@@ -144,12 +136,27 @@ internal sealed partial class PageCalls
         return true;
     }
 
-    private bool? Matches(IMethodSymbol predicate, IInvocationOperation call, PageState state, IOperation? item)
+    private bool? Matches(object predicate, IInvocationOperation call, PageState state, IOperation? item)
     {
         return EvaluatePredicate(Callback(predicate, call, state, item), item);
     }
 
-    private IOperation? Callback(IMethodSymbol predicate, IInvocationOperation call, PageState state, IOperation? item)
+    private IOperation? Callback(object callback, IInvocationOperation call, PageState state, IOperation? item)
+    {
+        var value = state.Element(item);
+        IOperation? expression = null;
+        foreach (var (method, factory) in PageDelegates.InvocationList(callback))
+        {
+            var closure = state.OpenClosure(method, factory);
+            expression = InvokeCallback(method, call, closure, (item, value));
+            closure.CloseClosure(method, factory);
+            state.Resume(closure);
+        }
+
+        return expression;
+    }
+
+    private IOperation? InvokeCallback(IMethodSymbol predicate, IInvocationOperation call, PageState state, Element element)
     {
         if (!functions.TryGetValue(predicate, out var body))
         {
@@ -157,7 +164,7 @@ internal sealed partial class PageCalls
         }
 
         var initial = state.Capture();
-        initial.BindElement(predicate, item);
+        initial.BindElement(predicate, element.Value);
         capture?.Enter(predicate, initial);
         var result = Execute(predicate, body, initial, state, call, null);
         state.Complete(call, result);
@@ -170,7 +177,7 @@ internal sealed partial class PageCalls
 
         var expression = returns[0]!;
         return call.TargetMethod.Name == nameof(Enumerable.Select)
-            ? state.Projection(call, predicate, expression, item)
+            ? state.Projection(call, predicate, expression, element.Item)
             : expression;
     }
 

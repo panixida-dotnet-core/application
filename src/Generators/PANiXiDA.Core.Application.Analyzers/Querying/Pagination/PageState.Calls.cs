@@ -79,9 +79,9 @@ internal sealed partial class PageState
         Set(symbols, terminal.TargetMethod, value);
     }
 
-    internal void BindElement(IMethodSymbol predicate, IOperation? element)
+    internal void BindElement(IMethodSymbol predicate, Origins? element)
     {
-        Set(symbols, predicate.Parameters[0], Origin(element));
+        Set(symbols, predicate.Parameters[0], element);
     }
 
     internal void Complete(IInvocationOperation call, PageState result)
@@ -135,10 +135,21 @@ internal sealed partial class PageState
         return state;
     }
 
-    private void Resume(PageState result)
+    internal void Resume(PageState result)
     {
+        if (result == this)
+        {
+            return;
+        }
+
         completedTasks.Clear();
         completedTasks.UnionWith(result.completedTasks);
+        arrays.Clear();
+        foreach (var pair in result.arrays)
+        {
+            arrays.Add(pair.Key, pair.Value);
+        }
+
         frames.Clear();
         foreach (var pair in result.frames)
         {

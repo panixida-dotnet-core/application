@@ -83,6 +83,10 @@ internal sealed partial class PageState
             bindings[target] = bindings.TryGetValue(source, out var resolved)
                 ? resolved : Origins.Empty.Add(source);
         }
+        else if (value is IArrayElementReferenceOperation element)
+        {
+            bindings[target] = ArraySlots(element);
+        }
         else if (value is IFieldReferenceOperation { Field.ContainingType.IsTupleType: true })
         {
             bindings[target] = Origins.Empty.Add(value);
@@ -117,7 +121,12 @@ internal sealed partial class PageState
         var result = Origins.Empty;
         foreach (var storage in references)
         {
-            var value = storage is ISymbol symbolStorage ? ReadSlot(symbolStorage) : Origin((IFieldReferenceOperation)storage);
+            var value = storage switch
+            {
+                ISymbol symbolStorage => ReadSlot(symbolStorage),
+                IFieldReferenceOperation field => Origin(field),
+                _ => ReadArraySlot(((IOperation, int?))storage)
+            };
             if (value is null)
             {
                 return null;
@@ -137,6 +146,7 @@ internal sealed partial class PageState
             symbols.Remove(alias.Key);
         }
 
+        WriteArray(targets, value);
         foreach (var field in targets.OfType<IFieldReferenceOperation>())
         {
             Write(field, value);
@@ -212,6 +222,9 @@ internal sealed partial class PageState
             case IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field:
                 var receiver = field.Instance!;
                 Write(receiver, tuples.Set(Origin(receiver), PageTuple.Index(field.Field), value));
+                break;
+            case IArrayElementReferenceOperation element:
+                WriteArray(ArraySlots(element), value);
                 break;
             case ILocalReferenceOperation local:
                 WriteSlot(local.Local, value);

@@ -1,0 +1,75 @@
+namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Querying;
+
+public sealed partial class QueryingConventionAnalyzerTests
+{
+    [Theory(DisplayName = "TakeWhile terminates the iterator and multicast predicates use the final return value")]
+    [InlineData("_ = Values().TakeWhile(value => false).ToArray();", 0)]
+    [InlineData("_ = Values().TakeWhile(value => true).ToArray();", 1)]
+    [InlineData("_ = Values().TakeWhile(value => value == 0).ToArray();", 1)]
+    [InlineData("var e = Values().TakeWhile(value => false).GetEnumerator(); e.MoveNext(); e.MoveNext();", 0)]
+    [InlineData("predicate += value => { sortingParameters = SortingParameters.None; return true; }; _ = Values().Any(predicate);", 1)]
+    [InlineData("predicate += value => false; _ = Values().Any(predicate);", 1)]
+    [InlineData("predicate += value => false; _ = Values().TakeWhile(predicate).ToArray();", 0)]
+    [InlineData("predicate += value => false; var filtered = Values().TakeWhile(predicate); predicate = value => true; _ = filtered.ToList();", 0)]
+    [InlineData("predicate += value => { sortingParameters = SortingParameters.None; return false; }; predicate += value => { sortingParameters = input; return true; }; _ = Values().Any(predicate);", 0)]
+    [InlineData("Func<int, bool> Filter(SortingParameters sort) => value => { sortingParameters = sort; return true; }; _ = Values().Any(Filter(SortingParameters.None));", 1)]
+    public async Task Analyze_WhenFilteringAnIterator_StopsAtTheFirstRejectedPrefix(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<int> Values()
+                    {
+                        yield return 0;
+                        sortingParameters = SortingParameters.None;
+                        yield return 1;
+                    }
+                    var input = sortingParameters;
+                    Func<int, bool> predicate = value => true;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Streaming operators after a buffer execute only for requested elements")]
+    [InlineData("_ = pipeline.First();", 0)]
+    [InlineData("_ = pipeline.Last();", 1)]
+    [InlineData("_ = pipeline.Reverse().First();", 1)]
+    [InlineData("_ = pipeline.Take(1).ToArray();", 0)]
+    [InlineData("_ = pipeline.Where(value => true).Any();", 0)]
+    [InlineData("_ = pipeline.TakeWhile(value => false).ToList();", 0)]
+    [InlineData("var e = pipeline.GetEnumerator(); e.MoveNext();", 0)]
+    [InlineData("var e = pipeline.GetEnumerator(); e.MoveNext(); e.MoveNext();", 1)]
+    [InlineData("var e = pipeline.Take(1).GetEnumerator(); e.MoveNext(); e.MoveNext();", 0)]
+    [InlineData("var e = pipeline.TakeWhile(value => false).GetEnumerator(); e.MoveNext(); e.MoveNext();", 0)]
+    [InlineData("var e = pipeline.Where(value => false).GetEnumerator(); e.MoveNext();", 1)]
+    [InlineData("var e = pipeline.Skip(1).GetEnumerator(); e.MoveNext();", 1)]
+    [InlineData("_ = Values().Reverse().Select(value => (SortingParameters)default!).First();", 0)]
+    public async Task Analyze_WhenEnumeratingABuffer_DefersDownstreamEffects(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<SortingParameters> Values()
+                    {
+                        yield return SortingParameters.None;
+                        yield return sortingParameters;
+                    }
+                    var pipeline = Values().Reverse().Select(value => { sortingParameters = value; return value; });
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+}

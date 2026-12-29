@@ -1,4 +1,7 @@
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+
+using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
 
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
@@ -30,25 +33,29 @@ internal sealed partial class PageState
         }
     }
 
-    internal void Buffer(PageIteration step, IReadOnlyList<Origins?> values)
+    internal void Buffer(PageIteration step, IReadOnlyList<Element> elements)
     {
-        frames[(step.Cursor, step.Cursor.TargetMethod)] = tuples.Create(values);
-        frames[(step.Cursor, step.Method)] = Origins.Empty.Add((PageIteration.Buffered, 0)).Add(values.Count);
+        frames[(step.Cursor, step.Cursor.TargetMethod)] = tuples.Create(elements.Select(element => element.Value));
+        var items = elements.Select((element, index) => (object)(index, element.Item));
+        frames[(step.Cursor, step.Method)] = Origins.Empty.Union(items).Add((PageIteration.Buffered, 0)).Add(elements.Count);
     }
 
-    internal bool ReadBuffer(PageIteration step, out Origins? value)
+    internal bool ReadBuffer(PageIteration step, int offset, out Element element)
     {
         var key = (step.Cursor, step.Method);
-        var count = frames[key].OfType<int>().Min();
-        value = null;
-        if (step.Offset >= count || step.Consumption == PageConsumption.Dispose)
+        var frame = frames[key];
+        var count = frame.OfType<int>().Min();
+        var items = frame.OfType<(int Index, IOperation? Item)>().ToArray();
+        var next = Origins.Empty.Union(items.Cast<object>()).Add(count);
+        element = default;
+        if (offset >= count || step.Consumption == PageConsumption.Dispose)
         {
-            frames[key] = Origins.Empty.Add((PageIteration.Buffered, count)).Add(count);
+            frames[key] = next.Add((PageIteration.Buffered, count));
             return false;
         }
 
-        value = tuples.Get(frames[(step.Cursor, step.Cursor.TargetMethod)], step.Offset);
-        frames[key] = Origins.Empty.Add((PageIteration.Buffered, step.Offset + 1)).Add(count);
+        element = (items.First(pair => pair.Index == offset).Item, tuples.Get(frames[(step.Cursor, step.Cursor.TargetMethod)], offset));
+        frames[key] = next.Add((PageIteration.Buffered, offset + 1));
         return true;
     }
 }

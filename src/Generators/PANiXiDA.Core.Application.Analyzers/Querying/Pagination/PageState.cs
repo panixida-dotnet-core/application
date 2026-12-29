@@ -46,6 +46,7 @@ internal sealed partial class PageState
         completedTasks.UnionWith(state.completedTasks);
         tuples = state.tuples;
         frames = new(state.frames);
+        arrays = new(state.arrays);
         restored.UnionWith(state.restored);
         bindings = new Dictionary<ISymbol, Origins>(state.bindings, SymbolEqualityComparer.Default);
         replaced = state.replaced;
@@ -79,6 +80,7 @@ internal sealed partial class PageState
         changed |= Merge(symbols, incoming.symbols);
         changed |= Merge(bindings, incoming.bindings);
         changed |= MergeFrames(incoming);
+        changed |= MergeArrays(incoming);
         return Merge(captures, incoming.captures) || changed || replaced.Count != previous || restored.Count != valid;
     }
 
@@ -210,7 +212,12 @@ internal sealed partial class PageState
 
     private Origins? Invoke(IInvocationOperation call, Origins? receiver = null)
     {
-        if (contracts.IsWhenAll(call.TargetMethod) || contracts.IsFromResult(call.TargetMethod) || contracts.IsSuccess(call.TargetMethod))
+        if (contracts.IsWhenAll(call.TargetMethod))
+        {
+            return ArrayContents(Origin(call.Arguments[0].Value));
+        }
+
+        if (contracts.IsFromResult(call.TargetMethod) || contracts.IsSuccess(call.TargetMethod))
         {
             return StoreValue(call.Arguments[0].Value);
         }
@@ -299,10 +306,10 @@ internal sealed partial class PageState
         return value switch
         {
             ISimpleAssignmentOperation assignment => Origin(assignment.Value),
-            IArrayCreationOperation { Initializer: { } initializer } => tuples.Create(initializer.ElementValues.Select(StoreValue)),
-            ICollectionExpressionOperation collection => tuples.Create(collection.Elements.Select(StoreValue)),
+            IArrayCreationOperation array => Allocate(array, array.Initializer?.ElementValues.Select(StoreValue) ?? []),
+            ICollectionExpressionOperation collection => Allocate(collection, collection.Elements.Select(StoreValue)),
             IArrayElementReferenceOperation { Indices.Length: 1 } element when element.Indices[0].ConstantValue.Value is int index
-                => tuples.Get(Origin(element.ArrayReference), index),
+                => tuples.Get(ArrayContents(Origin(element.ArrayReference)), index),
             ITupleOperation tuple => tuples.Create(tuple.Elements.Select(StoreValue)),
             IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field
                 => tuples.Get(Origin(field.Instance), PageTuple.Index(field.Field)),

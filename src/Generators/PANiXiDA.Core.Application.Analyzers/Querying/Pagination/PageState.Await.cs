@@ -54,7 +54,7 @@ internal sealed partial class PageState
 
     internal void AggregateResult(IOperation operation, IEnumerable<Origins?> values)
     {
-        results[operation] = tuples.Create(values);
+        results[operation] = Allocate(operation, values);
     }
 
     internal IEnumerable<PageIteration> Pending(Origins? task)

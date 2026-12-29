@@ -160,17 +160,16 @@ internal sealed partial class PageState
         }
     }
 
-    private IMethodSymbol? Predicate(IInvocationOperation call)
+    private object? Predicate(IInvocationOperation call)
     {
         return Selectors(call).FirstOrDefault();
     }
 
-    internal IEnumerable<IMethodSymbol> Selectors(IInvocationOperation call)
+    internal IEnumerable<object> Selectors(IInvocationOperation call)
     {
         return call.Arguments.Where(argument => argument.Parameter!.Type.TypeKind == TypeKind.Delegate)
             .OrderBy(argument => argument.Parameter!.Ordinal)
-            .SelectMany(argument => PageDelegates.Targets(Origin(argument.Value)))
-            .SelectMany(items => items).Select(item => item.Method);
+            .SelectMany(argument => PageDelegates.Callbacks(Origin(argument.Value)));
     }
 
     private Origins? Pipeline(IInvocationOperation call)

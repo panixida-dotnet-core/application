@@ -39,6 +39,11 @@ internal sealed class PageTuple
         return updated;
     }
 
+    internal static Origins Invalidate(Origins tuple)
+    {
+        return Origins.Empty.Union(Items(tuple).Select(item => (object)(item.Index, (object?)null)));
+    }
+
     internal IEnumerable<Origins?> Elements(Origins? tuple)
     {
         return Items(tuple).Select(item => item.Index).Distinct().OrderBy(index => index).Select(index => Get(tuple, index));
