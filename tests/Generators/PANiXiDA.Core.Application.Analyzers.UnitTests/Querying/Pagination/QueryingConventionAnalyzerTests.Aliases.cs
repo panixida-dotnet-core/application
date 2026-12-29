@@ -170,6 +170,26 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
 
+    [Theory(DisplayName = "Merged tuples preserve known values and reject any alternative replacement")]
+    [InlineData("second.SortingParameters", 0)]
+    [InlineData("SortingParameters.None", 1)]
+    public async Task Analyze_WhenCombiningTupleAlternatives_MergesEachSlot(string alternative, int count)
+    {
+        var diagnostics = await AnalyzeAsync(MutableSource + $$"""
+            public class Mapper(bool flag)
+            {
+                public PageQuery Map(Mutable first, Mutable second)
+                {
+                    var values = (first, first.SortingParameters);
+                    if (flag) values = (second, {{alternative}});
+                    return new PageQuery(values.Item1.PaginationParameters, values.Item2);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
     [Theory(DisplayName = "A tuple preserves the identity of the restored query even when another element changes")]
     [InlineData("", "values.Item1", 0)]
     [InlineData("values.Item2 = 42;", "values.Item1", 0)]
