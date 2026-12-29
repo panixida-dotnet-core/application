@@ -31,4 +31,28 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Awaited local calls retain the returned paging member after suspension")]
+    [InlineData("sortingParameters", 0)]
+    [InlineData("SortingParameters.None", 1)]
+    public async Task Analyze_WhenAwaitingALocalResult_TracksTheReturnedValue(string result, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public async Task<PageQuery> Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    async Task<SortingParameters> Read()
+                    {
+                        await Task.Yield();
+                        return {{result}};
+                    }
+                    var sort = await Read();
+                    return new PageQuery(paginationParameters, sort);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

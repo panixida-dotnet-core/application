@@ -24,7 +24,7 @@ internal sealed partial class PageCalls
         new PageFlow(body, finalizer.FirstBlockOrdinal).Traverse(state, (block, current) =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            foreach (var operation in PageInput.Operations(block).SelectMany(EvaluationOrder))
+            foreach (var operation in PageInput.Operations(block).SelectMany(Evaluate))
             {
                 current.Track(operation, this);
             }

@@ -8,6 +8,7 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToken cancellationToken, PageCapture? capture = null)
 {
+    private static readonly Func<IOperation, IEnumerable<IOperation>> Evaluate = EvaluationOrder;
     private readonly HashSet<IMethodSymbol> active = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<IMethodSymbol, ControlFlowGraph> functions = new(SymbolEqualityComparer.Default);
 
@@ -136,7 +137,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
             cancellationToken.ThrowIfCancellationRequested();
             var index = offset;
             offset = 0;
-            foreach (var operation in PageInput.Operations(block).SelectMany(EvaluationOrder).Skip(index))
+            foreach (var operation in PageInput.Operations(block).SelectMany(Evaluate).Skip(index))
             {
                 if (step is null && function.IsAsync && current.PauseAt(operation, function, call, block, index))
                 {
@@ -189,7 +190,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
 
     private static IEnumerable<IOperation> EvaluationOrder(IOperation operation)
     {
-        return operation.ChildOperations.SelectMany(EvaluationOrder).Append(operation);
+        return operation.ChildOperations.SelectMany(Evaluate).Append(operation);
     }
 
     internal void Await(IAwaitOperation operation, PageState state)

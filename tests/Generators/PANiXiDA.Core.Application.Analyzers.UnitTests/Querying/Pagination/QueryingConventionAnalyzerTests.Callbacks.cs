@@ -53,6 +53,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("_ = Reset().Select(value => value).ToArray();", 1)]
     [InlineData("var pending = Reset().Where(value => value > 0).OrderBy(value => value); _ = pending.ToList();", 1)]
     [InlineData("var pending = Reset().Select(value => value); foreach (var item in pending) { }", 1)]
+    [InlineData("var other = Enumerable.Range(0, 3).Select(value => value); _ = other.ToArray();", 0)]
     [InlineData("_ = Enumerable.Repeat<IProducts>(null!, 1).First();", 0)]
     [InlineData("var pending = Reset(); _ = pending.Select(value => value);", 0)]
     [InlineData("var pending = Reset(); _ = ToList(pending);", 0)]
