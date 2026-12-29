@@ -23,6 +23,12 @@ internal sealed class PageCapture(IMethodSymbol function, CancellationToken canc
             Track(operation, state);
         }
 
+        if (block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.Return }
+            && state.References(block.BranchValue, function))
+        {
+            captured = Collect(captured, state);
+        }
+
         return true;
     }
 

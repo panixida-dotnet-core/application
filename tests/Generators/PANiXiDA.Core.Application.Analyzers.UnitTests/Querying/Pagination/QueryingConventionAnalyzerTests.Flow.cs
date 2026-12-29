@@ -29,6 +29,8 @@ public sealed partial class QueryingConventionAnalyzerTests
     [Theory(DisplayName = "Page calls in handlers and after finally observe changes to the inputs")]
     [InlineData("try { Work(); } catch { return new PageQuery(paginationParameters, SortingParameters.None); }", 1)]
     [InlineData("try { Work(); } catch { sortingParameters = SortingParameters.None; }", 1)]
+    [InlineData("try { Work(); } catch (Exception) when (Reject(ref sortingParameters)) { return null!; } catch { return new PageQuery(paginationParameters, sortingParameters); }", 1)]
+    [InlineData("try { Work(); } catch (Exception) when (flag) { return null!; } catch { return new PageQuery(paginationParameters, sortingParameters); }", 0)]
     [InlineData("var original = sortingParameters; try { sortingParameters = SortingParameters.None; Work(); sortingParameters = original; } catch { return new PageQuery(paginationParameters, sortingParameters); }", 1)]
     [InlineData("try { Work(); sortingParameters = SortingParameters.None; return null!; } catch { return new PageQuery(paginationParameters, sortingParameters); }", 0)]
     [InlineData("try { Work(); } catch { return new PageQuery(paginationParameters, sortingParameters); } finally { Work(); }", 0)]
@@ -48,6 +50,11 @@ public sealed partial class QueryingConventionAnalyzerTests
             {
                 private bool flag;
                 private static void Work() { }
+                private static bool Reject(ref SortingParameters sortingParameters)
+                {
+                    sortingParameters = SortingParameters.None;
+                    return false;
+                }
                 public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
                 {
                     {{statement}}

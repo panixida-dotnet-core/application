@@ -78,7 +78,8 @@ internal sealed class PageFlow(ControlFlowGraph graph)
 
         foreach (var handler in handlers[block.Ordinal])
         {
-            yield return (EnterHandler(current, handler), state.Exceptional ?? state);
+            var incoming = block.EnclosingRegion.Kind == ControlFlowRegionKind.Filter ? state : state.Exceptional ?? state;
+            yield return (EnterHandler(current, handler), incoming);
         }
     }
 
@@ -120,15 +121,25 @@ internal sealed class PageFlow(ControlFlowGraph graph)
 
         if (region.Kind is ControlFlowRegionKind.TryAndCatch or ControlFlowRegionKind.TryAndFinally)
         {
-            var body = region.NestedRegions[0];
+            var sources = new List<ControlFlowRegion> { region.NestedRegions[0] };
             foreach (var handler in region.NestedRegions.Skip(1))
             {
-                for (var block = body.FirstBlockOrdinal; block <= body.LastBlockOrdinal; block++)
+                foreach (var block in sources.SelectMany(Blocks))
                 {
                     yield return (block, handler);
                 }
+
+                if (handler.Kind == ControlFlowRegionKind.FilterAndHandler)
+                {
+                    sources.Add(handler.NestedRegions[0]);
+                }
             }
         }
+    }
+
+    private static IEnumerable<int> Blocks(ControlFlowRegion region)
+    {
+        return Enumerable.Range(region.FirstBlockOrdinal, region.LastBlockOrdinal - region.FirstBlockOrdinal + 1);
     }
 
     private sealed class Step(BasicBlock block, Step? continuation)

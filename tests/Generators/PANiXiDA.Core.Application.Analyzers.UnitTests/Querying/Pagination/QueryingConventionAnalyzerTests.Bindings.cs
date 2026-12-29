@@ -65,6 +65,10 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("query", "{ SortingParameters: var sort }", "query.PaginationParameters, sort", 0)]
     [InlineData("query", "{ SortingParameters: var sort }", "query.PaginationParameters, SortingParameters.None", 1)]
     [InlineData("query", "{ PaginationParameters: var page, SortingParameters: var sort }", "page, sort", 0)]
+    [InlineData("query", "PageQuery(var page, var sort)", "page, sort", 0)]
+    [InlineData("query", "PageQuery(var page, var sort)", "page, SortingParameters.None", 1)]
+    [InlineData("other", "PageQuery(var page, var sort)", "page, sort", 2)]
+    [InlineData("(query.PaginationParameters, query.SortingParameters)", "(var page, var sort)", "page, sort", 0)]
     [InlineData("query", "not null", "query.PaginationParameters, query.SortingParameters", 0)]
     [InlineData("query", "{ } request", "request.PaginationParameters, request.SortingParameters", 0)]
     [InlineData("other", "{ SortingParameters: var sort }", "query.PaginationParameters, sort", 1)]
@@ -81,6 +85,33 @@ public sealed partial class QueryingConventionAnalyzerTests
                     }
 
                     return query;
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Struct pattern bindings copy the query independently")]
+    [InlineData("{ } copy", "query", 0)]
+    [InlineData("{ } copy", "copy", 1)]
+    [InlineData("StructQuery copy", "query", 0)]
+    [InlineData("StructQuery copy", "copy", 1)]
+    public async Task Analyze_WhenPatternsCopyStructs_TracksIndependentValues(string pattern, string result, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public record struct StructQuery(PaginationParameters PaginationParameters, SortingParameters SortingParameters)
+                : IQuery<Result<PaginationResult<int>>>;
+            public class Mapper
+            {
+                public PageQuery Map(StructQuery query)
+                {
+                    if (query is {{pattern}})
+                    {
+                        copy.SortingParameters = SortingParameters.None;
+                        return new PageQuery({{result}}.PaginationParameters, {{result}}.SortingParameters);
+                    }
+                    throw new InvalidOperationException();
                 }
             }
             """);

@@ -150,6 +150,27 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
 
+    [Theory(DisplayName = "Returning a delegate exposes the captured values at the return site")]
+    [InlineData("return create;", 0)]
+    [InlineData("sortingParameters = SortingParameters.None; return create;", 1)]
+    [InlineData("var copy = create; sortingParameters = SortingParameters.None; return copy;", 1)]
+    [InlineData("var saved = sortingParameters; sortingParameters = SortingParameters.None; sortingParameters = saved; return create;", 0)]
+    public async Task Analyze_WhenReturningADelegate_TracksCapturedValues(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public Func<PageQuery> Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    Func<PageQuery> create = () => new PageQuery(paginationParameters, sortingParameters);
+                    {{statement}}
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
     [Theory(DisplayName = "Closures must forward outer query inputs unless the function is static")]
     [InlineData("query.SortingParameters", 0)]
     [InlineData("SortingParameters.None", 2)]

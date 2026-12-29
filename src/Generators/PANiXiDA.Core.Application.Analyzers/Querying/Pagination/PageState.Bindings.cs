@@ -15,21 +15,45 @@ internal sealed partial class PageState
     {
         if (pattern is IDeclarationPatternOperation { DeclaredSymbol: { } local })
         {
-            Set(symbols, local, value);
+            BindVariable(local, value);
         }
         else if (pattern is IRecursivePatternOperation recursive)
         {
             if (recursive.DeclaredSymbol is { } receiver)
             {
-                Set(symbols, receiver, value);
+                BindVariable(receiver, value);
             }
 
-            foreach (var property in recursive.PropertySubpatterns)
-            {
-                var forwarded = ApplicationSymbolFacts.Same(property.Member.Type, expected) && value is not null && IsValid(value);
-                Bind(property.Pattern, forwarded ? Input : null);
-            }
+            BindMembers(recursive, value);
         }
+    }
+
+    private void BindVariable(ISymbol variable, Origins? value)
+    {
+        var local = (ILocalSymbol)variable;
+        Set(symbols, local, CopyValue(local.Type, local, value));
+    }
+
+    private void BindMembers(IRecursivePatternOperation pattern, Origins? value)
+    {
+        foreach (var property in pattern.PropertySubpatterns)
+        {
+            Bind(property.Pattern, MatchedMember(property.Member.Type, value));
+        }
+
+        for (var index = 0; index < pattern.DeconstructionSubpatterns.Length; index++)
+        {
+            var element = pattern.DeconstructionSubpatterns[index];
+            var origin = pattern.MatchedType.IsTupleType
+                ? PageTuple.Get(value, index)
+                : MatchedMember(element.InputType, value);
+            Bind(element, origin);
+        }
+    }
+
+    private Origins? MatchedMember(ITypeSymbol? type, Origins? value)
+    {
+        return ApplicationSymbolFacts.Same(type, expected) && value is not null && IsValid(value) ? Input : null;
     }
 
     private static ISymbol? Slot(IOperation operation)
@@ -132,9 +156,11 @@ internal sealed partial class PageState
         }
     }
 
-    private Origins? CopyValue(IOperation target, Origins? value)
+    private Origins? CopyValue(IOperation target, Origins? value) => CopyValue(target.Type, target, value);
+
+    private Origins? CopyValue(ITypeSymbol? type, object target, Origins? value)
     {
-        return target.Type is { IsValueType: true } type && PageSources.IsQuery(type, query)
+        return type is { IsValueType: true } && PageSources.IsQuery(type, query)
             ? NewQuery(target, value is not null && IsValid(value))
             : value;
     }
