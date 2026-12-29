@@ -11,6 +11,33 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         """;
 
+    [Theory(DisplayName = "Value type queries are independent copies unless explicitly aliased by reference")]
+    [InlineData("var copy = query; copy.SortingParameters = SortingParameters.None;", "query", 0)]
+    [InlineData("var copy = query; copy.SortingParameters = SortingParameters.None;", "copy", 1)]
+    [InlineData("var copy = query; query.SortingParameters = SortingParameters.None;", "copy", 0)]
+    [InlineData("var copy = query with { SortingParameters = SortingParameters.None };", "query", 0)]
+    [InlineData("var copy = query with { SortingParameters = SortingParameters.None };", "copy", 1)]
+    [InlineData("ref var copy = ref query; copy.SortingParameters = SortingParameters.None;", "query", 1)]
+    [InlineData("var copy = default(StructQuery);", "copy", 2)]
+    [InlineData("var copy = (query, 1); copy.Item1.SortingParameters = SortingParameters.None;", "query", 0)]
+    public async Task Analyze_WhenCopyingAStructQuery_RespectsValueSemantics(string update, string result, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public record struct StructQuery(PaginationParameters PaginationParameters, SortingParameters SortingParameters)
+                : IQuery<Result<PaginationResult<int>>>;
+            public class Mapper
+            {
+                public PageQuery Map(StructQuery query)
+                {
+                    {{update}}
+                    return new PageQuery({{result}}.PaginationParameters, {{result}}.SortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
     [Theory(DisplayName = "Runtime task wrappers preserve the identity of a mutable query")]
     [InlineData("await Task.FromResult(query)", 1)]
     [InlineData("await ValueTask.FromResult(query)", 1)]

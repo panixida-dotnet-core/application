@@ -107,10 +107,10 @@ internal sealed class PageState
 
                 break;
             case IFlowCaptureOperation capture:
-                Set(captures, capture.Id, Origin(capture.Value));
+                Set(captures, capture.Id, CopyValue(capture.Value, Origin(capture.Value)));
                 break;
             case ISimpleAssignmentOperation assignment:
-                Write(assignment.Target, Origin(assignment.Value));
+                Write(assignment.Target, Origin(assignment.Value), assignment.IsRef);
                 break;
             case IDeconstructionAssignmentOperation assignment:
                 Deconstruct(assignment.Target, Origin(assignment.Value));
@@ -140,8 +140,20 @@ internal sealed class PageState
         }
     }
 
-    private void Write(IOperation target, Origins? value)
+    private Origins? CopyValue(IOperation target, Origins? value)
     {
+        return target.Type is { IsValueType: true } type && PageSources.IsQuery(type, query)
+            ? NewQuery(target, value is not null && IsValid(value))
+            : value;
+    }
+
+    private void Write(IOperation target, Origins? value, bool byReference = false)
+    {
+        if (!byReference)
+        {
+            value = CopyValue(target, value);
+        }
+
         switch (target)
         {
             case IPropertyReferenceOperation property when Request(property) is { } request:
@@ -251,7 +263,7 @@ internal sealed class PageState
     {
         return value switch
         {
-            ITupleOperation tuple => PageTuple.Create(tuple.Elements.Select(Origin)),
+            ITupleOperation tuple => PageTuple.Create(tuple.Elements.Select(element => CopyValue(element, Origin(element)))),
             IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field
                 => PageTuple.Get(Origin(field.Instance), PageTuple.Index(field.Field)),
             ILocalReferenceOperation local => symbols.TryGetValue(local.Local, out var origin) ? origin : null,
