@@ -62,7 +62,7 @@ internal sealed partial class PageState
 
     private Origins? MatchedMember(ITypeSymbol? type, Origins? value)
     {
-        return ApplicationSymbolFacts.Same(type, expected) && value is not null && IsValid(value) ? Input : null;
+        return ApplicationSymbolFacts.Same(type, expected) && value is not null && IsValid(value) && !Allocations(value).Any() ? Input : null;
     }
 
     private static ISymbol? Slot(IOperation operation)
@@ -225,6 +225,9 @@ internal sealed partial class PageState
 
         switch (target)
         {
+            case IPropertyReferenceOperation { Property.IsIndexer: true } indexer:
+                WriteArray(Slots(Origin(indexer.Instance), Index(indexer)), value);
+                break;
             case IPropertyReferenceOperation property when Request(property) is { } request:
                 UpdateMember(request, value == Input);
                 break;

@@ -334,4 +334,37 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "An incomplete disposal wait defers the remainder of the iterator finalizer")]
+    [InlineData("_ = e.DisposeAsync();", 0)]
+    [InlineData("var pending = e.DisposeAsync(); gate.SetResult(true); await pending;", 1)]
+    [InlineData("gate.SetResult(true); await e.DisposeAsync();", 1)]
+    public async Task Analyze_WhenDisposingAnAsyncIterator_DefersSuspendedCleanup(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public async Task<PageQuery> Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var gate = new TaskCompletionSource<bool>();
+                    async System.Collections.Generic.IAsyncEnumerable<int> Values()
+                    {
+                        try { yield return 1; }
+                        finally
+                        {
+                            await Task.CompletedTask;
+                            await gate.Task;
+                            sortingParameters = SortingParameters.None;
+                        }
+                    }
+                    var e = Values().GetAsyncEnumerator();
+                    await e.MoveNextAsync();
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

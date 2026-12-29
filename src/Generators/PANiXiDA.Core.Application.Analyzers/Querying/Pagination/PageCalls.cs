@@ -134,8 +134,8 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
         }
 
         capture?.Enter(function, initial);
-        var result = step is { Consumption: PageConsumption.Dispose }
-            ? DisposeIterator(body, initial, step)
+        var result = step is { Consumption: PageConsumption.Dispose or PageConsumption.ResumeDispose }
+            ? DisposeIterator(body, initial, step, disposal: call)
             : Execute(function, body, initial, state, call, step);
         result.ReturnsCompletedTask |= function.IsAsync;
         result.BindClosure(function, call);
@@ -237,7 +237,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
             {
                 result.SetCurrent([(step, result.Element(result.Yielded?.Value))]);
             }
-            else
+            else if (step.Consumption != PageConsumption.ResumeDispose)
             {
                 outcomes.Add((step, result.AwaitResult(step)));
             }

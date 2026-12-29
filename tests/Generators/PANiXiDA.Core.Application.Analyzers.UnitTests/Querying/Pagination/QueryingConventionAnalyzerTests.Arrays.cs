@@ -115,4 +115,61 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Spread elements expand in order and enumerate tracked sources at construction")]
+    [InlineData("SortingParameters[] copy = [.. values]; sortingParameters = copy[0];", 0)]
+    [InlineData("SortingParameters[] copy = [SortingParameters.None, .. values, .. values]; sortingParameters = copy[2];", 0)]
+    [InlineData("SortingParameters[] copy = [.. Source()];", 1)]
+    [InlineData("SortingParameters[] copy = [.. Source()]; sortingParameters = copy[0];", 0)]
+    [InlineData("SortingParameters[] copy = [.. Source()]; sortingParameters = copy[1];", 1)]
+    [InlineData("SortingParameters[] copy = [.. Source().Take(1)];", 0)]
+    [InlineData("SortingParameters[] copy = [.. values, .. Source(), sortingParameters]; sortingParameters = copy[3];", 1)]
+    [InlineData("SortingParameters[] copy = [.. values]; values[0] = SortingParameters.None; sortingParameters = copy[0];", 0)]
+    public async Task Analyze_WhenCopyingASequence_PreservesSpreadElementsAndEffects(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var values = new[] { sortingParameters };
+                    System.Collections.Generic.IEnumerable<SortingParameters> Source()
+                    {
+                        yield return sortingParameters;
+                        sortingParameters = SortingParameters.None;
+                        yield return sortingParameters;
+                    }
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "A list indexer selects its stored slot and known dimensions supply default elements")]
+    [InlineData("var list = new[] { SortingParameters.None }.ToList(); sortingParameters = list[0];", 1)]
+    [InlineData("var list = new[] { sortingParameters }.ToList(); sortingParameters = list[0];", 0)]
+    [InlineData("var list = new[] { sortingParameters }.ToList(); list[0] = SortingParameters.None; sortingParameters = list[0];", 1)]
+    [InlineData("var list = new[] { sortingParameters }.ToList(); sortingParameters = list[index];", 1)]
+    [InlineData("var values = new int[index];", 0)]
+    [InlineData("_ = new int[1].Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
+    [InlineData("_ = new int[0].Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 0)]
+    [InlineData("_ = new int[2].Skip(1).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
+    public async Task Analyze_WhenAccessingACollection_UsesRealSlotValues(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int index)
+                {
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

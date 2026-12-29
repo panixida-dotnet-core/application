@@ -25,7 +25,7 @@ internal sealed partial class PageCalls
 
         if (step.Consumption == PageConsumption.Dispose)
         {
-            return step.ArraySource is null ? Run(step.Method, step.Factory, state, step) : state.Copy();
+            return step.ArraySource is null ? Run(step.Method, call, state, step) : state.Copy();
         }
 
         if (step.Buffer is not null)
@@ -127,14 +127,14 @@ internal sealed partial class PageCalls
         }
     }
 
-    private static bool Duplicate(IInvocationOperation call, IOperation? item, Positions counts)
+    private static bool Duplicate(IInvocationOperation call, IOperation? item, Positions counts, PageState state)
     {
         if (item is not { ConstantValue.HasValue: true })
         {
             return false;
         }
 
-        var key = (call, item.ConstantValue.Value);
+        var key = (call, DistinctKey(call, item.ConstantValue.Value, state));
         if (counts.ContainsKey(key))
         {
             return true;
@@ -142,6 +142,29 @@ internal sealed partial class PageCalls
 
         counts[key] = 1;
         return false;
+    }
+
+    private static object? DistinctKey(IInvocationOperation call, object? value, PageState state)
+    {
+        var comparer = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "comparer")?.Value;
+        if (comparer is null || comparer.ConstantValue is { HasValue: true, Value: null })
+        {
+            return value;
+        }
+
+        while (comparer is IConversionOperation conversion)
+        {
+            comparer = conversion.Operand;
+        }
+
+        if (value is string text && comparer is IPropertyReferenceOperation property
+            && property.Property.ContainingType.ToDisplayString() == typeof(StringComparer).FullName)
+        {
+            return property.Property.Name.EndsWith("IgnoreCase", StringComparison.Ordinal) ? text.ToUpperInvariant() : text;
+        }
+
+        state.MaySkip = true;
+        return value;
     }
 
     private bool? Filter(IEnumerable<Stage> stages, PageState state, ref IOperation? item, Positions counts, out bool exhausted)
@@ -152,7 +175,7 @@ internal sealed partial class PageCalls
         {
             if (call.TargetMethod.Name == nameof(Enumerable.Distinct))
             {
-                if (Duplicate(call, item, counts))
+                if (Duplicate(call, item, counts, state))
                 {
                     return false;
                 }
@@ -183,7 +206,7 @@ internal sealed partial class PageCalls
         return ReadBuffer(step, state, elements);
     }
 
-    private List<Element> Order(Stage stage, PageState state, List<Element> elements)
+    private List<Element> Order(Stage stage, IEnumerable<Stage> secondary, PageState state, List<Element> elements)
     {
         if (stage.Predicate is null)
         {
@@ -191,15 +214,29 @@ internal sealed partial class PageCalls
             return elements;
         }
 
-        var keys = elements.Select(element =>
-        {
-            var expression = Callback(stage.Predicate, stage.Call, state, Restore(state, element));
-            var key = expression is IParameterReferenceOperation ? element.Item : expression;
-            return (Element: element, Key: key?.ConstantValue.Value);
-        }).ToArray();
+        var indices = Enumerable.Range(0, elements.Count);
+        var keys = Keys(stage, state, elements);
         var ordered = stage.Call.TargetMethod.Name == nameof(Enumerable.OrderByDescending)
-            ? keys.OrderByDescending(pair => pair.Key)
-            : keys.OrderBy(pair => pair.Key);
-        return [.. ordered.Select(pair => pair.Element)];
+            ? indices.OrderByDescending(index => keys[index])
+            : indices.OrderBy(index => keys[index]);
+        foreach (var next in secondary)
+        {
+            var tieBreakers = Keys(next, state, elements);
+            ordered = next.Call.TargetMethod.Name == nameof(Enumerable.ThenByDescending)
+                ? ordered.ThenByDescending(index => tieBreakers[index])
+                : ordered.ThenBy(index => tieBreakers[index]);
+        }
+
+        return [.. ordered.Select(index => elements[index])];
+    }
+
+    private object?[] Keys(Stage stage, PageState state, List<Element> elements)
+    {
+        return elements.Select(element =>
+        {
+            var expression = Callback(stage.Predicate!, stage.Call, state, Restore(state, element));
+            var key = expression is IParameterReferenceOperation ? element.Item : expression;
+            return key?.ConstantValue.Value;
+        }).ToArray();
     }
 }

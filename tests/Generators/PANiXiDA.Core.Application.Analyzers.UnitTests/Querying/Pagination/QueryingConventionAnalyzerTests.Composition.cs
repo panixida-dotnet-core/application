@@ -138,4 +138,58 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Distinct honors the comparison policy before the next consumer")]
+    [InlineData("Values().Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).First()", 1)]
+    [InlineData("Values().Distinct(StringComparer.Ordinal).Skip(1).First()", 0)]
+    [InlineData("Values().Distinct(external).Skip(1).First()", 1)]
+    [InlineData("Values().Distinct(null).Skip(1).First()", 0)]
+    [InlineData("Values().Distinct(System.Collections.Generic.EqualityComparer<string>.Default).ToList()", 1)]
+    [InlineData("new[] { 0, 0 }.Distinct(System.Collections.Generic.EqualityComparer<int>.Default).ToList()", 0)]
+    public async Task Analyze_WhenSupplyingAComparer_TracksKnownAndPossibleDuplicates(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, System.Collections.Generic.IEqualityComparer<string> external)
+                {
+                    System.Collections.Generic.IEnumerable<string> Values()
+                    {
+                        yield return "a";
+                        yield return "A";
+                        sortingParameters = SortingParameters.None;
+                        yield return "b";
+                    }
+                    _ = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "ThenBy buffers key selectors and preserves the primary ordering")]
+    [InlineData("_ = values.OrderBy(value => 0).ThenBy(value => { sortingParameters = value; return 0; }).First();", 0)]
+    [InlineData("_ = values.OrderBy(value => 0).ThenByDescending(value => { sortingParameters = value; return 0; }).First();", 0)]
+    [InlineData("_ = numbers.OrderBy(x => 0).ThenBy(x => x).Select(x => { sortingParameters = values[x]; return x; }).First();", 1)]
+    [InlineData("_ = numbers.OrderBy(x => x).ThenByDescending(x => x).First();", 0)]
+    [InlineData("var e = values.OrderBy(value => 0).ThenBy(value => { sortingParameters = value; return 0; }).GetEnumerator(); e.MoveNext();", 0)]
+    public async Task Analyze_WhenSortingOnSeveralKeys_EvaluatesEachOrderingLevel(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var values = new[] { SortingParameters.None, sortingParameters };
+                    var numbers = new[] { 1, 0 };
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

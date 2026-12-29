@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 using PendingAdvance = (Microsoft.CodeAnalysis.IMethodSymbol Method, Microsoft.CodeAnalysis.Operations.IInvocationOperation Factory,
-    Microsoft.CodeAnalysis.Operations.IInvocationOperation Cursor, int Block, int Offset);
+    Microsoft.CodeAnalysis.Operations.IInvocationOperation Cursor, int Block, int Offset, bool Disposing);
 using PendingCall = (Microsoft.CodeAnalysis.IMethodSymbol Method, Microsoft.CodeAnalysis.Operations.IInvocationOperation Factory);
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
@@ -37,7 +37,7 @@ internal sealed partial class PageState
         Suspended = true;
         object continuation = step is null
             ? new PendingCall(function, call)
-            : new PendingAdvance(function, step.Factory, step.Cursor, block.Ordinal, index);
+            : new PendingAdvance(function, step.Factory, step.Cursor, block.Ordinal, index, step.Consumption == PageConsumption.Dispose);
         symbols[call.TargetMethod] = Origins.Empty.Add(continuation);
         SaveFrame(function, step?.Cursor ?? call, block.Ordinal, index);
         return true;
@@ -65,9 +65,9 @@ internal sealed partial class PageState
     internal IEnumerable<PageIteration> Pending(Origins? task)
     {
         var value = task ?? Origins.Empty;
-        foreach (var (method, factory, cursor, block, offset) in value.OfType<PendingAdvance>())
+        foreach (var (method, factory, cursor, block, offset, disposing) in value.OfType<PendingAdvance>())
         {
-            yield return new PageIteration(method, factory, cursor, (block, offset), PageConsumption.Resume);
+            yield return new PageIteration(method, factory, cursor, (block, offset), disposing ? PageConsumption.ResumeDispose : PageConsumption.Resume);
         }
 
         foreach (var (method, factory) in value.OfType<PendingCall>())

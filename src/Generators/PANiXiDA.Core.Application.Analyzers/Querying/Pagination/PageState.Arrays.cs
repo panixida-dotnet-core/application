@@ -9,6 +9,53 @@ internal sealed partial class PageState
 {
     private readonly Dictionary<IOperation, Origins> arrays = [];
 
+    private const int MaximumTrackedLength = 4096;
+
+    private IEnumerable<Origins?> InitialValues(IArrayCreationOperation array)
+    {
+        if (array.Initializer is { } initializer)
+        {
+            return initializer.ElementValues.Select(StoreValue);
+        }
+
+        var length = 1;
+        foreach (var size in array.DimensionSizes)
+        {
+            if (size.ConstantValue.Value is not int count)
+            {
+                return [];
+            }
+
+            length = (int)Math.Min(MaximumTrackedLength, (long)length * count);
+        }
+
+        return Enumerable.Repeat<Origins?>(null, length);
+    }
+
+    private void Expand(ISpreadOperation spread, PageCalls calls)
+    {
+        var items = Allocations(Origin(spread.Operand)).SelectMany(site => tuples.Elements(arrays[site]));
+        var steps = Iterators(spread.Operand).OrderBy(source => source.Order).Select(source =>
+            new PageIteration(source.Method, source.Factory, source.Factory, (0, 0), PageConsumption.First,
+                (source.Order, false, null), source.Pipeline)).ToArray();
+        arrays[spread] = tuples.Create(items.Concat(calls.ExpandSpread(steps, this)));
+    }
+
+    private IEnumerable<Origins?> CollectionItems(IOperation element)
+    {
+        return element is ISpreadOperation ? tuples.Elements(arrays[element]) : [StoreValue(element)];
+    }
+
+    private Origins? ReadIndex(IPropertyReferenceOperation indexer, Origins? source)
+    {
+        return Index(indexer) is int index ? tuples.Get(ArrayContents(source), index) : null;
+    }
+
+    private static int? Index(IPropertyReferenceOperation indexer)
+    {
+        return indexer.Arguments[0].Value.ConstantValue.Value as int?;
+    }
+
     private Origins Allocate(IOperation site, IEnumerable<Origins?> elements)
     {
         arrays[site] = tuples.Create(elements);
@@ -60,7 +107,12 @@ internal sealed partial class PageState
     private Origins ArraySlots(IArrayElementReferenceOperation element)
     {
         int? index = element.Indices.Length == 1 ? element.Indices[0].ConstantValue.Value as int? : null;
-        return Origins.Empty.Union(Allocations(Origin(element.ArrayReference)).Select(site => (object)(site, index)));
+        return Slots(Origin(element.ArrayReference), index);
+    }
+
+    private Origins Slots(Origins? source, int? index)
+    {
+        return Origins.Empty.Union(Allocations(source).Select(site => (object)(site, index)));
     }
 
     private Origins? ReadArraySlot((IOperation Site, int? Index) slot)

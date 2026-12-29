@@ -98,9 +98,9 @@ internal sealed partial class PageState
     private Origins? Current(Origins source)
     {
         var result = Origins.Empty;
-        foreach (var cursor in source.OfType<Iterator>())
+        foreach (var cursor in source.OfType<Iterator>().Select(entry => entry.Cursor).Distinct())
         {
-            if (!frames.TryGetValue((cursor.Cursor, cursor.Cursor.TargetMethod.ReturnType), out var element))
+            if (!frames.TryGetValue((cursor, cursor.TargetMethod.ReturnType), out var element))
             {
                 return null;
             }

@@ -1,16 +1,22 @@
 using Microsoft.CodeAnalysis.FlowAnalysis;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageCalls
 {
-    private PageState DisposeIterator(ControlFlowGraph body, PageState state, PageIteration step, BasicBlock? suspended = null)
+    private PageState DisposeIterator(ControlFlowGraph body, PageState state, PageIteration step, BasicBlock? suspended = null,
+        IInvocationOperation? disposal = null)
     {
         for (var region = (suspended ?? body.Blocks[step.Block]).EnclosingRegion; region is not null; region = region.EnclosingRegion)
         {
             if (region.Kind == ControlFlowRegionKind.TryAndFinally)
             {
-                state = Unwind(body, region.NestedRegions[1], state);
+                state = Unwind(body, region.NestedRegions[1], state, step, disposal);
+                if (state.Suspended)
+                {
+                    return state;
+                }
             }
         }
 
@@ -18,15 +24,28 @@ internal sealed partial class PageCalls
         return state;
     }
 
-    private PageState Unwind(ControlFlowGraph body, ControlFlowRegion finalizer, PageState state)
+    private PageState Unwind(ControlFlowGraph body, ControlFlowRegion finalizer, PageState state, PageIteration step,
+        IInvocationOperation? disposal)
     {
         var result = state;
-        new PageFlow(body, finalizer.FirstBlockOrdinal).Traverse(state, (block, current) =>
+        var resuming = step.Consumption == PageConsumption.ResumeDispose && step.Block >= finalizer.FirstBlockOrdinal;
+        var offset = resuming ? step.Offset : 0;
+        new PageFlow(body, resuming ? step.Block : finalizer.FirstBlockOrdinal).Traverse(state, (block, current) =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            foreach (var operation in PageInput.Operations(block).SelectMany(Evaluate))
+            var index = offset;
+            offset = 0;
+            foreach (var operation in PageInput.Operations(block).SelectMany(Evaluate).Skip(index))
             {
+                if (disposal is not null && step.Consumption == PageConsumption.Dispose
+                    && current.PauseAt(operation, step.Method, disposal, block, index, step))
+                {
+                    result = current;
+                    return false;
+                }
+
                 current.Track(operation, this);
+                index++;
             }
 
             if (block.Ordinal == finalizer.LastBlockOrdinal)

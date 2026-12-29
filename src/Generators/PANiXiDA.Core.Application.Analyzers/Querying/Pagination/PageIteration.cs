@@ -12,6 +12,7 @@ internal enum PageConsumption
     Cached,
     Advance,
     Resume,
+    ResumeDispose,
     First,
     Dispose
 }
@@ -72,7 +73,13 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
 
     internal static bool Buffers(IInvocationOperation call)
     {
-        return call.TargetMethod.Name is nameof(Enumerable.Reverse) or nameof(Enumerable.OrderBy) or nameof(Enumerable.OrderByDescending);
+        return call.TargetMethod.Name is nameof(Enumerable.Reverse) or nameof(Enumerable.OrderBy) or nameof(Enumerable.OrderByDescending)
+            || Secondary(call);
+    }
+
+    internal static bool Secondary(IInvocationOperation call)
+    {
+        return call.TargetMethod.Name is nameof(Enumerable.ThenBy) or nameof(Enumerable.ThenByDescending);
     }
 
     internal static bool Includes(object? previous, IInvocationOperation call) => Walk(previous).Any(stage => stage.Call == call);

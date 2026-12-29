@@ -10,6 +10,11 @@ internal sealed partial class PageCalls
 {
     private readonly HashSet<IInvocationOperation> expanding = [];
 
+    internal IEnumerable<System.Collections.Immutable.ImmutableHashSet<object>?> ExpandSpread(PageIteration[] steps, PageState state)
+    {
+        return Compose(steps, state).Select(element => element.Value);
+    }
+
     private IEnumerable<Element> Compose(PageIteration[] steps, PageState state, IInvocationOperation? until = null)
     {
         var pending = new Dictionary<IInvocationOperation, IEnumerable<Element>>();
@@ -24,7 +29,7 @@ internal sealed partial class PageCalls
                 }
                 else
                 {
-                    stream = Transform(stage, state, stream);
+                    stream = Transform(step, stage, state, stream);
                 }
 
                 if (stage.Call == until)
@@ -104,11 +109,18 @@ internal sealed partial class PageCalls
         }
     }
 
-    private IEnumerable<Element> Transform(Stage stage, PageState state, IEnumerable<Element> source)
+    private IEnumerable<Element> Transform(PageIteration step, Stage stage, PageState state, IEnumerable<Element> source)
     {
+        if (PageIteration.Secondary(stage.Call))
+        {
+            return source;
+        }
+
         if (PageIteration.Buffers(stage.Call))
         {
-            return Ordered(stage, state, source);
+            var secondary = step.Pipeline.SkipWhile(item => item.Call != stage.Call).Skip(1)
+                .TakeWhile(item => PageIteration.Secondary(item.Call));
+            return Ordered(stage, secondary, state, source);
         }
 
         if (stage.Call.TargetMethod.Name == nameof(Enumerable.SelectMany))
@@ -119,9 +131,9 @@ internal sealed partial class PageCalls
         return Stream(stage, state, source);
     }
 
-    private IEnumerable<Element> Ordered(Stage stage, PageState state, IEnumerable<Element> source)
+    private IEnumerable<Element> Ordered(Stage stage, IEnumerable<Stage> secondary, PageState state, IEnumerable<Element> source)
     {
-        foreach (var item in Order(stage, state, [.. source]))
+        foreach (var item in Order(stage, secondary, state, [.. source]))
         {
             yield return item;
         }

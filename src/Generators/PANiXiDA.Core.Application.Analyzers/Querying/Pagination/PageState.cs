@@ -148,6 +148,9 @@ internal sealed partial class PageState
             case IPropertyReferenceOperation or IArrayElementReferenceOperation or IThrowOperation:
                 RecordException(this);
                 break;
+            case ISpreadOperation spread:
+                Expand(spread, calls);
+                break;
             case IFlowCaptureOperation capture:
                 Set(captures, capture.Id, CopyValue(capture.Value, Origin(capture.Value)));
                 break;
@@ -286,6 +289,7 @@ internal sealed partial class PageState
     {
         return member switch
         {
+            IPropertyReferenceOperation { Property.IsIndexer: true } indexer => ReadIndex(indexer, source),
             IPropertyReferenceOperation { Property.Name: nameof(System.Collections.IEnumerator.Current) } when HasCursor(source)
                 => Current(source!),
             IPropertyReferenceOperation property when property.Property.Name is "Value" or "ValueOrDefault"
@@ -308,8 +312,8 @@ internal sealed partial class PageState
         return value switch
         {
             ISimpleAssignmentOperation assignment => Origin(assignment.Value),
-            IArrayCreationOperation array => Allocate(array, array.Initializer?.ElementValues.Select(StoreValue) ?? []),
-            ICollectionExpressionOperation collection => Allocate(collection, collection.Elements.Select(StoreValue)),
+            IArrayCreationOperation array => Allocate(array, InitialValues(array)),
+            ICollectionExpressionOperation collection => Allocate(collection, collection.Elements.SelectMany(CollectionItems)),
             IArrayElementReferenceOperation { Indices.Length: 1 } element when element.Indices[0].ConstantValue.Value is int index
                 => tuples.Get(ArrayContents(Origin(element.ArrayReference)), index),
             ITupleOperation tuple => tuples.Create(tuple.Elements.Select(StoreValue)),
