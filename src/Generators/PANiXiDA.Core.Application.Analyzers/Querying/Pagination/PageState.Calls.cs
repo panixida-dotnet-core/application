@@ -55,9 +55,19 @@ internal sealed partial class PageState
         }
     }
 
+    internal void BindElement(IMethodSymbol predicate, IOperation? element)
+    {
+        Set(symbols, predicate.Parameters[0], Origin(element));
+    }
+
     internal void Complete(IInvocationOperation call, PageState result)
     {
         results[call] = result.ReadSlot(call.TargetMethod);
+        ApplyEffects(call, result);
+    }
+
+    internal void ApplyEffects(IInvocationOperation call, PageState result)
+    {
         result.symbols.Remove(call.TargetMethod);
         Resume(result);
     }
@@ -98,6 +108,8 @@ internal sealed partial class PageState
 
     private void Resume(PageState result)
     {
+        completedTasks.Clear();
+        completedTasks.UnionWith(result.completedTasks);
         frames.Clear();
         foreach (var pair in result.frames)
         {

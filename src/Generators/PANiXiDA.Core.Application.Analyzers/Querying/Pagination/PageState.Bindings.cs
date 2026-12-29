@@ -144,6 +144,7 @@ internal sealed partial class PageState
 
         foreach (var storage in targets.OfType<ISymbol>())
         {
+            completedTasks.Remove(storage);
             if (targets.Count == 1 || value is null)
             {
                 Set(symbols, storage, value);

@@ -82,4 +82,33 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Awaiting a known completed task through an alias continues synchronously")]
+    [InlineData("var ready = Task.CompletedTask;", 1)]
+    [InlineData("var first = Task.CompletedTask; var ready = first;", 1)]
+    [InlineData("var ready = Task.FromResult(42);", 1)]
+    [InlineData("var ready = ValueTask.CompletedTask;", 1)]
+    [InlineData("Task ready = Task.CompletedTask; ready = gate.Task;", 0)]
+    [InlineData("Task ready = Task.CompletedTask; if (flag) ready = gate.Task;", 0)]
+    [InlineData("Task ready = gate.Task; ready = Task.CompletedTask;", 1)]
+    [InlineData("var holder = new Holder(); holder.Ready = Task.CompletedTask; var ready = gate.Task;", 0)]
+    public async Task Analyze_WhenAwaitingAnAlias_TracksKnownCompletion(string declaration, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Holder { public Task Ready { get; set; } = Task.CompletedTask; }
+            public class Mapper(bool flag)
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var gate = new TaskCompletionSource<bool>();
+                    {{declaration}}
+                    async Task Reset() { await ready; sortingParameters = SortingParameters.None; }
+                    _ = Reset();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

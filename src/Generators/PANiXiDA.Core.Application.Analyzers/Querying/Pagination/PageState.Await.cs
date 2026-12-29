@@ -9,6 +9,18 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageState
 {
+    private readonly HashSet<ISymbol> completedTasks = new(SymbolEqualityComparer.Default);
+
+    private void Assign(ISimpleAssignmentOperation assignment)
+    {
+        var ready = Completed(assignment.Value);
+        Write(assignment.Target, Origin(assignment.Value), assignment.IsRef);
+        if (ready && Slot(assignment.Target) is { } target)
+        {
+            completedTasks.Add(target);
+        }
+    }
+
     internal bool PauseAt(IOperation operation, IMethodSymbol function, IInvocationOperation call, BasicBlock block, int index)
     {
         if (operation is not IAwaitOperation awaited || Completed(awaited.Operation))
@@ -26,9 +38,9 @@ internal sealed partial class PageState
     {
         return value switch
         {
-            IPropertyReferenceOperation property => property.Property.Name == nameof(Task.CompletedTask),
+            IPropertyReferenceOperation property => contracts.IsCompletedTask(property.Property),
             IInvocationOperation invocation => contracts.IsFromResult(invocation.TargetMethod),
-            _ => false
+            _ => Slot(value) is { } slot && completedTasks.Contains(slot)
         };
     }
 

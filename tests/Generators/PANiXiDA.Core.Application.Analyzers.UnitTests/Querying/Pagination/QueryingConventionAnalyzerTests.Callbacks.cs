@@ -196,6 +196,11 @@ public sealed partial class QueryingConventionAnalyzerTests
     }
 
     [Theory(DisplayName = "Bounded enumeration advances only as far as its limit or matching predicate")]
+    [InlineData("Where(value => value == 1).First()", 1)]
+    [InlineData("Where(value => value == 0).First()", 0)]
+    [InlineData("Where(value => value != 0).Where(value => value == 1).Any()", 1)]
+    [InlineData("Where(value => flag).First()", 1)]
+    [InlineData("Where(value => value == 1).First(value => true)", 1)]
     [InlineData("First(value => value == 1)", 1)]
     [InlineData("Any(value => value == 1)", 1)]
     [InlineData("FirstOrDefault(value => value != 0)", 1)]
@@ -257,5 +262,31 @@ public sealed partial class QueryingConventionAnalyzerTests
             """);
 
         diagnostics.Select(item => item.Id).ShouldBe([Forwarding]);
+    }
+
+    [Theory(DisplayName = "Evaluated predicates and projections update captured paging inputs")]
+    [InlineData("Any(value => { sortingParameters = SortingParameters.None; return true; })", 1)]
+    [InlineData("FirstOrDefault(value => { sortingParameters = SortingParameters.None; return false; })", 1)]
+    [InlineData("First(value => { sortingParameters = saved; return true; })", 0)]
+    [InlineData("Where(value => { sortingParameters = SortingParameters.None; return false; }).Any()", 1)]
+    [InlineData("Where(value => false).Any(value => { sortingParameters = SortingParameters.None; return true; })", 0)]
+    [InlineData("Select(value => { sortingParameters = SortingParameters.None; return value; }).ToArray()", 1)]
+    [InlineData("Select(value => { sortingParameters = SortingParameters.None; return value; })", 0)]
+    public async Task Analyze_WhenEvaluatingPipelineCallbacks_AppliesWritesInOrder(string pipeline, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var saved = sortingParameters;
+                    System.Collections.Generic.IEnumerable<int> Values() { yield return 0; }
+                    _ = Values().{{pipeline}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
 }

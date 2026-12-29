@@ -21,8 +21,8 @@ internal sealed partial class PageCalls
                 break;
             }
 
-            var match = Matches(step.Predicate, item.Value);
-            var stop = --remaining == 0 || match == true || !visited.Add((item.Block.Ordinal, item.Offset));
+            var match = SelectElement(step, state, item.Value, ref remaining);
+            var stop = match == true || !visited.Add((item.Block.Ordinal, item.Offset));
             if (stop || match is null)
             {
                 var disposed = DisposeIterator(functions[step.Method], state.Copy(), step, item.Block);
@@ -41,18 +41,49 @@ internal sealed partial class PageCalls
         return exit!;
     }
 
-    private bool? Matches(IMethodSymbol? predicate, IOperation? item)
+    private bool? SelectElement(PageIteration step, PageState state, IOperation? item, ref int remaining)
     {
-        if (predicate is null)
+        var known = true;
+        foreach (var (call, predicate, _) in step.Stages)
         {
-            return false;
+            var result = Matches(predicate, call, state, item);
+            if (call.TargetMethod.Name == nameof(Enumerable.Where))
+            {
+                if (result == false)
+                {
+                    return false;
+                }
+
+                known &= result.HasValue;
+            }
         }
 
+        var match = step.Predicate is null ? false : Matches(step.Predicate, step.Cursor, state, item);
+        if (!known)
+        {
+            return null;
+        }
+
+        return --remaining == 0 ? true : match;
+    }
+
+    private bool? Matches(IMethodSymbol predicate, IInvocationOperation call, PageState state, IOperation? item)
+    {
         if (!functions.TryGetValue(predicate, out var body))
         {
             return null;
         }
 
+        var initial = state.Capture();
+        initial.BindElement(predicate, item);
+        capture?.Enter(predicate, initial);
+        var result = Execute(predicate, body, initial, state, call, null);
+        state.ApplyEffects(call, result);
+        return EvaluatePredicate(body, item);
+    }
+
+    private static bool? EvaluatePredicate(ControlFlowGraph body, IOperation? item)
+    {
         var returns = body.Blocks.Where(block => block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.Return })
             .Select(block => block.BranchValue).ToArray();
         if (returns.Length != 1)

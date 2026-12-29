@@ -29,11 +29,19 @@ internal sealed class PaginationContracts(IAssemblySymbol application, Compilati
         return method.Name == "Success" && IsResult(method.ReturnType) && ApplicationSymbolFacts.Same(method.ContainingType, _result!.BaseType);
     }
 
+    internal bool IsCompletedTask(IPropertySymbol property)
+    {
+        return property.Name == nameof(Task.CompletedTask) && IsTaskFactory(property.ContainingType);
+    }
+
+    private bool IsTaskFactory(ITypeSymbol type)
+    {
+        return ApplicationSymbolFacts.Same(type, _taskFactory) || ApplicationSymbolFacts.Same(type, _valueTaskFactory);
+    }
+
     internal bool IsFromResult(IMethodSymbol method)
     {
-        return method.Name == nameof(Task.FromResult)
-            && (ApplicationSymbolFacts.Same(method.ContainingType, _taskFactory)
-                || ApplicationSymbolFacts.Same(method.ContainingType, _valueTaskFactory));
+        return method.Name == nameof(Task.FromResult) && IsTaskFactory(method.ContainingType);
     }
 
     internal bool IsAwaitable(ITypeSymbol type)

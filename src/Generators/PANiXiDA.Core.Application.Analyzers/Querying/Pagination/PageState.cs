@@ -43,6 +43,7 @@ internal sealed partial class PageState
 
     private PageState(PageState state)
     {
+        completedTasks.UnionWith(state.completedTasks);
         tuples = state.tuples;
         frames = new(state.frames);
         restored.UnionWith(state.restored);
@@ -66,11 +67,14 @@ internal sealed partial class PageState
 
     internal bool Merge(PageState incoming)
     {
+        var completed = completedTasks.Count;
+        completedTasks.IntersectWith(incoming.completedTasks);
         var previous = replaced.Count;
         var valid = restored.Count;
         restored.IntersectWith(incoming.restored);
         replaced = replaced.Union(incoming.replaced);
-        var changed = Merge(symbols, incoming.symbols);
+        var changed = completed != completedTasks.Count;
+        changed |= Merge(symbols, incoming.symbols);
         changed |= Merge(bindings, incoming.bindings);
         changed |= MergeFrames(incoming);
         return Merge(captures, incoming.captures) || changed || replaced.Count != previous || restored.Count != valid;
@@ -146,7 +150,7 @@ internal sealed partial class PageState
             case ISimpleAssignmentOperation { IsRef: true } assignment when BindReference(assignment):
                 break;
             case ISimpleAssignmentOperation assignment:
-                Write(assignment.Target, Origin(assignment.Value), assignment.IsRef);
+                Assign(assignment);
                 break;
             case IDeconstructionAssignmentOperation assignment:
                 Deconstruct(assignment.Target, Origin(assignment.Value));
