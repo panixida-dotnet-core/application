@@ -166,6 +166,8 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("_ = Reset().Concat(Restore()).Reverse().First();", 0)]
     [InlineData("_ = Restore().Reverse().Concat(Reset()).First();", 0)]
     [InlineData("_ = None().Concat(Reset()).Any();", 1)]
+    [InlineData("_ = None().Reverse().Any();", 0)]
+    [InlineData("_ = None().Concat(Reset()).Reverse().First();", 1)]
     [InlineData("_ = Change().Concat(Reset());", 0)]
     [InlineData("_ = FinalizeOnDispose().First();", 1)]
     public async Task Analyze_WhenEnumeratingAPipeline_RespectsTerminalAndSourceOrder(string statement, int count)
