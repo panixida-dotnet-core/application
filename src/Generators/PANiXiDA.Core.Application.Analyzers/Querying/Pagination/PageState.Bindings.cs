@@ -147,7 +147,9 @@ internal sealed partial class PageState
         {
             for (var index = 0; index < tuple.Elements.Length; index++)
             {
-                Deconstruct(tuple.Elements[index], PageTuple.Get(value, index));
+                var element = tuple.Elements[index];
+                var origin = PageTuple.IsTuple(value) ? PageTuple.Get(value, index) : MatchedMember(element.Type, value);
+                Deconstruct(element, origin);
             }
         }
         else

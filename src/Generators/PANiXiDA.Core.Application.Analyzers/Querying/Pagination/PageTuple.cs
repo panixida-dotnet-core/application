@@ -23,6 +23,8 @@ internal static class PageTuple
         return Origins.Empty.Union(kept).Union(Tags(index, value));
     }
 
+    internal static bool IsTuple(Origins? value) => Items(value).Any();
+
     internal static Origins? Get(Origins? tuple, int index)
     {
         var elements = Items(tuple).Where(element => element.Index == index).Select(item => item.Value).ToArray();

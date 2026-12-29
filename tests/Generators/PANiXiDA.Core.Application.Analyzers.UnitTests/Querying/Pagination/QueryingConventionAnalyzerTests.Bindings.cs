@@ -119,6 +119,27 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
 
+    [Theory(DisplayName = "Record deconstruction follows the corresponding query members")]
+    [InlineData("query", 0)]
+    [InlineData("query with { SortingParameters = SortingParameters.None }", 1)]
+    [InlineData("query with { PaginationParameters = new(2, 5) }", 1)]
+    [InlineData("other", 2)]
+    public async Task Analyze_WhenDeconstructingARecord_TracksItsIndividualMembers(string source, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper(PageQuery other)
+            {
+                public PageQuery Map(PageQuery query)
+                {
+                    var (page, sort) = {{source}};
+                    return new PageQuery(page, sort);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
     [Theory(DisplayName = "An instance factory takes the receiver's current paging values")]
     [InlineData("", 0)]
     [InlineData("query.SortingParameters = SortingParameters.None;", 1)]
