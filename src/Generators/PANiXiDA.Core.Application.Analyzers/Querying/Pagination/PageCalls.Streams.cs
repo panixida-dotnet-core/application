@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis.Operations;
 
 using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
+using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 using Positions = System.Collections.Generic.Dictionary<(Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Key), int>;
 using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int? Count, object? Previous);
 
@@ -10,9 +11,25 @@ internal sealed partial class PageCalls
 {
     private readonly HashSet<IInvocationOperation> expanding = [];
 
-    internal IEnumerable<System.Collections.Immutable.ImmutableHashSet<object>?> ExpandSpread(PageIteration[] steps, PageState state)
+    internal IEnumerable<Origins?> ExpandSpread(PageIteration[] steps, PageState state, Origins existing)
     {
-        return Compose(steps, state).Select(element => element.Value);
+        if (steps.Length == 0)
+        {
+            return state.Elements(existing);
+        }
+
+        PageState? result = existing.IsEmpty ? null : state.Copy();
+        var contents = existing;
+        foreach (var alternative in PageIteration.Alternatives(steps))
+        {
+            var branch = state.Copy();
+            var values = Compose(alternative, branch).Select(element => element.Value).ToList();
+            contents = result is null ? state.Tuple(values) : state.MergeContents(contents, values);
+            Collect(ref result, branch);
+        }
+
+        state.Resume(result!);
+        return state.Elements(contents);
     }
 
     private IEnumerable<Element> Compose(PageIteration[] steps, PageState state, IInvocationOperation? until = null)

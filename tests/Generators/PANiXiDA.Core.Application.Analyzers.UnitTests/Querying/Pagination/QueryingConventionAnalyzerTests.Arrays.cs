@@ -195,4 +195,30 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Separate calls to a local allocator produce distinct arrays")]
+    [InlineData("sortingParameters = changed[0];", 1)]
+    [InlineData("sortingParameters = original[0];", 0)]
+    [InlineData("original[0] = SortingParameters.None; changed[0] = sortingParameters; sortingParameters = original[0];", 1)]
+    [InlineData("var first = WrapAgain(SortingParameters.None); _ = WrapAgain(sortingParameters); sortingParameters = first[0];", 1)]
+    [InlineData("var first = WrapAgain(sortingParameters); _ = WrapAgain(SortingParameters.None); sortingParameters = first[0];", 0)]
+    public async Task Analyze_WhenReturningAnAllocation_DistinguishesCallingContexts(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    SortingParameters[] Wrap(SortingParameters value) => new[] { value };
+                    SortingParameters[] WrapAgain(SortingParameters value) => Wrap(value);
+                    var changed = Wrap(SortingParameters.None);
+                    var original = Wrap(sortingParameters);
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

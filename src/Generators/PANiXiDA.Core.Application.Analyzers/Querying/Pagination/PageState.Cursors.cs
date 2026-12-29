@@ -29,16 +29,23 @@ internal sealed partial class PageState
         cursors[(step.Cursor, StageCounters)] = Origins.Empty.Union(counts.Cast<object>());
     }
 
-    internal void Buffer(PageIteration step, IReadOnlyList<Element> elements)
+    internal void Buffer(PageIteration step, IReadOnlyList<Element> elements, IEnumerable<PageIteration> consumed)
     {
         if (step.Buffer is not null)
         {
-            arrays[step.Cursor] = tuples.Create(elements.Select(element => element.Value));
+            arrays[(step.Cursor, allocationContext)] = tuples.Create(elements.Select(element => element.Value));
+        }
+
+        foreach (var input in consumed)
+        {
+            cursors[(input.Cursor, input.Order)] = Origins.Empty;
         }
 
         var items = elements.Select((element, index) => (object)(index, element.Item));
         cursors[(step.Cursor, step.Order)] = Origins.Empty.Union(items).Add((PageIteration.Buffered, 0)).Add(elements.Count);
     }
+
+    internal bool Exhausted(PageIteration step) => cursors[(step.Cursor, step.Order)].IsEmpty;
 
     internal bool ReadBuffer(PageIteration step, int offset, out Element element)
     {
@@ -54,7 +61,7 @@ internal sealed partial class PageState
             return false;
         }
 
-        var allocation = step.Buffer is null ? step.ArraySource! : step.Cursor;
+        var allocation = step.Buffer is null ? step.ArraySource!.Value : ((IOperation)step.Cursor, allocationContext);
         var original = items.First(pair => pair.Index == offset).Item;
         element = (CurrentItem(allocation, offset, original), tuples.Get(arrays[allocation], offset));
         cursors[key] = next.Add((PageIteration.Buffered, offset + 1));

@@ -70,7 +70,9 @@ internal sealed partial class PageState
         return argument.Parameter!.Name == "result" || Completed(argument.Value);
     }
 
-    internal IEnumerable<Origins?> AwaitedValues(Origins? task) => tuples.Elements(task);
+    internal IEnumerable<Origins?> Elements(Origins? values) => tuples.Elements(values);
+
+    internal Origins Tuple(IEnumerable<Origins?> values) => tuples.Create(values);
 
     internal void AggregateResult(IOperation operation, IEnumerable<Origins?> values)
     {

@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
+using Allocation = (Microsoft.CodeAnalysis.IOperation Site, object? Context);
 using Positions = System.Collections.Generic.Dictionary<(Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Key), int>;
 using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int? Count, object? Previous);
 
@@ -33,7 +34,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal bool Advance => Consumption is PageConsumption.Advance or PageConsumption.First or PageConsumption.Resume;
     internal IEnumerable<Stage> Pipeline => Walk(pipeline).Reverse();
     internal IEnumerable<Stage> Stages => Pipeline.Where(stage => !Combines(stage.Call));
-    internal IOperation? ArraySource => (Walk(pipeline).LastOrDefault().Previous ?? pipeline) as IOperation;
+    internal Allocation? ArraySource => (Walk(pipeline).LastOrDefault().Previous ?? pipeline) as Allocation?;
     internal IInvocationOperation? Buffer => Stages.FirstOrDefault(stage => Buffers(stage.Call)).Call;
 
     internal static IEnumerable<PageIteration[]> Alternatives(PageIteration[] steps)

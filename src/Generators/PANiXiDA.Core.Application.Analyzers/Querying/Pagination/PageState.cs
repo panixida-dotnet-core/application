@@ -47,6 +47,7 @@ internal sealed partial class PageState
         tuples = state.tuples;
         frames = new(state.frames);
         arrays = new(state.arrays);
+        allocationContext = state.allocationContext;
         changedSlots = state.changedSlots;
         cursors = new(state.cursors);
         restored.UnionWith(state.restored);
@@ -131,7 +132,7 @@ internal sealed partial class PageState
                 }
 
                 break;
-            case IObjectCreationOperation creation when IsList(creation.Type!):
+            case IObjectCreationOperation creation when IsList(creation.Type):
                 results[creation] = Allocate(creation, creation.Arguments.SelectMany(argument => Items(argument.Value, calls)));
                 RecordException(this);
                 break;

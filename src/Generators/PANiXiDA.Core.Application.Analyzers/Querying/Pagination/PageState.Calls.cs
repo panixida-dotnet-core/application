@@ -139,6 +139,7 @@ internal sealed partial class PageState
     internal PageState Enter(IMethodSymbol function, IInvocationOperation call)
     {
         var state = Capture();
+        state.allocationContext = (allocationContext, call);
         state.symbols.Remove(call.TargetMethod);
         foreach (var argument in call.Arguments)
         {

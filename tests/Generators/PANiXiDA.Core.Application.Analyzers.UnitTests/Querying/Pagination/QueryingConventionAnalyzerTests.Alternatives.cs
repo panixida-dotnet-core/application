@@ -147,4 +147,58 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Spreads and range additions merge alternatives before publishing contents")]
+    [InlineData("SortingParameters[] copy = [.. selection]; sortingParameters = copy.Last();", 1)]
+    [InlineData("SortingParameters[] copy = [.. (flag ? Other() : Input())]; sortingParameters = copy.Last();", 1)]
+    [InlineData("SortingParameters[] copy = [.. (flag ? Change() : Input())];", 1)]
+    [InlineData("SortingParameters[] copy = [.. (flag ? new[] { sortingParameters } : Other())]; sortingParameters = copy.Last();", 1)]
+    [InlineData("var copy = new System.Collections.Generic.List<SortingParameters>(selection); sortingParameters = copy.First();", 1)]
+    [InlineData("var copy = new System.Collections.Generic.List<SortingParameters>(); copy.AddRange(selection); sortingParameters = copy.Last();", 1)]
+    [InlineData("SortingParameters[] copy = [.. Input().Concat(Other())]; sortingParameters = copy.First();", 0)]
+    [InlineData("SortingParameters[] copy = [.. Input().Concat(Other())]; sortingParameters = copy.Last();", 1)]
+    public async Task Analyze_WhenExpandingAnAlternative_ExecutesOnlyOneOriginPerBranch(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    System.Collections.Generic.IEnumerable<SortingParameters> Input() { yield return sortingParameters; }
+                    System.Collections.Generic.IEnumerable<SortingParameters> Other() { yield return SortingParameters.None; }
+                    System.Collections.Generic.IEnumerable<SortingParameters> Change() { sortingParameters = SortingParameters.None; yield return sortingParameters; }
+                    var selection = flag ? Input() : Other();
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "An unresolved last predicate keeps all potentially selected elements")]
+    [InlineData("values.Last(value => value == SortingParameters.None)", 1)]
+    [InlineData("values.Last(predicate)", 1)]
+    [InlineData("values.LastOrDefault(predicate, sortingParameters)", 1)]
+    [InlineData("values.Last(value => true)", 0)]
+    [InlineData("values.Last()", 0)]
+    [InlineData("new[] { sortingParameters, sortingParameters }.Last(predicate)", 0)]
+    [InlineData("new[] { sortingParameters }.LastOrDefault(predicate, SortingParameters.None)", 1)]
+    public async Task Analyze_WhenTakingTheLastMatch_PreservesEarlierCandidates(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, Func<SortingParameters, bool> predicate)
+                {
+                    var values = new[] { SortingParameters.None, sortingParameters };
+                    sortingParameters = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

@@ -215,7 +215,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
         var origin = state.Element(task);
         if (PageTuple.IsTuple(origin))
         {
-            var values = state.AwaitedValues(origin).Select(value => CompleteTask(value, state)).ToArray();
+            var values = state.Elements(origin).Select(value => CompleteTask(value, state)).ToArray();
             state.AggregateResult(operation, values);
         }
         else

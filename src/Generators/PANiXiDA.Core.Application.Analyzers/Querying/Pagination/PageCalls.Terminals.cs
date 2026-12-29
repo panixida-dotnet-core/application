@@ -29,16 +29,25 @@ internal sealed partial class PageCalls
         var state = caller.Copy();
         var fallback = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "defaultValue");
         var selected = caller.Element(fallback?.Value);
+        var hasSelection = call.TargetMethod.Name == nameof(Enumerable.LastOrDefault);
         var values = new List<ImmutableHashSet<object>?>();
+        var index = IndexArgument(call);
+        if (index?.ConstantValue.Value is int and < 0)
+        {
+            state.Select(call, null);
+            return state;
+        }
+
         var bounded = steps.Any(source => source.Stages.Any(stage =>
             stage.Count is null && stage.Call.TargetMethod.Name == nameof(Enumerable.Take)));
         PageState? possible = bounded ? state.Copy() : null;
         foreach (var element in Compose(steps, state))
         {
-            var match = TestTerminal(step, state, Restore(state, element));
+            var match = TestTerminal(step, state, Restore(state, element), (index, values.Count));
             if (match != false)
             {
-                selected = element.Value;
+                selected = Choose(hasSelection, match is null || state.MaySkip, selected, element.Value);
+                hasSelection = true;
             }
 
             values.Add(element.Value);
@@ -60,11 +69,33 @@ internal sealed partial class PageCalls
         }
         else
         {
-            state.Select(call, selected);
+            state.Select(call, FromEnd(index, values, selected));
         }
 
         Collect(ref possible, state);
         return possible!;
+    }
+
+    private static IOperation? IndexArgument(IInvocationOperation call)
+    {
+        return call.TargetMethod.Name is nameof(Enumerable.ElementAt) or nameof(Enumerable.ElementAtOrDefault)
+            ? call.Arguments.First(argument => argument.Parameter!.Name == "index").Value
+            : null;
+    }
+
+    private static ImmutableHashSet<object>? FromEnd(IOperation? index, List<ImmutableHashSet<object>?> values, ImmutableHashSet<object>? selected)
+    {
+        if (index is IUnaryOperation { Operand.ConstantValue.Value: int offset })
+        {
+            return offset > 0 && offset <= values.Count ? values[values.Count - offset] : null;
+        }
+
+        return selected;
+    }
+
+    private static ImmutableHashSet<object>? Choose(bool hasSelection, bool uncertain, ImmutableHashSet<object>? previous, ImmutableHashSet<object>? current)
+    {
+        return hasSelection && uncertain ? PageState.MergeValues([previous, current]) : current;
     }
 
     private static bool MayStop(PageIteration step, bool bounded, bool? match, PageState state)
@@ -72,8 +103,18 @@ internal sealed partial class PageCalls
         return bounded || step.ShortCircuit && (match is null || state.MaySkip);
     }
 
-    private bool? TestTerminal(PageIteration step, PageState state, IOperation? item)
+    private bool? TestTerminal(PageIteration step, PageState state, IOperation? item, (IOperation? Argument, int Position) index)
     {
+        if (index.Argument is { } argument)
+        {
+            if (argument is IUnaryOperation)
+            {
+                return false;
+            }
+
+            return argument.ConstantValue.Value is int target ? index.Position == target : null;
+        }
+
         if (step.Cursor.TargetMethod.Name == nameof(Enumerable.Contains))
         {
             return Contains(step.Cursor, state, item);

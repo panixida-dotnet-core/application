@@ -1,13 +1,15 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
+using Allocation = (Microsoft.CodeAnalysis.IOperation Site, object? Context);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageState
 {
-    private readonly Dictionary<IOperation, Origins> arrays = [];
+    private readonly Dictionary<Allocation, Origins> arrays = [];
+    private object? allocationContext;
     private Origins changedSlots = Origins.Empty;
 
     private const int MaximumTrackedLength = 4096;
@@ -35,21 +37,22 @@ internal sealed partial class PageState
 
     private void Expand(ISpreadOperation spread, PageCalls calls)
     {
-        arrays[spread] = tuples.Create(Items(spread.Operand, calls));
+        arrays[(spread, allocationContext)] = tuples.Create(Items(spread.Operand, calls));
     }
 
     private IEnumerable<Origins?> Items(IOperation source, PageCalls calls)
     {
-        var items = tuples.Elements(ArrayContents(Origin(source)));
+        var value = Origin(source);
+        var items = ArrayContents(value);
         var steps = Iterators(source).OrderBy(iterator => iterator.Order).Select(iterator =>
             new PageIteration(iterator.Method, iterator.Factory, iterator.Factory, (0, 0), PageConsumption.First,
                 (iterator.Order, false, null), iterator.Pipeline)).ToArray();
-        return items.Concat(calls.ExpandSpread(steps, this));
+        return calls.ExpandSpread(steps, this, items);
     }
 
     private IEnumerable<Origins?> CollectionItems(IOperation element)
     {
-        return element is ISpreadOperation ? tuples.Elements(arrays[element]) : [StoreValue(element)];
+        return element is ISpreadOperation ? tuples.Elements(arrays[(element, allocationContext)]) : [StoreValue(element)];
     }
 
     private Origins? ReadIndex(IPropertyReferenceOperation indexer, Origins? source)
@@ -64,8 +67,9 @@ internal sealed partial class PageState
 
     private Origins Allocate(IOperation site, IEnumerable<Origins?> elements)
     {
-        arrays[site] = tuples.Create(elements);
-        return Origins.Empty.Add(site);
+        var allocation = (site, allocationContext);
+        arrays[allocation] = tuples.Create(elements);
+        return Origins.Empty.Add(allocation);
     }
 
     private static bool MergeStorage<TKey>(Dictionary<TKey, Origins> current, Dictionary<TKey, Origins> incoming) where TKey : notnull
@@ -88,9 +92,9 @@ internal sealed partial class PageState
         return changed;
     }
 
-    private IEnumerable<IOperation> Allocations(Origins? source)
+    private IEnumerable<Allocation> Allocations(Origins? source)
     {
-        return (source ?? Origins.Empty).OfType<IOperation>().Where(arrays.ContainsKey);
+        return (source ?? Origins.Empty).OfType<Allocation>().Where(arrays.ContainsKey);
     }
 
     private Origins ArrayContents(Origins? source)
@@ -98,9 +102,9 @@ internal sealed partial class PageState
         return Origins.Empty.Union(Allocations(source).SelectMany(site => arrays[site]));
     }
 
-    internal IEnumerable<(IOperation? Item, Origins? Value)> ArrayItems(IOperation site)
+    internal IEnumerable<(IOperation? Item, Origins? Value)> ArrayItems(Allocation site)
     {
-        var items = site switch
+        var items = site.Site switch
         {
             IArrayCreationOperation { Initializer: { } initializer } => initializer.ElementValues,
             ICollectionExpressionOperation collection => collection.Elements,
@@ -108,12 +112,12 @@ internal sealed partial class PageState
         };
 
         return PageTuple.Indices(arrays[site]).Select(index =>
-            (CurrentItem(site, index, index < items.Length ? items[index] : site), tuples.Get(arrays[site], index)));
+            (CurrentItem(site, index, index < items.Length ? items[index] : site.Site), tuples.Get(arrays[site], index)));
     }
 
-    private IOperation? CurrentItem(IOperation site, int index, IOperation? original)
+    private IOperation? CurrentItem(Allocation site, int index, IOperation? original)
     {
-        return changedSlots.Contains((site, (int?)index)) || changedSlots.Contains((site, (int?)null)) ? site : original;
+        return changedSlots.Contains((site, (int?)index)) || changedSlots.Contains((site, (int?)null)) ? site.Site : original;
     }
 
     private Origins ArraySlots(IArrayElementReferenceOperation element)
@@ -127,14 +131,14 @@ internal sealed partial class PageState
         return Origins.Empty.Union(Allocations(source).Select(site => (object)(site, index)));
     }
 
-    private Origins? ReadArraySlot((IOperation Site, int? Index) slot)
+    private Origins? ReadArraySlot((Allocation Site, int? Index) slot)
     {
         return slot.Index is int index ? tuples.Get(arrays[slot.Site], index) : null;
     }
 
     private void WriteArray(Origins targets, Origins? value)
     {
-        foreach (var (site, index) in targets.OfType<(IOperation, int?)>())
+        foreach (var (site, index) in targets.OfType<(Allocation, int?)>())
         {
             changedSlots = changedSlots.Add((site, index));
             var previous = arrays[site];

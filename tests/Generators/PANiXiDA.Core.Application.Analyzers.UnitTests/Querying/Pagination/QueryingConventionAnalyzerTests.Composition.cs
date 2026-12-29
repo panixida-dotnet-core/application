@@ -392,4 +392,65 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Positional terminals consume through the selected index and preserve its value")]
+    [InlineData("_ = Values().ElementAt(0);", 0)]
+    [InlineData("_ = Values().ElementAt(1);", 1)]
+    [InlineData("_ = Values().ElementAtOrDefault(1);", 1)]
+    [InlineData("_ = Values().ElementAtOrDefault(2);", 1)]
+    [InlineData("_ = Values().ElementAtOrDefault(-1);", 0)]
+    [InlineData("_ = Values().ElementAt(index);", 1)]
+    [InlineData("sortingParameters = Values().ElementAt(0);", 0)]
+    [InlineData("sortingParameters = Values().ElementAt(1);", 1)]
+    [InlineData("sortingParameters = Values().ElementAt(^2);", 0)]
+    [InlineData("sortingParameters = Values().ElementAt(^1);", 1)]
+    [InlineData("sortingParameters = Values().ElementAtOrDefault(^3)!;", 1)]
+    [InlineData("sortingParameters = Values().ElementAtOrDefault(^0)!;", 1)]
+    public async Task Analyze_WhenSelectingByIndex_StopsAtTheRequestedPosition(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int index)
+                {
+                    System.Collections.Generic.IEnumerable<SortingParameters> Values()
+                    {
+                        var input = sortingParameters;
+                        yield return input;
+                        sortingParameters = SortingParameters.None;
+                        yield return SortingParameters.None;
+                    }
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "A shared buffer is exhausted once for the entire concatenation")]
+    [InlineData("_ = e.Current;", 1)]
+    [InlineData("sortingParameters = input; e.MoveNext();", 0)]
+    [InlineData("sortingParameters = input; e.MoveNext(); e.MoveNext();", 0)]
+    [InlineData("var other = new[] { 0 }.Concat(new[] { 1 }).Reverse().Where(value => false).GetEnumerator(); other.MoveNext();", 1)]
+    public async Task Analyze_WhenReadingACombinedBuffer_DoesNotReplayAnOperand(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var input = sortingParameters;
+                    var e = new[] { 0 }.Concat(new[] { 1 }).Reverse().Select(x => { sortingParameters = SortingParameters.None; return x; }).GetEnumerator();
+                    e.MoveNext();
+                    e.MoveNext();
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

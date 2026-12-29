@@ -17,7 +17,8 @@ internal sealed partial class PageState
     }
 
     private static readonly HashSet<string> ShortTerminals =
-        [nameof(Enumerable.First), nameof(Enumerable.FirstOrDefault), nameof(Enumerable.Any), nameof(Enumerable.All), nameof(Enumerable.Contains)];
+        [nameof(Enumerable.First), nameof(Enumerable.FirstOrDefault), nameof(Enumerable.Any), nameof(Enumerable.All), nameof(Enumerable.Contains),
+            nameof(Enumerable.ElementAt), nameof(Enumerable.ElementAtOrDefault)];
 
     private static readonly HashSet<string> Materializers =
         [
@@ -257,7 +258,7 @@ internal sealed partial class PageState
         if (argument.Parameter!.Name == "element" && PageIteration.Combines(call))
         {
             Allocate(argument.Value, [StoreValue(argument.Value)]);
-            return [new Iterator(call.TargetMethod, call, call, 0, argument.Value)];
+            return [new Iterator(call.TargetMethod, call, call, 0, (argument.Value, allocationContext))];
         }
 
         return Sources(argument.Value, call);

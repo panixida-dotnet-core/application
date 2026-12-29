@@ -7,15 +7,17 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageState
 {
-    private static bool IsList(ITypeSymbol type)
+    private static bool IsList(ITypeSymbol? type)
     {
-        return (type.MetadataName == typeof(List<>).Name || type.MetadataName == typeof(IList<>).Name
-            || type.MetadataName == typeof(ICollection<>).Name) && type.ContainingNamespace.ToDisplayString() == typeof(List<>).Namespace;
+        return type is INamedTypeSymbol named
+            && (named.MetadataName == typeof(List<>).Name || named.MetadataName == typeof(IList<>).Name
+                || named.MetadataName == typeof(ICollection<>).Name)
+            && named.ContainingNamespace.ToDisplayString() == typeof(List<>).Namespace;
     }
 
     private bool UpdateList(IInvocationOperation call, PageCalls calls)
     {
-        if (!IsList(call.TargetMethod.ContainingType))
+        if (!IsList(call.Instance?.Type))
         {
             return false;
         }
@@ -53,7 +55,7 @@ internal sealed partial class PageState
         values.Add(tail);
     }
 
-    private Origins MergeContents(Origins previous, List<Origins?> updated)
+    internal Origins MergeContents(Origins previous, List<Origins?> updated)
     {
         var prior = tuples.Elements(previous).ToArray();
         if (prior.Length == updated.Count)

@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 using PANiXiDA.Core.Application.Shared;
 
+using Allocation = (Microsoft.CodeAnalysis.IOperation Site, object? Context);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
@@ -129,7 +130,7 @@ internal sealed partial class PageState
             {
                 ISymbol symbolStorage => ReadSlot(symbolStorage),
                 IFieldReferenceOperation field => Origin(field),
-                _ => ReadArraySlot(((IOperation, int?))storage)
+                _ => ReadArraySlot(((Allocation, int?))storage)
             };
             if (value is null)
             {
