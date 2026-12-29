@@ -70,7 +70,7 @@ internal sealed partial class PageState
         replaced = replaced.Union(incoming.replaced);
         var changed = Merge(symbols, incoming.symbols);
         changed |= Merge(bindings, incoming.bindings);
-        changed |= Merge(frames, incoming.frames);
+        changed |= MergeFrames(incoming);
         return Merge(captures, incoming.captures) || changed || replaced.Count != previous || restored.Count != valid;
     }
 

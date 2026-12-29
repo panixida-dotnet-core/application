@@ -79,6 +79,9 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("iterator.MoveNext(); var second = pending.GetEnumerator(); second.MoveNext();", 1)]
     [InlineData("iterator.MoveNext(); var second = pending.GetEnumerator(); second.MoveNext(); iterator.MoveNext();", 0)]
     [InlineData("iterator.MoveNext(); if (flag) iterator.MoveNext();", 1)]
+    [InlineData("var selected = flag ? iterator : Reset().GetEnumerator(); selected.MoveNext();", 1)]
+    [InlineData("if (flag) iterator = Reset().GetEnumerator(); iterator.MoveNext();", 1)]
+    [InlineData("if (!flag) { iterator.MoveNext(); } else { iterator.MoveNext(); iterator.MoveNext(); } iterator.MoveNext();", 1)]
     public async Task Analyze_WhenAdvancingAnIterator_ResumesAfterEachYield(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""

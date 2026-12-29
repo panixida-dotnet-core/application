@@ -14,6 +14,36 @@ internal sealed partial class PageState
         [nameof(Enumerable.ToArray), nameof(Enumerable.ToList), nameof(Enumerable.Count), nameof(Enumerable.ToDictionary), nameof(Enumerable.Last)];
     private readonly Dictionary<(IInvocationOperation Source, ISymbol Slot), Origins> frames = [];
 
+    private bool MergeFrames(PageState incoming)
+    {
+        var changed = false;
+        foreach (var group in incoming.frames.GroupBy(item => item.Key.Source))
+        {
+            var current = frames.Keys.Where(item => item.Source == group.Key).ToArray();
+            foreach (var key in current.Where(item => !incoming.frames.ContainsKey(item)))
+            {
+                frames.Remove(key);
+                changed = true;
+            }
+
+            foreach (var pair in group)
+            {
+                if (current.Length == 0)
+                {
+                    frames.Add(pair.Key, pair.Value);
+                    changed = true;
+                }
+                else if (frames.TryGetValue(pair.Key, out var previous) && !pair.Value.IsSubsetOf(previous))
+                {
+                    frames[pair.Key] = previous.Union(pair.Value);
+                    changed = true;
+                }
+            }
+        }
+
+        return changed;
+    }
+
     internal bool Suspended { get; private set; }
 
     internal void Defer(IMethodSymbol method, IInvocationOperation call)
