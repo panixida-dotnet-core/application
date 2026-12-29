@@ -310,7 +310,6 @@ internal sealed partial class PageState
             IParameterReferenceOperation input => ReadSlot(input.Parameter),
             IFlowCaptureReferenceOperation capture => captures.TryGetValue(capture.Id, out var origin) ? origin : null,
             IConversionOperation conversion => StoreValue(conversion.Operand),
-            IAwaitOperation awaited => Origin(awaited.Operation),
             IObjectCreationOperation creation when contracts.IsAwaitable(creation.Type!) && creation.Arguments.Length == 1
                 => StoreValue(creation.Arguments[0].Value),
             IObjectCreationOperation creation when PageSources.IsQuery(creation.Type!, query)

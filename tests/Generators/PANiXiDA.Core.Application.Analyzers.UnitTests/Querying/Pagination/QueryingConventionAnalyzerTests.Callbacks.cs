@@ -46,6 +46,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("_ = Reset().Take(-1).ToList();", 0)]
     [InlineData("_ = Reset().Take(1).ToList();", 1)]
     [InlineData("_ = Reset().ToHashSet();", 1)]
+    [InlineData("_ = Reset().AsEnumerable().First();", 1)]
     [InlineData("var pending = Reset(); var iterator = pending.GetEnumerator();", 0)]
     [InlineData("var iterator = Reset().GetEnumerator(); iterator.MoveNext();", 1)]
     [InlineData("var pending = Reset(); foreach (var value in pending) { }", 1)]
