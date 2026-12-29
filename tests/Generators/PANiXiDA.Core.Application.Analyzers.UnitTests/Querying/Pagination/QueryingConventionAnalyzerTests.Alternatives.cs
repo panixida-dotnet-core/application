@@ -69,6 +69,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("_ = Values().Distinct().Take(1).ToList();", 0)]
     [InlineData("var e = Values().Distinct().GetEnumerator(); e.MoveNext(); e.MoveNext();", 1)]
     [InlineData("_ = new[] { sortingParameters, sortingParameters }.Distinct().ToArray();", 0)]
+    [InlineData("_ = Values().Select(predicate).Distinct().ToArray();", 1)]
     [InlineData("_ = Values().First(predicate);", 1)]
     [InlineData("_ = Values().Where(predicate).First();", 1)]
     [InlineData("_ = Values().Any(predicate);", 1)]

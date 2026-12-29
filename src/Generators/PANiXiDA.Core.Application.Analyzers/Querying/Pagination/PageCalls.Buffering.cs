@@ -117,6 +117,23 @@ internal sealed partial class PageCalls
         }
     }
 
+    private static bool Duplicate(IInvocationOperation call, IOperation? item, Positions counts)
+    {
+        if (item is not { ConstantValue.HasValue: true })
+        {
+            return false;
+        }
+
+        var key = (call, item.ConstantValue.Value);
+        if (counts.ContainsKey(key))
+        {
+            return true;
+        }
+
+        counts[key] = 1;
+        return false;
+    }
+
     private bool? Filter(IEnumerable<Stage> stages, PageState state, ref IOperation? item, Positions counts, out bool exhausted)
     {
         exhausted = false;
@@ -125,12 +142,11 @@ internal sealed partial class PageCalls
         {
             if (call.TargetMethod.Name == nameof(Enumerable.Distinct))
             {
-                if (item?.ConstantValue is { HasValue: true } constant && counts.ContainsKey((call, constant.Value)))
+                if (Duplicate(call, item, counts))
                 {
                     return false;
                 }
 
-                counts[(call, item?.ConstantValue.Value)] = 1;
                 continue;
             }
 
