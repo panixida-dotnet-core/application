@@ -10,7 +10,8 @@ internal sealed class PageInput(IArgumentOperation argument, PaginationContracts
     {
         var initial = new PageState(Parameters(caller), argument.Parameter!.Type, query, contracts);
         var (body, state) = FindBody(graph, caller, initial);
-        return new PageFlow(body).Traverse(state, CheckBlock);
+        var calls = new PageCalls(body, cancellationToken);
+        return new PageFlow(body).Traverse(state, (block, current) => CheckBlock(block, current, calls));
     }
 
     internal static IEnumerable<IParameterSymbol> Parameters(IMethodSymbol method)
@@ -45,15 +46,15 @@ internal sealed class PageInput(IArgumentOperation argument, PaginationContracts
         return (parent.GetAnonymousFunctionControlFlowGraph(lambda, cancellationToken), closure);
     }
 
-    private bool CheckBlock(BasicBlock block, PageState state)
+    private bool CheckBlock(BasicBlock block, PageState state, PageCalls calls)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Operations(block).All(operation => Check(operation, state));
+        return Operations(block).All(operation => Check(operation, state, calls));
     }
 
-    private bool Check(IOperation operation, PageState state)
+    private bool Check(IOperation operation, PageState state, PageCalls calls)
     {
-        if (operation.ChildOperations.Any(child => !Check(child, state)))
+        if (operation.ChildOperations.Any(child => !Check(child, state, calls)))
         {
             return false;
         }
@@ -64,7 +65,7 @@ internal sealed class PageInput(IArgumentOperation argument, PaginationContracts
             return state.IsInput(current.Value);
         }
 
-        state.Track(operation);
+        state.Track(operation, calls);
         return true;
     }
 

@@ -11,16 +11,17 @@ internal sealed class PageCapture(IMethodSymbol function, CancellationToken canc
 
     internal PageState AtReferences(ControlFlowGraph graph, PageState initial)
     {
-        new PageFlow(graph).Traverse(initial, Visit);
+        var calls = new PageCalls(graph, cancellationToken);
+        new PageFlow(graph).Traverse(initial, (block, state) => Visit(block, state, calls));
         return captured ?? declared ?? initial;
     }
 
-    private bool Visit(BasicBlock block, PageState state)
+    private bool Visit(BasicBlock block, PageState state, PageCalls calls)
     {
         cancellationToken.ThrowIfCancellationRequested();
         foreach (var operation in PageInput.Operations(block))
         {
-            Track(operation, state);
+            Track(operation, state, calls);
         }
 
         if (block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.Return }
@@ -32,11 +33,11 @@ internal sealed class PageCapture(IMethodSymbol function, CancellationToken canc
         return true;
     }
 
-    private void Track(IOperation operation, PageState state)
+    private void Track(IOperation operation, PageState state, PageCalls calls)
     {
         foreach (var child in operation.ChildOperations)
         {
-            Track(child, state);
+            Track(child, state, calls);
         }
 
         if (operation is IFlowAnonymousFunctionOperation or IMethodReferenceOperation && state.References(operation, function))
@@ -49,7 +50,7 @@ internal sealed class PageCapture(IMethodSymbol function, CancellationToken canc
             captured = Collect(captured, state);
         }
 
-        state.Track(operation);
+        state.Track(operation, calls);
     }
 
     private bool IsExecution(IOperation operation, PageState state)

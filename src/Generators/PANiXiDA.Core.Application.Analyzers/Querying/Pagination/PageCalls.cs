@@ -1,0 +1,106 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.FlowAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+
+internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancellationToken)
+{
+    private readonly HashSet<IMethodSymbol> active = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<IMethodSymbol, ControlFlowGraph> functions = new(SymbolEqualityComparer.Default);
+
+    internal void Apply(IInvocationOperation call, PageState state)
+    {
+        if (call.TargetMethod.MethodKind is not (MethodKind.LocalFunction or MethodKind.DelegateInvoke))
+        {
+            return;
+        }
+
+        PageState? result = null;
+        foreach (var method in state.Targets(call))
+        {
+            var function = method.OriginalDefinition;
+            var exit = Run(function, call, state);
+            if (result is null)
+            {
+                result = exit;
+            }
+            else
+            {
+                result.Merge(exit);
+            }
+        }
+
+        if (result is not null)
+        {
+            state.Resume(result);
+        }
+    }
+
+    private PageState Run(IMethodSymbol function, IInvocationOperation call, PageState state)
+    {
+        if (functions.Count == 0)
+        {
+            var root = graph;
+            while (root.Parent is { } parent)
+            {
+                root = parent;
+            }
+
+            Index(root);
+        }
+
+        if (!functions.TryGetValue(function, out var body) || !active.Add(function))
+        {
+            return state.Copy();
+        }
+
+        PageState? exit = null;
+        new PageFlow(body).Traverse(state.Enter(function, call), (block, current) =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var operation in PageInput.Operations(block))
+            {
+                Track(operation, current);
+            }
+
+            if (block.Kind == BasicBlockKind.Exit)
+            {
+                exit = current;
+            }
+
+            return true;
+        });
+
+        active.Remove(function);
+        return exit ?? state.Copy();
+    }
+
+    private void Track(IOperation operation, PageState state)
+    {
+        foreach (var child in operation.ChildOperations)
+        {
+            Track(child, state);
+        }
+
+        state.Track(operation, this);
+    }
+
+    private void Index(ControlFlowGraph parent)
+    {
+        foreach (var method in parent.LocalFunctions)
+        {
+            var body = parent.GetLocalFunctionControlFlowGraph(method, cancellationToken);
+            functions.Add(method, body);
+            Index(body);
+        }
+
+        foreach (var lambda in parent.Blocks.SelectMany(PageInput.Operations)
+            .SelectMany(operation => operation.DescendantsAndSelf()).OfType<IFlowAnonymousFunctionOperation>())
+        {
+            var body = parent.GetAnonymousFunctionControlFlowGraph(lambda, cancellationToken);
+            functions.Add(lambda.Symbol, body);
+            Index(body);
+        }
+    }
+}

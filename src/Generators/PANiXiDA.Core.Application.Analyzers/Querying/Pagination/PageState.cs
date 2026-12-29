@@ -92,7 +92,7 @@ internal sealed partial class PageState
         return changed;
     }
 
-    internal void Track(IOperation operation)
+    internal void Track(IOperation operation, PageCalls calls)
     {
         switch (operation)
         {
@@ -108,6 +108,11 @@ internal sealed partial class PageState
                 else
                 {
                     Exceptional.Merge(this);
+                }
+
+                if (operation is IInvocationOperation invocation)
+                {
+                    calls.Apply(invocation, this);
                 }
 
                 break;
@@ -188,13 +193,24 @@ internal sealed partial class PageState
             return Origin(call.Instance);
         }
 
-        if (PageSources.IsQuery(contracts.Unwrap(call.TargetMethod.ReturnType), query))
+        var result = contracts.Unwrap(call.TargetMethod.ReturnType);
+        if (PageSources.IsQuery(result, query))
         {
-            return NewQuery(call, call.Instance is { } receiver && SuppliesMember(receiver)
-                || call.Arguments.Any(item => SuppliesMember(item.Value)));
+            return NewQuery(call, SuppliesMember(call));
+        }
+
+        if (ApplicationSymbolFacts.Same(result, expected))
+        {
+            return SuppliesMember(call) ? Input : null;
         }
 
         return IsInput(call.Instance) || call.Arguments.Any(argument => IsInput(argument.Value)) ? Input : null;
+    }
+
+    private bool SuppliesMember(IInvocationOperation call)
+    {
+        return call.Instance is { } receiver && SuppliesMember(receiver)
+            || call.Arguments.Any(item => SuppliesMember(item.Value));
     }
 
     private bool SuppliesMember(IOperation value)
