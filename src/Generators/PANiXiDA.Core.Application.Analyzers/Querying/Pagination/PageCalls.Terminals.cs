@@ -120,6 +120,11 @@ internal sealed partial class PageCalls
     private IOperation? Callback(object callback, IInvocationOperation call, PageState state, IOperation? item, Element? inner = null)
     {
         var value = state.Element(item);
+        if (callback is ImmutableHashSet<object> alternatives)
+        {
+            return InvokeAlternatives(alternatives, call, state, (item, value), inner);
+        }
+
         IOperation? expression = null;
         foreach (var (method, factory) in PageDelegates.InvocationList(callback))
         {
@@ -130,6 +135,24 @@ internal sealed partial class PageCalls
         }
 
         return expression;
+    }
+
+    private IOperation InvokeAlternatives(ImmutableHashSet<object> alternatives, IInvocationOperation call,
+        PageState state, Element element, Element? inner)
+    {
+        PageState? merged = null;
+        var values = new List<ImmutableHashSet<object>?>();
+        foreach (var alternative in alternatives)
+        {
+            var branch = state.Copy();
+            var expression = Callback(alternative, call, branch, Restore(branch, element), inner);
+            values.Add(branch.Element(expression));
+            Collect(ref merged, branch);
+        }
+
+        state.Resume(merged!);
+        state.RecordValue(call, PageState.MergeValues(values));
+        return call;
     }
 
     private IOperation? InvokeCallback(IMethodSymbol predicate, IInvocationOperation call, PageState state, Element element, Element? inner)

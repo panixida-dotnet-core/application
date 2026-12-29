@@ -13,6 +13,11 @@ internal sealed partial class PageCalls
     private PageState MoveCursor(IInvocationOperation call, PageIteration step, PageState state, PageIteration[] steps,
         List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
     {
+        if (step.Block == 0 && Limited(step, state.CursorCounts(step)))
+        {
+            return state.Copy();
+        }
+
         if (step.Block == PageIteration.Buffered)
         {
             return ReadBuffer(step, state.Copy(), elements);
@@ -29,6 +34,12 @@ internal sealed partial class PageCalls
         }
 
         return step.ArraySource is null ? Advance(call, step, state, elements) : AdvanceArray(step, state.Copy(), elements);
+    }
+
+    private static bool Limited(PageIteration step, Positions counts)
+    {
+        return step.Stages.Any(stage => stage.Call.TargetMethod.Name == nameof(Enumerable.Take)
+            && counts.TryGetValue((stage.Call, null), out var previous) && previous >= stage.Count);
     }
 
     private PageState AdvanceArray(PageIteration step, PageState state, List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
@@ -56,7 +67,6 @@ internal sealed partial class PageCalls
             if (accepted != false)
             {
                 elements.Add((step, state.Element(item)));
-                state.SaveCounts(step, PageIteration.Buffered, offset, counts);
                 break;
             }
 
@@ -66,6 +76,7 @@ internal sealed partial class PageCalls
             }
         }
 
+        state.SaveCounts(step, counts);
         return state;
     }
 
@@ -86,10 +97,9 @@ internal sealed partial class PageCalls
         var counts = state.CursorCounts(step);
         while (true)
         {
-            if (step.Stages.Any(stage => stage.Call.TargetMethod.Name == nameof(Enumerable.Take)
-                && counts.TryGetValue((stage.Call, null), out var previous) && previous >= stage.Count))
+            if (Limited(step, counts))
             {
-                var disposal = new PageIteration(step.Method, step.Factory, step.Cursor, (current.Block, current.Offset), PageConsumption.Dispose);
+                var disposal = new PageIteration(step.Method, step.Factory, step.Cursor, (current.Block, current.Offset), PageConsumption.Dispose, (step.Order, true, null));
                 return Run(step.Method, step.Factory, state, disposal);
             }
 
@@ -101,9 +111,9 @@ internal sealed partial class PageCalls
 
             var item = yielded.Value;
             var accepted = Filter(step.Stages, state, ref item, counts, out var exhausted);
+            state.SaveCounts(step, counts);
             if (accepted != false || !visited.Add((yielded.Block.Ordinal, yielded.Offset)))
             {
-                state.SaveCounts(step, yielded.Block.Ordinal, yielded.Offset, counts);
                 elements.Add((step, state.Element(item)));
                 return state;
             }
@@ -113,7 +123,7 @@ internal sealed partial class PageCalls
                 return DisposeIterator(functions[step.Method], state, step, yielded.Block);
             }
 
-            current = new PageIteration(step.Method, step.Factory, step.Cursor, (yielded.Block.Ordinal, yielded.Offset), PageConsumption.Advance);
+            current = new PageIteration(step.Method, step.Factory, step.Cursor, (yielded.Block.Ordinal, yielded.Offset), PageConsumption.Advance, (step.Order, true, null));
         }
     }
 

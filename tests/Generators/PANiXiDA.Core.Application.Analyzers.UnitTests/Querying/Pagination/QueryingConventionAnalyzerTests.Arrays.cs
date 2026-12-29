@@ -92,4 +92,27 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Direct array cursors read live slots while buffered cursors retain the initial ordering")]
+    [InlineData("var e = ((System.Collections.Generic.IEnumerable<SortingParameters>)values).GetEnumerator(); e.MoveNext();", 0)]
+    [InlineData("var e = ((System.Collections.Generic.IEnumerable<SortingParameters>)values).GetEnumerator(); e.MoveNext(); values[1] = SortingParameters.None; e.MoveNext();", 1)]
+    [InlineData("var e = values.AsEnumerable().GetEnumerator(); e.MoveNext(); values[1] = SortingParameters.None; e.MoveNext();", 1)]
+    [InlineData("var e = values.Reverse().GetEnumerator(); e.MoveNext(); values[0] = SortingParameters.None; e.MoveNext();", 0)]
+    [InlineData("var e = values.AsEnumerable().GetEnumerator(); e.MoveNext(); values[0] = SortingParameters.None;", 0)]
+    public async Task Analyze_WhenAdvancingAcrossAWrite_ObservesOnlyLiveArrayChanges(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var values = new[] { sortingParameters, sortingParameters };
+                    {{statement}}
+                    return new PageQuery(paginationParameters, e.Current);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

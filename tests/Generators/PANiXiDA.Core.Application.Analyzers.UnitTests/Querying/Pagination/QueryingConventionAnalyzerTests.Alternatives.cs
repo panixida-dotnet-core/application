@@ -96,4 +96,28 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Alternative callbacks have independent effects and return origins")]
+    [InlineData("Func<SortingParameters, SortingParameters> select = flag ? v => v : v => SortingParameters.None; sortingParameters = values.Select(select).First();", 1)]
+    [InlineData("Func<SortingParameters, SortingParameters> select = flag ? v => SortingParameters.None : v => v; sortingParameters = values.Select(select).First();", 1)]
+    [InlineData("Func<SortingParameters, SortingParameters> select = flag ? v => v : v => saved; sortingParameters = values.Select(select).First();", 0)]
+    [InlineData("Func<SortingParameters, bool> p = flag ? v => { sortingParameters = SortingParameters.None; return true; } : v => { sortingParameters = saved; return true; }; _ = values.Any(p);", 1)]
+    [InlineData("Func<SortingParameters, bool> p = flag ? v => true : v => false; p += v => { sortingParameters = SortingParameters.None; return true; }; _ = values.Any(p);", 1)]
+    public async Task Analyze_WhenChoosingADelegate_MergesBranchesAfterInvocation(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var values = new[] { sortingParameters };
+                    var saved = sortingParameters;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

@@ -215,4 +215,29 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Ref returns preserve their original storage, including chained calls")]
+    [InlineData("ref var alias = ref Alias(ref sortingParameters); alias = SortingParameters.None;", 1)]
+    [InlineData("Alias(ref sortingParameters) = SortingParameters.None;", 1)]
+    [InlineData("var copy = Alias(ref sortingParameters); copy = SortingParameters.None;", 0)]
+    [InlineData("var saved = sortingParameters; ref var alias = ref Alias(ref sortingParameters); alias = SortingParameters.None; alias = saved;", 0)]
+    [InlineData("ref var alias = ref Alias(ref Alias(ref sortingParameters)); alias = SortingParameters.None;", 1)]
+    [InlineData("var values = new[] { sortingParameters }; ref var alias = ref Alias(ref values[0]); alias = SortingParameters.None; sortingParameters = values[0];", 1)]
+    [InlineData("static ref SortingParameters Nested(ref SortingParameters value) => ref Alias(ref value); ref var alias = ref Nested(ref sortingParameters); alias = SortingParameters.None;", 1)]
+    public async Task Analyze_WhenWritingThroughARefReturn_UpdatesTheOriginalSlot(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    static ref SortingParameters Alias(ref SortingParameters value) => ref value;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

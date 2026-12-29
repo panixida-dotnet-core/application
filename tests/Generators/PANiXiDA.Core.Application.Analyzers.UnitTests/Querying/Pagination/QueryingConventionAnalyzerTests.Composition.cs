@@ -110,4 +110,32 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "An outer limit is shared by all sources of a concatenated cursor")]
+    [InlineData("A().Concat(B()).Take(1)", 0)]
+    [InlineData("A().Concat(B()).Take(2)", 1)]
+    [InlineData("A().Take(1).Concat(B())", 1)]
+    [InlineData("A().Concat(B())", 1)]
+    [InlineData("new[] { 0 }.Concat(B()).Take(1)", 0)]
+    [InlineData("A().Concat(B()).Take(1).Where(x => false)", 0)]
+    [InlineData("A().Concat(B()).Skip(1)", 1)]
+    public async Task Analyze_WhenAdvancingConcatenatedSources_RespectsSharedLimits(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<int> A() { yield return 0; }
+                    System.Collections.Generic.IEnumerable<int> B() { sortingParameters = SortingParameters.None; yield return 1; }
+                    var e = {{statement}}.GetEnumerator();
+                    e.MoveNext();
+                    e.MoveNext();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

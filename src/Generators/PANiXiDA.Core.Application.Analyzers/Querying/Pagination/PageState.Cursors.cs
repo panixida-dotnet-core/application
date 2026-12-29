@@ -9,53 +9,54 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageState
 {
+    private const int StageCounters = -1;
+    private readonly Dictionary<(IInvocationOperation Cursor, int Order), Origins> cursors = [];
+
     internal Positions CursorCounts(PageIteration step)
     {
         var counts = new Positions();
-        var positions = frames[(step.Cursor, step.Method)];
-        foreach (var (site, block, offset, count) in positions.OfType<((IInvocationOperation, object?), int, int, int)>())
+        var counters = cursors[(step.Cursor, StageCounters)];
+        foreach (var pair in counters.OfType<KeyValuePair<(IInvocationOperation, object?), int>>())
         {
-            if (block == step.Block && offset == step.Offset)
-            {
-                counts[site] = count;
-            }
+            counts[pair.Key] = pair.Value;
         }
 
         return counts;
     }
 
-    internal void SaveCounts(PageIteration step, int block, int offset, Positions counts)
+    internal void SaveCounts(PageIteration step, Positions counts)
     {
-        var key = (step.Cursor, step.Method);
-        foreach (var pair in counts)
-        {
-            frames[key] = frames[key].Add((pair.Key, block, offset, pair.Value));
-        }
+        cursors[(step.Cursor, StageCounters)] = Origins.Empty.Union(counts.Cast<object>());
     }
 
     internal void Buffer(PageIteration step, IReadOnlyList<Element> elements)
     {
-        frames[(step.Cursor, step.Cursor.TargetMethod)] = tuples.Create(elements.Select(element => element.Value));
+        if (step.Buffer is not null)
+        {
+            arrays[step.Cursor] = tuples.Create(elements.Select(element => element.Value));
+        }
+
         var items = elements.Select((element, index) => (object)(index, element.Item));
-        frames[(step.Cursor, step.Method)] = Origins.Empty.Union(items).Add((PageIteration.Buffered, 0)).Add(elements.Count);
+        cursors[(step.Cursor, step.Order)] = Origins.Empty.Union(items).Add((PageIteration.Buffered, 0)).Add(elements.Count);
     }
 
     internal bool ReadBuffer(PageIteration step, int offset, out Element element)
     {
-        var key = (step.Cursor, step.Method);
-        var frame = frames[key];
+        var key = (step.Cursor, step.Order);
+        var frame = cursors[key];
         var count = frame.OfType<int>().Min();
         var items = frame.OfType<(int Index, IOperation? Item)>().ToArray();
         var next = Origins.Empty.Union(items.Cast<object>()).Add(count);
         element = default;
         if (offset >= count || step.Consumption == PageConsumption.Dispose)
         {
-            frames[key] = next.Add((PageIteration.Buffered, count));
+            cursors[key] = next.Add((PageIteration.Buffered, count));
             return false;
         }
 
-        element = (items.First(pair => pair.Index == offset).Item, tuples.Get(frames[(step.Cursor, step.Cursor.TargetMethod)], offset));
-        frames[key] = next.Add((PageIteration.Buffered, offset + 1));
+        var allocation = step.Buffer is null ? step.ArraySource! : step.Cursor;
+        element = (items.First(pair => pair.Index == offset).Item, tuples.Get(arrays[allocation], offset));
+        cursors[key] = next.Add((PageIteration.Buffered, offset + 1));
         return true;
     }
 }

@@ -9,6 +9,7 @@ internal sealed partial class PageState
 {
     private static readonly Func<IArgumentOperation, bool> Writable = item => item.Parameter?.RefKind is RefKind.Ref or RefKind.Out;
     private readonly Dictionary<IOperation, Origins?> results = [];
+    private readonly Dictionary<IInvocationOperation, Origins> returnedStorage = [];
 
     internal void RecordException(PageState state)
     {
@@ -26,6 +27,11 @@ internal sealed partial class PageState
     internal void Return(IInvocationOperation call, IOperation value)
     {
         ReturnsCompletedTask = Completed(value);
+        if (call.TargetMethod.ReturnsByRef && BindStorage(call.TargetMethod, value))
+        {
+            return;
+        }
+
         Set(symbols, call.TargetMethod, StoreValue(value));
     }
 
@@ -91,6 +97,11 @@ internal sealed partial class PageState
             completedCalls.Add(call);
         }
 
+        if (result.bindings.TryGetValue(call.TargetMethod, out var storage))
+        {
+            returnedStorage[call] = storage;
+        }
+
         results[call] = result.ReadSlot(call.TargetMethod);
         ApplyEffects(call, result);
     }
@@ -126,7 +137,7 @@ internal sealed partial class PageState
         foreach (var argument in call.Arguments)
         {
             var parameter = function.Parameters[argument.Parameter!.Ordinal];
-            if (parameter.RefKind == RefKind.None || !state.BindStorage(parameter, argument.Value))
+            if (parameter.RefKind == RefKind.None || !state.BindStorage(parameter, argument.Value, this))
             {
                 Set(state.symbols, parameter, state.CopyValue(parameter.Type, parameter, Origin(argument.Value)));
             }
@@ -144,6 +155,12 @@ internal sealed partial class PageState
 
         completedTasks.Clear();
         completedTasks.UnionWith(result.completedTasks);
+        cursors.Clear();
+        foreach (var pair in result.cursors)
+        {
+            cursors.Add(pair.Key, pair.Value);
+        }
+
         arrays.Clear();
         foreach (var pair in result.arrays)
         {

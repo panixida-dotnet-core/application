@@ -15,19 +15,19 @@ internal sealed partial class PageState
         return Origins.Empty.Add(site);
     }
 
-    private bool MergeArrays(PageState incoming)
+    private static bool MergeStorage<TKey>(Dictionary<TKey, Origins> current, Dictionary<TKey, Origins> incoming) where TKey : notnull
     {
         var changed = false;
-        foreach (var pair in incoming.arrays)
+        foreach (var pair in incoming)
         {
-            if (!arrays.TryGetValue(pair.Key, out var existing))
+            if (!current.TryGetValue(pair.Key, out var existing))
             {
-                arrays.Add(pair.Key, pair.Value);
+                current.Add(pair.Key, pair.Value);
                 changed = true;
             }
             else if (!pair.Value.IsSubsetOf(existing))
             {
-                arrays[pair.Key] = existing.Union(pair.Value);
+                current[pair.Key] = existing.Union(pair.Value);
                 changed = true;
             }
         }

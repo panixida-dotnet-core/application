@@ -76,12 +76,16 @@ internal sealed partial class PageState
         };
     }
 
-    private bool BindStorage(ISymbol target, IOperation value)
+    private bool BindStorage(ISymbol target, IOperation value, PageState? caller = null)
     {
         if (Slot(value) is { } source)
         {
             bindings[target] = bindings.TryGetValue(source, out var resolved)
                 ? resolved : Origins.Empty.Add(source);
+        }
+        else if (value is IInvocationOperation call && (caller ?? this).returnedStorage.TryGetValue(call, out var storage))
+        {
+            bindings[target] = storage;
         }
         else if (value is IArrayElementReferenceOperation element)
         {
@@ -141,6 +145,11 @@ internal sealed partial class PageState
     private void WriteSlot(ISymbol symbol, Origins? value)
     {
         var targets = bindings.TryGetValue(symbol, out var references) ? references : Origins.Empty.Add(symbol);
+        WriteStorage(symbol, targets, value);
+    }
+
+    private void WriteStorage(ISymbol symbol, Origins targets, Origins? value)
+    {
         foreach (var alias in bindings.Where(pair => pair.Value.Overlaps(targets)))
         {
             symbols.Remove(alias.Key);
@@ -222,6 +231,9 @@ internal sealed partial class PageState
             case IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field:
                 var receiver = field.Instance!;
                 Write(receiver, tuples.Set(Origin(receiver), PageTuple.Index(field.Field), value));
+                break;
+            case IInvocationOperation call when returnedStorage.TryGetValue(call, out var storage):
+                WriteStorage(call.TargetMethod, storage, value);
                 break;
             case IArrayElementReferenceOperation element:
                 WriteArray(ArraySlots(element), value);

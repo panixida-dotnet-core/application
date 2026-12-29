@@ -16,7 +16,10 @@ internal static class PageDelegates
         return (origins ?? Origins.Empty).OfType<Entry>().Select(entry => List(entry).Select(item => (item.Method, item.Factory, item.Receiver)));
     }
 
-    internal static IEnumerable<object> Callbacks(Origins? value) => (value ?? Origins.Empty).OfType<Entry>().Cast<object>();
+    internal static object Callback(Origins? value, IOperation argument)
+    {
+        return value is { Count: > 1 } ? value : (value ?? Origins.Empty).OfType<Entry>().Cast<object>().FirstOrDefault() ?? argument;
+    }
 
     internal static IEnumerable<(IMethodSymbol Method, IInvocationOperation? Factory)> InvocationList(object callback)
     {

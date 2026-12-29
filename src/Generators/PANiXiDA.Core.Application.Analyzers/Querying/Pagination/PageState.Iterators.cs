@@ -80,7 +80,7 @@ internal sealed partial class PageState
         foreach (var (method, factory, _, order, pipeline) in Sources(call.Instance, call))
         {
             instances = instances.Add(new Iterator(method, factory, call, order, pipeline));
-            frames[(call, method)] = Origins.Empty.Add((0, 0));
+            cursors[(call, order)] = Origins.Empty.Add((0, 0));
         }
 
         if (instances.IsEmpty)
@@ -88,6 +88,7 @@ internal sealed partial class PageState
             return false;
         }
 
+        cursors[(call, StageCounters)] = Origins.Empty;
         results[call] = instances;
         return true;
     }
@@ -99,7 +100,7 @@ internal sealed partial class PageState
         var result = Origins.Empty;
         foreach (var cursor in source.OfType<Iterator>())
         {
-            if (!frames.TryGetValue((cursor.Cursor, cursor.Method.ReturnType), out var element))
+            if (!frames.TryGetValue((cursor.Cursor, cursor.Cursor.TargetMethod.ReturnType), out var element))
             {
                 return null;
             }
@@ -112,13 +113,13 @@ internal sealed partial class PageState
 
     internal void SetCurrent(IEnumerable<(PageIteration Step, Origins? Value)> elements)
     {
-        foreach (var group in elements.GroupBy(element => (element.Step.Cursor, element.Step.Method.ReturnType)))
+        foreach (var group in elements.GroupBy(element => (element.Step.Cursor, element.Step.Cursor.TargetMethod.ReturnType)))
         {
             Set(frames, group.Key, MergeValues(group.Select(element => element.Value)));
         }
     }
 
-    private static Origins? MergeValues(IEnumerable<Origins?> values)
+    internal static Origins? MergeValues(IEnumerable<Origins?> values)
     {
         var alternatives = values.ToArray();
         return alternatives.Contains(null) ? null : Origins.Empty.Union(alternatives.SelectMany(item => item!));
@@ -133,7 +134,7 @@ internal sealed partial class PageState
             var consumption = disposing ? PageConsumption.Dispose : PageConsumption.Advance;
             foreach (var (function, factory, cursor, order, pipeline) in Iterators(call.Instance))
             {
-                foreach (var (block, offset) in frames[(cursor, function)].OfType<(int, int)>())
+                foreach (var (block, offset) in cursors[(cursor, order)].OfType<(int, int)>())
                 {
                     yield return new PageIteration(function, factory, cursor, (block, offset), consumption, (order, true, null), pipeline);
                 }
@@ -182,7 +183,7 @@ internal sealed partial class PageState
     {
         return call.Arguments.Where(argument => argument.Parameter!.Type.TypeKind == TypeKind.Delegate)
             .OrderBy(argument => argument.Parameter!.Ordinal)
-            .SelectMany(argument => PageDelegates.Callbacks(Origin(argument.Value)).DefaultIfEmpty(argument.Value));
+            .Select(argument => PageDelegates.Callback(Origin(argument.Value), argument.Value));
     }
 
     private Origins? Pipeline(IInvocationOperation call)
@@ -261,6 +262,10 @@ internal sealed partial class PageState
         Suspended = true;
         Yielded = block.Kind == BasicBlockKind.Exit ? null : (block, offset, value);
         SaveFrame(step.Method, step.Cursor, block.Ordinal, offset);
+        if (cursors.ContainsKey((step.Cursor, step.Order)))
+        {
+            cursors[(step.Cursor, step.Order)] = Origins.Empty.Add((block.Ordinal, offset));
+        }
     }
 
     private void SaveFrame(IMethodSymbol method, IInvocationOperation source, int block, int offset)
