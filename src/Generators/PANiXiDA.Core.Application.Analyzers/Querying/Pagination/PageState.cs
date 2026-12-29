@@ -179,7 +179,7 @@ internal sealed partial class PageState
     {
         if (contracts.IsFromResult(call.TargetMethod) || contracts.IsSuccess(call.TargetMethod))
         {
-            return Origin(call.Arguments[0].Value);
+            return StoreValue(call.Arguments[0].Value);
         }
 
         if (call.TargetMethod.Name is nameof(Task.ConfigureAwait) or nameof(ValueTask<>.AsTask)
@@ -219,20 +219,22 @@ internal sealed partial class PageState
         return NewQuery(copy, source is not null && IsValid(source));
     }
 
+    private Origins? StoreValue(IOperation value) => CopyValue(value, Origin(value));
+
     private Origins? Origin(IOperation? value)
     {
         return value switch
         {
-            ITupleOperation tuple => PageTuple.Create(tuple.Elements.Select(element => CopyValue(element, Origin(element)))),
+            ITupleOperation tuple => PageTuple.Create(tuple.Elements.Select(StoreValue)),
             IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field
                 => PageTuple.Get(Origin(field.Instance), PageTuple.Index(field.Field)),
             ILocalReferenceOperation local => ReadSlot(local.Local),
             IParameterReferenceOperation input => ReadSlot(input.Parameter),
             IFlowCaptureReferenceOperation capture => captures.TryGetValue(capture.Id, out var origin) ? origin : null,
-            IConversionOperation conversion => Origin(conversion.Operand),
+            IConversionOperation conversion => StoreValue(conversion.Operand),
             IAwaitOperation awaited => Origin(awaited.Operation),
             IObjectCreationOperation creation when contracts.IsAwaitable(creation.Type!) && creation.Arguments.Length == 1
-                => Origin(creation.Arguments[0].Value),
+                => StoreValue(creation.Arguments[0].Value),
             IObjectCreationOperation creation when PageSources.IsQuery(creation.Type!, query)
                 => NewQuery(creation, creation.Arguments.Any(item => SuppliesMember(item.Value))),
             IPropertyReferenceOperation property when property.Property.Name is "Value" or "ValueOrDefault"

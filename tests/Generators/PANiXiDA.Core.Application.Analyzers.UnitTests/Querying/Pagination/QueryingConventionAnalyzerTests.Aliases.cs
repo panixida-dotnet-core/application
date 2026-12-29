@@ -41,6 +41,33 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
 
+    [Theory(DisplayName = "Wrappers retain the struct member values at the instant of capture")]
+    [InlineData("Task.FromResult(query)", "await pending")]
+    [InlineData("ValueTask.FromResult(query)", "await pending")]
+    [InlineData("new ValueTask<StructQuery>(query)", "await pending")]
+    [InlineData("Result.Success(query)", "pending.Value")]
+    [InlineData("Task.FromResult(Result.Success(query))", "(await pending).Value")]
+    [InlineData("(object)query", "(StructQuery)pending")]
+    public async Task Analyze_WhenWrappingAStructQuery_DoesNotAliasTheSource(string capture, string unwrap)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public record struct StructQuery(PaginationParameters PaginationParameters, SortingParameters SortingParameters)
+                : IQuery<Result<PaginationResult<int>>>;
+            public class Mapper
+            {
+                public async Task<PageQuery> Map(StructQuery query)
+                {
+                    var pending = {{capture}};
+                    query.SortingParameters = SortingParameters.None;
+                    var copy = {{unwrap}};
+                    return new PageQuery(copy.PaginationParameters, copy.SortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.ShouldBeEmpty();
+    }
+
     [Theory(DisplayName = "Runtime task wrappers preserve the identity of a mutable query")]
     [InlineData("await Task.FromResult(query)", 1)]
     [InlineData("((query, 1), 2).Item1.Item1", 1)]
