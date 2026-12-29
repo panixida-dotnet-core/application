@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: panixida-dotnet-core/application
-          ref: aebdf82d2e6b3b116a5d599ee296801018e4c5c5
+          ref: 8c276e8368709034268bf67bc04beb41b0422c3d
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-dotnet@v6
@@ -50,7 +50,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: panixida-dotnet-core/application
-          ref: aebdf82d2e6b3b116a5d599ee296801018e4c5c5
+          ref: 8c276e8368709034268bf67bc04beb41b0422c3d
           persist-credentials: false
           fetch-depth: 0
           path: application
@@ -177,7 +177,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: panixida-dotnet-core/application
-          ref: aebdf82d2e6b3b116a5d599ee296801018e4c5c5
+          ref: 8c276e8368709034268bf67bc04beb41b0422c3d
           persist-credentials: false
           fetch-depth: 0
           path: application
