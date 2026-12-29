@@ -32,12 +32,12 @@ internal sealed partial class PageCalls
         return groups.SelectMany(group => Results(group, buffer, stage));
     }
 
-    private bool? ReverseComparison(IInvocationOperation call, PageState state, List<Element> elements)
+    private static IOperation? CustomComparer(IInvocationOperation call)
     {
         var comparer = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "comparer")?.Value;
         if (comparer is null || comparer.ConstantValue is { HasValue: true, Value: null })
         {
-            return false;
+            return null;
         }
 
         while (comparer is IConversionOperation conversion)
@@ -47,6 +47,17 @@ internal sealed partial class PageCalls
 
         if (comparer is IPropertyReferenceOperation { Property.Name: nameof(Comparer<>.Default) } property
             && property.Property.ContainingType.MetadataName == typeof(Comparer<>).Name)
+        {
+            return null;
+        }
+
+        return comparer;
+    }
+
+    private bool? ReverseComparison(IInvocationOperation call, PageState state, List<Element> elements)
+    {
+        var comparer = CustomComparer(call);
+        if (comparer is null)
         {
             return false;
         }

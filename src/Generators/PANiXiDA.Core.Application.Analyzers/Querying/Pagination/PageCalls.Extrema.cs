@@ -13,7 +13,7 @@ internal sealed partial class PageCalls
         var call = step.Cursor;
         var minimum = call.TargetMethod.Name is nameof(Enumerable.Min) or PageIteration.MinBy;
         var byKey = call.TargetMethod.Name is PageIteration.MinBy or PageIteration.MaxBy;
-        var comparer = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "comparer")?.Value;
+        var comparer = CustomComparer(call);
         Element? selected = null;
         Element? first = null;
         Element key = default;
