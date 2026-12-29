@@ -587,4 +587,31 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "LINQ binds the source and limit by parameter after evaluating named arguments")]
+    [InlineData("Enumerable.Count(predicate: _ => true, source: Values())", 1)]
+    [InlineData("Enumerable.Any(predicate: _ => true, source: Values())", 0)]
+    [InlineData("Enumerable.Take(count: 1, source: Values()).ToArray()", 0)]
+    [InlineData("Enumerable.Skip(count: 1, source: Values()).First()", 1)]
+    public async Task Analyze_WhenUsingNamedArguments_EnumeratesTheBoundSource(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<int> Values()
+                    {
+                        yield return 0;
+                        sortingParameters = SortingParameters.None;
+                        yield return 1;
+                    }
+                    _ = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

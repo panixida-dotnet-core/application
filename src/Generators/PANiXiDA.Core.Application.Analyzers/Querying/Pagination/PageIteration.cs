@@ -7,6 +7,15 @@ using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, obje
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
+internal enum PageSet
+{
+    Exclusions,
+    Matches,
+    Difference,
+    Intersection,
+    Union
+}
+
 internal enum PageConsumption
 {
     Complete,
@@ -22,6 +31,8 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     (int Block, int Offset) position, PageConsumption consumption, (int Order, bool ShortCircuit, object? Predicate)? terminal = null, object? pipeline = null)
 {
     internal const int Buffered = -1;
+    internal const string MinBy = "MinBy";
+    internal const string MaxBy = "MaxBy";
     internal const string OrderAscending = "Order";
     internal const string OrderDescending = "OrderDescending";
     internal IMethodSymbol Method { get; } = method;
@@ -35,7 +46,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal PageConsumption Consumption { get; } = consumption;
     internal bool Advance => Consumption is PageConsumption.Advance or PageConsumption.First or PageConsumption.Resume;
     internal IEnumerable<Stage> Pipeline => Walk(pipeline).Reverse();
-    internal IEnumerable<Stage> Stages => Pipeline.Where(stage => !Combines(stage.Call));
+    internal IEnumerable<Stage> Stages => Pipeline.Where(stage => !Combines(stage.Call) || stage.Predicate is PageSet);
     internal Allocation? ArraySource => (Walk(pipeline).LastOrDefault().Previous ?? pipeline) as Allocation?;
     internal IInvocationOperation? Buffer => Stages.FirstOrDefault(stage => Buffers(stage.Call)).Call;
 
@@ -52,13 +63,31 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
 
     internal static bool Combines(IInvocationOperation call)
     {
-        return call.TargetMethod.Name is nameof(Enumerable.Concat) or nameof(Enumerable.Append) or nameof(Enumerable.Prepend);
+        return call.TargetMethod.Name is nameof(Enumerable.Concat) or nameof(Enumerable.Append) or nameof(Enumerable.Prepend)
+            or nameof(Enumerable.Union) || ReadsSecondFirst(call);
+    }
+
+    internal static bool ReadsSecondFirst(IInvocationOperation call)
+    {
+        return call.TargetMethod.Name is nameof(Enumerable.Except) or nameof(Enumerable.Intersect);
+    }
+
+    internal static object? Operand(IInvocationOperation call, IArgumentOperation argument, object? predicate)
+    {
+        var second = argument.Parameter!.Ordinal == 1;
+        return call.TargetMethod.Name switch
+        {
+            nameof(Enumerable.Except) => second ? PageSet.Exclusions : PageSet.Difference,
+            nameof(Enumerable.Intersect) => second ? PageSet.Matches : PageSet.Intersection,
+            nameof(Enumerable.Union) => PageSet.Union,
+            _ => predicate
+        };
     }
 
     internal static int? Bound(IInvocationOperation call)
     {
         return call.TargetMethod.Name is nameof(Enumerable.Take) or nameof(Enumerable.Skip)
-            ? call.Arguments[1].Value.ConstantValue.Value as int?
+            ? call.Arguments.First(argument => argument.Parameter!.Ordinal == 1).Value.ConstantValue.Value as int?
             : int.MaxValue;
     }
 

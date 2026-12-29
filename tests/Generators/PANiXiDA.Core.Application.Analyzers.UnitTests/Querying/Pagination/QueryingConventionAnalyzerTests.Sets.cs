@@ -1,0 +1,62 @@
+namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Querying;
+
+public sealed partial class QueryingConventionAnalyzerTests
+{
+    [Theory(DisplayName = "Set operations discard duplicates and consume the exclusion sequence before yielding")]
+    [InlineData("new[] { 0 }.Except(new[] { 0 })", 0)]
+    [InlineData("new[] { 0, 0 }.Except(new[] { 1 }).Skip(1)", 0)]
+    [InlineData("new[] { 0, 1 }.Except(new[] { 1 })", 1)]
+    [InlineData("new[] { \"a\" }.Except(new[] { \"A\" }, StringComparer.OrdinalIgnoreCase)", 0)]
+    [InlineData("new[] { 1, 1 }.Intersect(new[] { 1 }).Skip(1)", 0)]
+    [InlineData("new[] { 1 }.Intersect(new[] { 1, 2 })", 1)]
+    [InlineData("new[] { 0 }.Intersect(new[] { 1 })", 0)]
+    [InlineData("new[] { 0 }.Union(new[] { 0 }).Skip(1)", 0)]
+    [InlineData("new[] { 0 }.Union(new[] { 1 }).Skip(1)", 1)]
+    [InlineData("new[] { 0 }.Except(new[] { seen })", 1)]
+    [InlineData("new[] { seen }.Except(new[] { 0 })", 1)]
+    [InlineData("Enumerable.Except(second: new[] { 1 }, first: new[] { 1 })", 0)]
+    public async Task Analyze_WhenCombiningSets_PreservesDifferencesAndIntersections(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var seen = 0;
+                    _ = {{statement}}.Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Explicit enumerators and terminal operators consume set operands in order")]
+    [InlineData("var e = new[] { 0 }.Except(new[] { 0 }).Select(x => { sortingParameters = SortingParameters.None; return x; }).GetEnumerator(); e.MoveNext();", 0)]
+    [InlineData("var e = new[] { 0 }.Except(Other()).GetEnumerator(); e.MoveNext();", 1)]
+    [InlineData("var e = new[] { 0 }.Except(Other()).GetEnumerator(); e.Dispose();", 0)]
+    [InlineData("_ = new[] { 1 }.Except(Other()).First();", 1)]
+    [InlineData("_ = new[] { 1 }.Union(Other()).First();", 0)]
+    [InlineData("_ = new[] { 1 }.Except(Other());", 0)]
+    public async Task Analyze_WhenEnumeratingADifference_FiltersBeforeTheConsumer(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<int> Other()
+                    {
+                        sortingParameters = SortingParameters.None;
+                        yield return 0;
+                    }
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+}

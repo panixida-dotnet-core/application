@@ -50,7 +50,7 @@ internal sealed partial class PageState
 
         if (call.TargetMethod.Name is nameof(List<>.RemoveAll) or nameof(List<>.ForEach))
         {
-            return calls.VisitList(call, this, [.. ArrayItems(site)]);
+            return calls.VisitList(call, this, site);
         }
 
         var values = tuples.Elements(arrays[site]).ToList();

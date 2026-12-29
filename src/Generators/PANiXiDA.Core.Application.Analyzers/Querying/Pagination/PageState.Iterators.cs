@@ -25,7 +25,7 @@ internal sealed partial class PageState
             nameof(Enumerable.ToArray), nameof(Enumerable.ToList), nameof(Enumerable.ToDictionary), "ToHashSet",
             nameof(Enumerable.Count), nameof(Enumerable.LongCount), nameof(Enumerable.Last), nameof(Enumerable.LastOrDefault),
             nameof(Enumerable.Single), nameof(Enumerable.SingleOrDefault), nameof(Enumerable.Sum), nameof(Enumerable.Average),
-            nameof(Enumerable.Min), nameof(Enumerable.Max), nameof(Enumerable.Aggregate)
+            nameof(Enumerable.Min), nameof(Enumerable.Max), PageIteration.MinBy, PageIteration.MaxBy, nameof(Enumerable.Aggregate)
         ];
     private readonly Dictionary<(object Source, ISymbol Slot), Origins> frames = [];
 
@@ -222,7 +222,7 @@ internal sealed partial class PageState
         }
 
         var predicate = Predicate(call);
-        foreach (var (function, factory, _, order, pipeline) in Sources(call.Arguments[0].Value, call))
+        foreach (var (function, factory, _, order, pipeline) in Sources(call.Arguments.First(argument => argument.Parameter!.Ordinal == 0).Value, call))
         {
             yield return new PageIteration(function, factory, call, (0, 0), PageConsumption.First,
                 (order, first, predicate), pipeline);
@@ -260,15 +260,16 @@ internal sealed partial class PageState
         var predicate = Predicate(call);
         var origins = Origins.Empty;
         var order = 0;
-        var arguments = call.Arguments.OrderBy(argument => argument.Parameter!.Ordinal);
-        foreach (var argument in call.TargetMethod.Name == nameof(Enumerable.Prepend) ? arguments.Reverse() : arguments)
+        var arguments = call.Arguments.Where(argument => argument.Parameter!.Name != "comparer").OrderBy(argument => argument.Parameter!.Ordinal);
+        var reverse = call.TargetMethod.Name == nameof(Enumerable.Prepend) || PageIteration.ReadsSecondFirst(call);
+        foreach (var argument in reverse ? arguments.Reverse() : arguments)
         {
             var inputs = Inputs(call, argument).Where(source => !PageIteration.Includes(source.Pipeline, call));
             foreach (var group in inputs.GroupBy(source => source.Order).OrderBy(items => items.Key))
             {
                 foreach (var source in group)
                 {
-                    var chain = PageIteration.Append(source.Pipeline, call, predicate, limit);
+                    var chain = PageIteration.Append(source.Pipeline, call, PageIteration.Operand(call, argument, predicate), limit);
                     origins = origins.Add(source with { Order = order, Pipeline = chain });
                 }
 

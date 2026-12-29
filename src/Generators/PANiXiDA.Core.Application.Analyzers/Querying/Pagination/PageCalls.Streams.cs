@@ -35,6 +35,7 @@ internal sealed partial class PageCalls
     private IEnumerable<Element> Compose(PageIteration[] steps, PageState state, IInvocationOperation? until = null)
     {
         var pending = new Dictionary<IInvocationOperation, IEnumerable<Element>>();
+        var sets = new Positions();
         foreach (var step in steps)
         {
             var stream = Source(step, state);
@@ -42,7 +43,8 @@ internal sealed partial class PageCalls
             {
                 if (PageIteration.Combines(stage.Call))
                 {
-                    stream = Join(steps, step, stage, pending, stream);
+                    var operand = stage.Predicate is PageSet ? Stream(stage, state, stream, sets) : stream;
+                    stream = Join(steps, step, stage, pending, operand);
                 }
                 else
                 {
@@ -145,7 +147,7 @@ internal sealed partial class PageCalls
             return source.SelectMany(element => Expand(stage, state, element));
         }
 
-        return Stream(stage, state, source);
+        return Stream(stage, state, source, new Positions());
     }
 
     private IEnumerable<Element> Ordered(Stage stage, IEnumerable<Stage> secondary, PageState state, IEnumerable<Element> source)
@@ -156,9 +158,8 @@ internal sealed partial class PageCalls
         }
     }
 
-    private IEnumerable<Element> Stream(Stage stage, PageState state, IEnumerable<Element> source)
+    private IEnumerable<Element> Stream(Stage stage, PageState state, IEnumerable<Element> source, Positions counts)
     {
-        var counts = new Positions();
         foreach (var element in source)
         {
             var item = Restore(state, element);

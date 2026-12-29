@@ -174,4 +174,26 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "RemoveAll retains element writes from a predicate that keeps the item")]
+    [InlineData("values.RemoveAll(_ => { values[0] = SortingParameters.None; return false; });", 1)]
+    [InlineData("values[0] = SortingParameters.None; values.RemoveAll(_ => { values[0] = sortingParameters; return false; });", 0)]
+    [InlineData("values.Add(sortingParameters); values.RemoveAll(_ => { values[0] = SortingParameters.None; return false; });", 1)]
+    [InlineData("var alias = values; values.RemoveAll(_ => { alias[0] = SortingParameters.None; return false; });", 1)]
+    public async Task Analyze_WhenMutatingTheFilteredList_UsesUpdatedElements(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var values = new[] { sortingParameters }.ToList();
+                    {{statement}}
+                    return new PageQuery(paginationParameters, values[0]);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

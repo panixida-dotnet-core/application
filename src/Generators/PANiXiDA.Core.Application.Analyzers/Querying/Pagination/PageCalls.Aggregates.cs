@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis.Operations;
 
+using Allocation = (Microsoft.CodeAnalysis.IOperation Site, object? Context);
 using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
@@ -65,18 +66,19 @@ internal sealed partial class PageCalls
         }
     }
 
-    internal List<Origins?> VisitList(IInvocationOperation call, PageState state, List<Element> elements)
+    internal List<Origins?> VisitList(IInvocationOperation call, PageState state, Allocation site)
     {
         var callback = state.Selectors(call).First();
-        var kept = new List<Origins?>();
+        var retained = new List<int>();
+        var index = 0;
         var uncertain = false;
-        foreach (var element in elements)
+        foreach (var element in state.ArrayItems(site))
         {
             var item = Restore(state, element);
             if (call.TargetMethod.Name == nameof(List<>.ForEach))
             {
                 Callback(callback, call, state, item);
-                kept.Add(element.Value);
+                retained.Add(index++);
                 continue;
             }
 
@@ -84,10 +86,14 @@ internal sealed partial class PageCalls
             uncertain |= remove is null;
             if (remove != true)
             {
-                kept.Add(element.Value);
+                retained.Add(index);
             }
+
+            index++;
         }
 
+        var contents = state.ArrayItems(site).Select(element => element.Value).ToArray();
+        var kept = retained.Select(position => contents.ElementAtOrDefault(position)).ToList();
         if (uncertain)
         {
             var possible = PageState.MergeValues(kept);

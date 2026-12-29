@@ -33,6 +33,12 @@ internal sealed partial class PageCalls
             return state;
         }
 
+        if (call.TargetMethod.Name is nameof(Enumerable.Min) or nameof(Enumerable.Max) or PageIteration.MinBy or PageIteration.MaxBy)
+        {
+            Extremum(steps, state);
+            return state;
+        }
+
         var fallback = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "defaultValue");
         var selected = caller.Element(fallback?.Value);
         var hasSelection = call.TargetMethod.Name is nameof(Enumerable.FirstOrDefault) or nameof(Enumerable.LastOrDefault)

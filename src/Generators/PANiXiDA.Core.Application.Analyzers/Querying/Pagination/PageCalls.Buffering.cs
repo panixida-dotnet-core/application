@@ -174,9 +174,43 @@ internal sealed partial class PageCalls
         return value;
     }
 
+    private static bool? Include(PageSet operand, IInvocationOperation call, IOperation? item, PageState state, Positions counts)
+    {
+        var building = operand is PageSet.Exclusions or PageSet.Matches;
+        if (item is not { ConstantValue.HasValue: true })
+        {
+            counts[(call, call)] = 1;
+            return building ? false : null;
+        }
+
+        var key = (call, DistinctKey(call, item.ConstantValue.Value, state));
+        if (building)
+        {
+            counts[key] = 1;
+            return false;
+        }
+
+        if (counts.ContainsKey((call, call)))
+        {
+            return null;
+        }
+
+        if (operand == PageSet.Intersection)
+        {
+            return counts.Remove(key);
+        }
+
+        return !Duplicate(call, item, counts, state);
+    }
+
     private bool? ApplyFilter(object? predicate, IInvocationOperation call, int? count, PageState state, ref IOperation? item,
         Positions counts, ref bool exhausted)
     {
+        if (predicate is PageSet operand)
+        {
+            return Include(operand, call, item, state, counts);
+        }
+
         if (predicate is not null)
         {
             return ApplyStage(predicate, call, state, ref item, counts);
