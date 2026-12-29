@@ -26,6 +26,52 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
 
+    [Theory(DisplayName = "Page calls in handlers and after finally observe changes to the inputs")]
+    [InlineData("try { Work(); } catch { return new PageQuery(paginationParameters, SortingParameters.None); }", 1)]
+    [InlineData("try { Work(); } catch { sortingParameters = SortingParameters.None; }", 1)]
+    [InlineData("try { Work(); } finally { sortingParameters = SortingParameters.None; }", 1)]
+    [InlineData("try { Work(); } finally { _ = new PageQuery(paginationParameters, SortingParameters.None); }", 1)]
+    [InlineData("try { Work(); } finally { sortingParameters = sortingParameters.WithDefault(SortingParameters.None); }", 0)]
+    [InlineData("try { Work(); } catch { return new PageQuery(paginationParameters, sortingParameters); }", 0)]
+    public async Task Analyze_WhenExceptionsCrossTheCall_TracksHandlers(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                private static void Work() { }
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Deconstruction reads all original values before assigning tuple elements")]
+    [InlineData("(paginationParameters, sortingParameters) = (paginationParameters, sortingParameters.WithDefault(SortingParameters.None));", 0)]
+    [InlineData("(paginationParameters, sortingParameters) = (new PaginationParameters(1, 5), sortingParameters);", 1)]
+    [InlineData("(var page, var sort) = (paginationParameters, sortingParameters); (paginationParameters, sortingParameters) = (page, sort);", 0)]
+    [InlineData("var other = SortingParameters.None; (other, sortingParameters) = (sortingParameters, other);", 1)]
+    [InlineData("var values = (new PaginationParameters(1, 5), SortingParameters.None); (paginationParameters, sortingParameters) = values;", 2)]
+    public async Task Analyze_WhenAssigningTuples_ChecksEachElement(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
     [Theory(DisplayName = "Record copies retain each unchanged member separately")]
     [InlineData("query with { }", 0)]
     [InlineData("query with { Filter = 1 }", 0)]

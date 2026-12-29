@@ -11,9 +11,7 @@ internal sealed class PageInput(IArgumentOperation argument, CancellationToken c
         var body = FindBody(graph, caller);
         var states = new PageState?[body.Blocks.Length];
         var pending = new Queue<BasicBlock>();
-        var successors = body.Blocks.Where(block => block.IsReachable)
-            .SelectMany(block => block.Predecessors)
-            .ToLookup(edge => edge.Source.Ordinal, edge => edge.Destination!);
+        var successors = PageFlow.Successors(body);
         states[0] = new PageState(caller, argument.Parameter!.Type, query);
         pending.Enqueue(body.Blocks[0]);
 
@@ -70,12 +68,9 @@ internal sealed class PageInput(IArgumentOperation argument, CancellationToken c
 
     private bool Check(IOperation operation, PageState state)
     {
-        foreach (var child in operation.ChildOperations)
+        if (operation.ChildOperations.Any(child => !Check(child, state)))
         {
-            if (!Check(child, state))
-            {
-                return false;
-            }
+            return false;
         }
 
         if (operation is IArgumentOperation current && current.Syntax.Span == argument.Syntax.Span

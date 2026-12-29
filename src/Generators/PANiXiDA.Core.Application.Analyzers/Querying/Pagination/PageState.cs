@@ -78,7 +78,7 @@ internal sealed class PageState
                 Write(assignment.Target, Origin(assignment.Value));
                 break;
             case IDeconstructionAssignmentOperation assignment:
-                Write(assignment.Target, null);
+                Deconstruct(assignment.Target, assignment.Value, Copy());
                 break;
             case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
                 Write(argument.Value, null);
@@ -86,17 +86,30 @@ internal sealed class PageState
         }
     }
 
+    private void Deconstruct(IOperation target, IOperation? value, PageState before)
+    {
+        if (target is IDeclarationExpressionOperation declaration)
+        {
+            Deconstruct(declaration.Expression, value, before);
+        }
+        else if (target is ITupleOperation tuple)
+        {
+            for (var index = 0; index < tuple.Elements.Length; index++)
+            {
+                var item = value is ITupleOperation items ? items.Elements.ElementAtOrDefault(index) : null;
+                Deconstruct(tuple.Elements[index], item, before);
+            }
+        }
+        else
+        {
+            Write(target, before.Origin(value));
+        }
+    }
+
     private void Write(IOperation target, Origins? value)
     {
         switch (target)
         {
-            case ITupleOperation tuple:
-                foreach (var element in tuple.Elements)
-                {
-                    Write(element, null);
-                }
-
-                break;
             case IPropertyReferenceOperation property when Request(property) is { } request && value != Input:
                 Invalidate(symbols, request);
                 Invalidate(captures, request);
