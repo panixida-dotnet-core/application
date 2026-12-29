@@ -39,6 +39,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
         {
             var type = (INamedTypeSymbol)context.Symbol;
             var location = type.Locations.First(candidate => candidate.IsInSource);
+            var isReadModel = type.AllInterfaces.Any(contract => ApplicationSymbolFacts.Same(contract, _symbols.ReadModel));
 
             if (ApplicationSymbols.IsConcreteClass(type))
             {
@@ -52,14 +53,19 @@ public sealed partial class ApplicationArchitectureAnalyzer
             }
 
             AnalyzeUseCaseParticipation(context, type);
+            var folders = _layout.NamespaceFolders(type);
+            if (isReadModel)
+            {
+                AnalyzeReadModelLocation(context, type, folders);
+            }
+
             if (context.IsGeneratedCode)
             {
                 return;
             }
 
-            var isReadModel = type.AllInterfaces.Any(contract => ApplicationSymbolFacts.Same(contract, _symbols.ReadModel));
             AnalyzeModels(context, type, location, isReadModel);
-            AnalyzeFeatureLocations(context, type, location, _layout.NamespaceFolders(type), requestRole, isReadModel);
+            AnalyzeFeatureLocations(context, type, location, folders, requestRole);
             if (type.TypeKind == TypeKind.Interface)
             {
                 var repositories = ApplicationSymbols.Contracts(type, _symbols.ReadRepository).ToArray();
