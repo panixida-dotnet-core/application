@@ -90,6 +90,9 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("flag ? query : query with { Filter = 1 }", 0)]
     [InlineData("flag ? query with { SortingParameters = SortingParameters.None } : query", 1)]
     [InlineData("other with { }", 2)]
+    [InlineData("(query with { SortingParameters = SortingParameters.None }) with { SortingParameters = query.SortingParameters }", 0)]
+    [InlineData("(query with { SortingParameters = SortingParameters.None }) with { Filter = 2 }", 1)]
+    [InlineData("other with { SortingParameters = query.SortingParameters }", 1)]
     public async Task Analyze_WhenCopyingAQuery_SeparatesTheCloneFromItsSource(string expression, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""

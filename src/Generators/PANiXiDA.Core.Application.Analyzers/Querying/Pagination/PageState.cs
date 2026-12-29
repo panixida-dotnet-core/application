@@ -17,13 +17,15 @@ internal sealed class PageState
     private Origins replaced = Origins.Empty;
     private readonly ITypeSymbol expected;
     private readonly INamedTypeSymbol? query;
+    private readonly PaginationContracts contracts;
 
     internal PageState? Exceptional { get; private set; }
 
-    internal PageState(IEnumerable<IParameterSymbol> parameters, ITypeSymbol expected, INamedTypeSymbol? query)
+    internal PageState(IEnumerable<IParameterSymbol> parameters, ITypeSymbol expected, INamedTypeSymbol? query, PaginationContracts contracts)
     {
         this.expected = expected;
         this.query = query;
+        this.contracts = contracts;
         foreach (var parameter in parameters)
         {
             if (ApplicationSymbolFacts.Same(parameter.Type, expected))
@@ -42,6 +44,7 @@ internal sealed class PageState
         replaced = state.replaced;
         expected = state.expected;
         query = state.query;
+        contracts = state.contracts;
         symbols = new Dictionary<ISymbol, Origins>(state.symbols, SymbolEqualityComparer.Default);
         captures = new Dictionary<CaptureId, Origins>(state.captures);
     }
@@ -174,10 +177,26 @@ internal sealed class PageState
         return property.Property.Name == expected.Name ? Origin(property.Instance) : null;
     }
 
-    private bool IsForwardedQuery(IObjectCreationOperation creation)
+    private Origins NewQuery(object identity, bool forwarded)
     {
-        return ApplicationSymbolFacts.Implements(creation.Type!, query)
-            && creation.Arguments.Any(item => ApplicationSymbolFacts.Same(item.Value.Type, expected) && IsInput(item.Value));
+        replaced = forwarded ? replaced.Remove(identity) : replaced.Add(identity);
+        return Origins.Empty.Add(identity);
+    }
+
+    private Origins? Invoke(IInvocationOperation call)
+    {
+        if (ApplicationSymbolFacts.Implements(contracts.Unwrap(call.TargetMethod.ReturnType), query))
+        {
+            return NewQuery(call, call.Arguments.Any(item => SuppliesMember(item.Value)));
+        }
+
+        return IsInput(call.Instance) || call.Arguments.Any(argument => IsInput(argument.Value)) ? Input : null;
+    }
+
+    private bool SuppliesMember(IOperation value)
+    {
+        return Origin(value) is { } source && !replaced.Overlaps(source)
+            && (source == Input || ApplicationSymbolFacts.Implements(value.Type!, query));
     }
 
     internal bool References(IOperation? value, IMethodSymbol method)
@@ -188,17 +207,12 @@ internal sealed class PageState
 
     private Origins? Clone(Origins? source, WithExpressionSyntax copy)
     {
-        if (source is null || replaced.Overlaps(source))
-        {
-            return null;
-        }
-
         if (source == Input)
         {
             return copy.Initializer.Expressions.Count == 0 ? Input : null;
         }
 
-        return Origins.Empty.Add(copy);
+        return NewQuery(copy, source is not null && !replaced.Overlaps(source));
     }
 
     private Origins? Origin(IOperation? value)
@@ -210,13 +224,14 @@ internal sealed class PageState
             IFlowCaptureReferenceOperation capture => captures.TryGetValue(capture.Id, out var origin) ? origin : null,
             IConversionOperation conversion => Origin(conversion.Operand),
             IAwaitOperation awaited => Origin(awaited.Operation),
-            IObjectCreationOperation creation when IsForwardedQuery(creation) => Origins.Empty.Add(creation),
+            IObjectCreationOperation creation when ApplicationSymbolFacts.Implements(creation.Type!, query)
+                => NewQuery(creation, creation.Arguments.Any(item => SuppliesMember(item.Value))),
             IPropertyReferenceOperation property when Request(property) is { } request && !replaced.Overlaps(request) => Input,
             IDelegateCreationOperation creation => Origin(creation.Target),
             IFlowAnonymousFunctionOperation function => Origins.Empty.Add(function.Symbol),
             IMethodReferenceOperation reference => Origins.Empty.Add(reference.Method),
             IInvocationOperation { Syntax: WithExpressionSyntax copy } clone => Clone(Origin(clone.Instance), copy),
-            IInvocationOperation call when IsInput(call.Instance) || call.Arguments.Any(argument => IsInput(argument.Value)) => Input,
+            IInvocationOperation call => Invoke(call),
             _ => null
         };
     }

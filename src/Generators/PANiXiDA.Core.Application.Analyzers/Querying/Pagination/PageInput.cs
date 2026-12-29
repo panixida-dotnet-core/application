@@ -4,11 +4,11 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
-internal sealed class PageInput(IArgumentOperation argument, CancellationToken cancellationToken)
+internal sealed class PageInput(IArgumentOperation argument, PaginationContracts contracts, CancellationToken cancellationToken)
 {
     internal bool IsForwarded(ControlFlowGraph graph, IMethodSymbol caller, INamedTypeSymbol? query)
     {
-        var initial = new PageState(Parameters(caller), argument.Parameter!.Type, query);
+        var initial = new PageState(Parameters(caller), argument.Parameter!.Type, query, contracts);
         var (body, state) = FindBody(graph, caller, initial);
         return new PageFlow(body).Traverse(state, CheckBlock);
     }
