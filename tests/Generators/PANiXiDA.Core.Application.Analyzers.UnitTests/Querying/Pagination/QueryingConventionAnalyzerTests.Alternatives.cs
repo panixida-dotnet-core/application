@@ -209,6 +209,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("external.Concat(known).Last()", 0)]
     [InlineData("known.Concat(external.Take(0)).Last()", 0)]
     [InlineData("known.Concat(external.Take(count)).Last()", 1)]
+    [InlineData("known.Concat(external.Where(x => true)).Last()", 1)]
     [InlineData("known.Concat(Enumerable.Empty<SortingParameters>()).Last()", 0)]
     public async Task Analyze_WhenConcatenatingExternalSources_KeepsPossibleUnknownElements(string statement, int count)
     {
