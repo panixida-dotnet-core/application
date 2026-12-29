@@ -122,6 +122,8 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("try { throw new Exception(); } finally { sortingParameters = SortingParameters.None; }", 1)]
     [InlineData("try { sortingParameters = SortingParameters.None; throw new Exception(); } finally { sortingParameters = saved; }", 0)]
     [InlineData("try { sortingParameters = SortingParameters.None; Work(); } catch { sortingParameters = saved; }", 0)]
+    [InlineData("try { Work(); sortingParameters = SortingParameters.None; Work(); } catch { sortingParameters = saved; }", 0)]
+    [InlineData("try { Work(); } catch (Exception) when (flag) { sortingParameters = SortingParameters.None; throw; }", 1)]
     [InlineData("try { Work(); } catch (InvalidOperationException) { sortingParameters = SortingParameters.None; throw; }", 1)]
     [InlineData("try { Work(); } finally { if (flag) sortingParameters = SortingParameters.None; }", 1)]
     [InlineData("void Reset() { sortingParameters = SortingParameters.None; throw new Exception(); } Reset();", 1)]

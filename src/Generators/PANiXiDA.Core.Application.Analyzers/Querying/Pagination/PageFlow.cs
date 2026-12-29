@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
@@ -58,7 +59,7 @@ internal sealed class PageFlow(ControlFlowGraph graph)
     {
         var block = current.Block;
         if (handlers[block.Ordinal].Any(handler => handler.Kind == ControlFlowRegionKind.Finally
-            || handler.ExceptionType?.SpecialType == Microsoft.CodeAnalysis.SpecialType.System_Object))
+            || handler.Kind == ControlFlowRegionKind.Catch && handler.ExceptionType!.SpecialType == SpecialType.System_Object))
         {
             return;
         }

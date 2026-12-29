@@ -35,6 +35,11 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
             return false;
         }
 
+        if (state.Exceptional is null)
+        {
+            state.RecordException(state);
+        }
+
         state.Complete(call, result);
         return true;
     }
