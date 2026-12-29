@@ -4,6 +4,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
+using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
+
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToken cancellationToken, PageCapture? capture = null)
@@ -57,20 +59,21 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
     private void Enumerate(IInvocationOperation call, PageState state)
     {
         var counts = new Dictionary<IInvocationOperation, int>();
-        foreach (var group in state.Enumerated(call).GroupBy(step => step.Order).OrderBy(items => items.Key))
+        var steps = state.Enumerated(call).OrderBy(step => step.Order).ToArray();
+        var buffers = new Dictionary<IInvocationOperation, List<Element>>();
+        foreach (var group in steps.GroupBy(step => step.Order))
         {
             PageState? advanced = null;
             var found = false;
             var elements = new List<(PageIteration Step, ImmutableHashSet<object>? Value)>();
             foreach (var step in group)
             {
-                var result = step.Consumption == PageConsumption.First
-                    ? Consume(step, state, counts, ref found)
-                    : Run(step.Method, step.Factory, state, step);
-                if (step.Consumption == PageConsumption.Advance && result.Yielded is { } yielded)
+                var result = step.Consumption switch
                 {
-                    elements.Add((step, CurrentElement(step, result, yielded.Value)));
-                }
+                    PageConsumption.First => ConsumeSources(step, state, counts, buffers, steps, ref found),
+                    PageConsumption.Advance => Advance(step, state, elements),
+                    _ => Run(step.Method, step.Factory, state, step)
+                };
 
                 Collect(ref advanced, result);
             }
@@ -132,6 +135,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
         var result = step is { Consumption: PageConsumption.Dispose }
             ? DisposeIterator(body, initial, step)
             : Execute(function, body, initial, state, call, step);
+        result.ReturnsCompletedTask |= function.IsAsync;
         result.BindClosure(function, call);
         active.Remove(function);
         return result;

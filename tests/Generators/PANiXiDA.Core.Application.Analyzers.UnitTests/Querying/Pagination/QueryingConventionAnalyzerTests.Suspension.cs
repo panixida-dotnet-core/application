@@ -179,4 +179,33 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Nested awaits suspend only when the analyzed call can still be pending")]
+    [InlineData("await Task.CompletedTask;", "await Ready();", 1)]
+    [InlineData("await Task.CompletedTask;", "var task = Ready(); await task;", 1)]
+    [InlineData("await Task.CompletedTask;", "await Ready().ConfigureAwait(false);", 1)]
+    [InlineData("await gate.Task;", "await Ready();", 0)]
+    [InlineData("if (flag) await gate.Task;", "await Ready();", 0)]
+    public async Task Analyze_WhenAwaitingAnotherLocalFunction_KeepsKnownSynchronousCompletion(string ready, string body, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper(bool flag)
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var gate = new TaskCompletionSource<bool>();
+                    async Task Ready() { {{ready}} }
+                    async Task Reset()
+                    {
+                        {{body}}
+                        sortingParameters = SortingParameters.None;
+                    }
+                    _ = Reset();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

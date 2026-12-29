@@ -25,6 +25,7 @@ internal sealed partial class PageState
 
     internal void Return(IInvocationOperation call, IOperation value)
     {
+        ReturnsCompletedTask = Completed(value);
         Set(symbols, call.TargetMethod, StoreValue(value));
     }
 
@@ -69,6 +70,11 @@ internal sealed partial class PageState
 
     internal void Complete(IInvocationOperation call, PageState result)
     {
+        if (result.ReturnsCompletedTask && !result.pendingWork)
+        {
+            completedCalls.Add(call);
+        }
+
         results[call] = result.ReadSlot(call.TargetMethod);
         ApplyEffects(call, result);
     }

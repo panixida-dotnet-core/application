@@ -9,17 +9,40 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageCalls
 {
-    private ImmutableHashSet<object>? CurrentElement(PageIteration step, PageState state, IOperation? item)
+    private PageState Advance(PageIteration step, PageState state, List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
+    {
+        var visited = new HashSet<(int Block, int Offset)>();
+        var current = step;
+        while (true)
+        {
+            state = Run(current.Method, current.Factory, state, current);
+            if (state.Yielded is not { } yielded)
+            {
+                return state;
+            }
+
+            var item = yielded.Value;
+            if (Accept(step, state, ref item) || !visited.Add((yielded.Block.Ordinal, yielded.Offset)))
+            {
+                elements.Add((step, state.Element(item)));
+                return state;
+            }
+
+            current = new PageIteration(step.Method, step.Factory, step.Cursor, (yielded.Block.Ordinal, yielded.Offset), PageConsumption.Advance);
+        }
+    }
+
+    private bool Accept(PageIteration step, PageState state, ref IOperation? item)
     {
         foreach (var (call, predicate, _, _) in step.Stages)
         {
-            if (predicate is not null)
+            if (predicate is not null && ApplyStage(predicate, call, state, ref item) == false)
             {
-                ApplyStage(predicate, call, state, ref item);
+                return false;
             }
         }
 
-        return state.Element(item);
+        return true;
     }
 
     private void Flush(PageIteration step, PageState state, List<Element> buffer, Dictionary<IInvocationOperation, int> counts, ref bool found)
@@ -31,9 +54,9 @@ internal sealed partial class PageCalls
             elements = PageIteration.Buffers(stage.Call) ? Order(stage, state, elements) : Transform(stage, state, elements, counts);
         }
 
-        foreach (var element in elements)
+        foreach (var (item, value) in elements)
         {
-            var matched = TestTerminal(step, state, element.Item, element.Value);
+            var matched = TestTerminal(step, state, item, value);
             if (step.ShortCircuit && matched == true)
             {
                 found = true;
@@ -59,7 +82,7 @@ internal sealed partial class PageCalls
         var ordered = stage.Call.TargetMethod.Name == nameof(Enumerable.OrderByDescending)
             ? keys.OrderByDescending(pair => pair.Key)
             : keys.OrderBy(pair => pair.Key);
-        return ordered.Select(pair => pair.Element).ToList();
+        return [.. ordered.Select(pair => pair.Element)];
     }
 
     private List<Element> Transform(Stage stage, PageState state, List<Element> elements, Dictionary<IInvocationOperation, int> counts)
@@ -73,12 +96,12 @@ internal sealed partial class PageCalls
         }
 
         var result = new List<Element>();
-        foreach (var element in elements)
+        foreach (var (original, value) in elements)
         {
-            var item = element.Item;
+            var item = original;
             if (ApplyStage(stage.Predicate, stage.Call, state, ref item) != false)
             {
-                result.Add((item, item == element.Item ? element.Value : state.Element(item)));
+                result.Add((item, item == original ? value : state.Element(item)));
             }
         }
 

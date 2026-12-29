@@ -27,6 +27,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal PageConsumption Consumption { get; } = consumption;
     internal bool Advance => Consumption is PageConsumption.Advance or PageConsumption.First;
     internal IEnumerable<Stage> Stages => Walk(pipeline).Reverse();
+    internal IInvocationOperation? Buffer => Stages.FirstOrDefault(stage => Buffers(stage.Call)).Call;
 
     internal static bool Buffers(IInvocationOperation call)
     {

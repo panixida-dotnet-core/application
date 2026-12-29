@@ -8,12 +8,35 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageCalls
 {
-    private PageState Consume(PageIteration step, PageState state, Dictionary<IInvocationOperation, int> counts, ref bool found)
+    private PageState ConsumeSources(PageIteration step, PageState state, Dictionary<IInvocationOperation, int> counts,
+        Dictionary<IInvocationOperation, List<Element>> buffers, PageIteration[] steps, ref bool found)
+    {
+        var site = step.Buffer;
+        if (site is null)
+        {
+            return Consume(step, state, counts, [], ref found);
+        }
+
+        if (!buffers.TryGetValue(site, out var buffer))
+        {
+            buffer = [];
+            buffers.Add(site, buffer);
+        }
+
+        var result = Consume(step, state, counts, buffer, ref found);
+        if (buffer.Count > 0 && !steps.Any(next => next.Order > step.Order && next.Buffer == site))
+        {
+            Flush(step, result, buffer, counts, ref found);
+        }
+
+        return result;
+    }
+
+    private PageState Consume(PageIteration step, PageState state, Dictionary<IInvocationOperation, int> counts, List<Element> buffer, ref bool found)
     {
         var visited = new HashSet<(int Block, int Offset)>();
         PageState? exit = null;
         var current = step;
-        var buffer = new List<Element>();
         while (true)
         {
             state = Run(current.Method, current.Factory, state, current);
@@ -38,11 +61,6 @@ internal sealed partial class PageCalls
             }
 
             current = new PageIteration(step.Method, step.Factory, step.Cursor, (item.Block.Ordinal, item.Offset), PageConsumption.Advance);
-        }
-
-        if (buffer.Count > 0)
-        {
-            Flush(step, exit!, buffer, counts, ref found);
         }
 
         return exit!;

@@ -67,6 +67,8 @@ internal sealed partial class PageState
 
     internal bool Merge(PageState incoming)
     {
+        pendingWork |= incoming.pendingWork;
+        ReturnsCompletedTask &= incoming.ReturnsCompletedTask;
         var completed = completedTasks.Count;
         completedTasks.IntersectWith(incoming.completedTasks);
         var previous = replaced.Count;

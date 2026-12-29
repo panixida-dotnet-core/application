@@ -9,6 +9,9 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageState
 {
+    private readonly HashSet<IInvocationOperation> completedCalls = [];
+    private bool pendingWork;
+    internal bool ReturnsCompletedTask { get; set; }
     private readonly HashSet<ISymbol> completedTasks = new(SymbolEqualityComparer.Default);
 
     private void Assign(ISimpleAssignmentOperation assignment)
@@ -28,6 +31,7 @@ internal sealed partial class PageState
             return false;
         }
 
+        pendingWork = true;
         Suspended = true;
         symbols[call.TargetMethod] = Origins.Empty.Add(new PendingCall(function, call));
         SaveFrame(function, call, block.Ordinal, index);
@@ -41,7 +45,7 @@ internal sealed partial class PageState
             IPropertyReferenceOperation property => contracts.IsCompletedTask(property.Property),
             IInvocationOperation { TargetMethod.Name: nameof(Task.ConfigureAwait) } configured
                 when contracts.IsAwaitable(configured.TargetMethod.ContainingType) => Completed(configured.Instance!),
-            IInvocationOperation invocation => contracts.IsFromResult(invocation.TargetMethod),
+            IInvocationOperation invocation => completedCalls.Contains(invocation) || contracts.IsFromResult(invocation.TargetMethod),
             _ => Slot(value) is { } slot && completedTasks.Contains(slot)
         };
     }

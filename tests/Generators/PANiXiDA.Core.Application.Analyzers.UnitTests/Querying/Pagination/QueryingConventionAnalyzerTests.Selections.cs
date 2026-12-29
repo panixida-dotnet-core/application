@@ -101,4 +101,32 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Explicit and implicit cursors advance past rejected elements before exposing Current")]
+    [InlineData("var e = Values().Where(value => value == 1).GetEnumerator(); e.MoveNext();", 1)]
+    [InlineData("var e = Values().Where(value => value == 0).GetEnumerator(); e.MoveNext();", 0)]
+    [InlineData("var e = Values().Where(value => false).GetEnumerator(); e.MoveNext();", 1)]
+    [InlineData("foreach (var value in Values().Where(value => value != 0)) break;", 1)]
+    [InlineData("var e = Values().Where(value => true).GetEnumerator(); e.MoveNext(); e.MoveNext();", 1)]
+    public async Task Analyze_WhenAdvancingFilteredCursors_ObservesWritesBetweenYields(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<int> Values()
+                    {
+                        yield return 0;
+                        sortingParameters = SortingParameters.None;
+                        yield return 1;
+                    }
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
