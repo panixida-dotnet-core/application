@@ -4,12 +4,25 @@ using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
 using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
+using Positions = System.Collections.Generic.Dictionary<(Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Key), int>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageCalls
 {
     private void Consume(PageIteration[] steps, PageState caller)
+    {
+        PageState? result = null;
+        foreach (var alternative in PageIteration.Alternatives(steps))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Collect(ref result, ConsumeAlternative(alternative, caller));
+        }
+
+        caller.Complete(steps[0].Cursor, result!);
+    }
+
+    private PageState ConsumeAlternative(PageIteration[] steps, PageState caller)
     {
         var step = steps[0];
         var call = step.Cursor;
@@ -49,7 +62,7 @@ internal sealed partial class PageCalls
         }
 
         Collect(ref possible, state);
-        caller.Complete(call, possible!);
+        return possible!;
     }
 
     private bool? TestTerminal(PageIteration step, PageState state, IOperation? item)
@@ -67,11 +80,11 @@ internal sealed partial class PageCalls
     }
 
     private bool? ApplyStage(object predicate, IInvocationOperation call, PageState state, ref IOperation? item,
-        Dictionary<IInvocationOperation, int> counts)
+        Positions counts)
     {
         if (call.TargetMethod.Name == nameof(Enumerable.SkipWhile))
         {
-            if (counts.ContainsKey(call))
+            if (counts.ContainsKey((call, null)))
             {
                 return true;
             }
@@ -79,7 +92,7 @@ internal sealed partial class PageCalls
             var skip = Matches(predicate, call, state, item);
             if (skip == false)
             {
-                counts[call] = 1;
+                counts[(call, null)] = 1;
             }
 
             return !skip;
@@ -148,7 +161,7 @@ internal sealed partial class PageCalls
             .Select(block => block.BranchValue).ToArray();
         if (returns.Length != 1)
         {
-            return null;
+            return state.Projection(call, predicate, body.OriginalOperation, element.Item);
         }
 
         var expression = returns[0]!;

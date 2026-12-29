@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
 using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
+using Positions = System.Collections.Generic.Dictionary<(Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Key), int>;
 using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int Count, object? Previous);
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
@@ -86,7 +87,7 @@ internal sealed partial class PageCalls
         while (true)
         {
             if (step.Stages.Any(stage => stage.Call.TargetMethod.Name == nameof(Enumerable.Take)
-                && counts.TryGetValue(stage.Call, out var previous) && previous >= stage.Count))
+                && counts.TryGetValue((stage.Call, null), out var previous) && previous >= stage.Count))
             {
                 var disposal = new PageIteration(step.Method, step.Factory, step.Cursor, (current.Block, current.Offset), PageConsumption.Dispose);
                 return Run(step.Method, step.Factory, state, disposal);
@@ -116,12 +117,23 @@ internal sealed partial class PageCalls
         }
     }
 
-    private bool? Filter(IEnumerable<Stage> stages, PageState state, ref IOperation? item, Dictionary<IInvocationOperation, int> counts, out bool exhausted)
+    private bool? Filter(IEnumerable<Stage> stages, PageState state, ref IOperation? item, Positions counts, out bool exhausted)
     {
         exhausted = false;
         var known = true;
         foreach (var (call, predicate, count, _) in stages)
         {
+            if (call.TargetMethod.Name == nameof(Enumerable.Distinct))
+            {
+                if (item?.ConstantValue is { HasValue: true } constant && counts.ContainsKey((call, constant.Value)))
+                {
+                    return false;
+                }
+
+                counts[(call, item?.ConstantValue.Value)] = 1;
+                continue;
+            }
+
             var result = predicate is null
                 ? !PageIteration.Skip(call, count, counts, ref exhausted)
                 : ApplyStage(predicate, call, state, ref item, counts);

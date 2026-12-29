@@ -1,0 +1,98 @@
+namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Querying;
+
+public sealed partial class QueryingConventionAnalyzerTests
+{
+    [Theory(DisplayName = "Alternatives merge independent effects and selected values")]
+    [InlineData("var values = flag ? new[] { sortingParameters } : new[] { SortingParameters.None }; sortingParameters = values.Last();", 1)]
+    [InlineData("var values = flag ? new[] { SortingParameters.None } : new[] { sortingParameters }; sortingParameters = values.First();", 1)]
+    [InlineData("var values = flag ? Source() : Changed(); _ = values.First();", 1)]
+    [InlineData("var values = flag ? Changed() : Source(); sortingParameters = values.Last();", 1)]
+    [InlineData("var values = flag ? Source() : new[] { sortingParameters }; sortingParameters = values.First();", 0)]
+    [InlineData("var values = flag ? Source() : Changed(); sortingParameters = values.Concat(Source()).First();", 1)]
+    [InlineData("var values = flag ? Source() : Changed(); sortingParameters = Source().Concat(values).First();", 0)]
+    [InlineData("sortingParameters = Source().Select(v => { if (flag) return v; return sortingParameters; }).First();", 0)]
+    [InlineData("sortingParameters = Source().Select(v => { if (flag) return v; return SortingParameters.None; }).First();", 1)]
+    public async Task Analyze_WhenChoosingASequence_CombinesOnlyExplicitConcatenations(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    System.Collections.Generic.IEnumerable<SortingParameters> Source()
+                    {
+                        yield return sortingParameters;
+                    }
+                    System.Collections.Generic.IEnumerable<SortingParameters> Changed()
+                    {
+                        sortingParameters = SortingParameters.None;
+                        yield return sortingParameters;
+                    }
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Scalar additions respect sequence order and evaluation time")]
+    [InlineData("sortingParameters = values.Prepend(SortingParameters.None).First();", 1)]
+    [InlineData("sortingParameters = values.Prepend(SortingParameters.None).Last();", 0)]
+    [InlineData("sortingParameters = values.Append(SortingParameters.None).Last();", 1)]
+    [InlineData("sortingParameters = values.Append(SortingParameters.None).First();", 0)]
+    [InlineData("sortingParameters = values.Append(SortingParameters.None).Reverse().First();", 1)]
+    [InlineData("sortingParameters = values.Prepend(SortingParameters.None).Skip(1).First();", 0)]
+    [InlineData("var pending = values.Append(sortingParameters); sortingParameters = SortingParameters.None; sortingParameters = pending.Last();", 0)]
+    [InlineData("sortingParameters = Enumerable.Empty<SortingParameters>().Prepend(sortingParameters).Single();", 0)]
+    public async Task Analyze_WhenAddingAnElement_UsesItsOriginalValue(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var values = new[] { sortingParameters };
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Duplicate removal and unresolved predicates preserve possible later effects")]
+    [InlineData("_ = Values().Distinct().Skip(1).First();", 1)]
+    [InlineData("_ = Values().Skip(1).First();", 0)]
+    [InlineData("_ = Values().Distinct().Take(1).ToList();", 0)]
+    [InlineData("var e = Values().Distinct().GetEnumerator(); e.MoveNext(); e.MoveNext();", 1)]
+    [InlineData("_ = new[] { sortingParameters, sortingParameters }.Distinct().ToArray();", 0)]
+    [InlineData("_ = Values().First(predicate);", 1)]
+    [InlineData("_ = Values().Where(predicate).First();", 1)]
+    [InlineData("_ = Values().Any(predicate);", 1)]
+    [InlineData("_ = Values().First();", 0)]
+    public async Task Analyze_WhenFilteringRepeatedValues_TracksDistinctInputsAndUnknownCallbacks(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, Func<int, bool> predicate)
+                {
+                    System.Collections.Generic.IEnumerable<int> Values()
+                    {
+                        yield return 0;
+                        yield return 0;
+                        sortingParameters = SortingParameters.None;
+                        yield return 1;
+                    }
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+}

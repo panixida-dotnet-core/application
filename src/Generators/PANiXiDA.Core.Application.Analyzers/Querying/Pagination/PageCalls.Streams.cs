@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis.Operations;
 
 using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
+using Positions = System.Collections.Generic.Dictionary<(Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Key), int>;
 using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int Count, object? Previous);
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
@@ -17,7 +18,7 @@ internal sealed partial class PageCalls
             var stream = Source(step, state);
             foreach (var stage in step.Pipeline)
             {
-                if (stage.Call.TargetMethod.Name == nameof(Enumerable.Concat))
+                if (PageIteration.Combines(stage.Call))
                 {
                     stream = Join(steps, step, stage, pending, stream);
                 }
@@ -128,7 +129,7 @@ internal sealed partial class PageCalls
 
     private IEnumerable<Element> Stream(Stage stage, PageState state, IEnumerable<Element> source)
     {
-        var counts = new Dictionary<IInvocationOperation, int>();
+        var counts = new Positions();
         foreach (var element in source)
         {
             var item = Restore(state, element);

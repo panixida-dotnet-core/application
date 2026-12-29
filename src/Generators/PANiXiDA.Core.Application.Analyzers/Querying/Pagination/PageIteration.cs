@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
+using Positions = System.Collections.Generic.Dictionary<(Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Key), int>;
 using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int Count, object? Previous);
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
@@ -30,9 +31,25 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal PageConsumption Consumption { get; } = consumption;
     internal bool Advance => Consumption is PageConsumption.Advance or PageConsumption.First or PageConsumption.Resume;
     internal IEnumerable<Stage> Pipeline => Walk(pipeline).Reverse();
-    internal IEnumerable<Stage> Stages => Pipeline.Where(stage => stage.Call.TargetMethod.Name != nameof(Enumerable.Concat));
+    internal IEnumerable<Stage> Stages => Pipeline.Where(stage => !Combines(stage.Call));
     internal IOperation? ArraySource => (Walk(pipeline).LastOrDefault().Previous ?? pipeline) as IOperation;
     internal IInvocationOperation? Buffer => Stages.FirstOrDefault(stage => Buffers(stage.Call)).Call;
+
+    internal static IEnumerable<PageIteration[]> Alternatives(PageIteration[] steps)
+    {
+        IEnumerable<PageIteration[]> paths = [[]];
+        foreach (var group in steps.GroupBy(step => step.Order))
+        {
+            paths = paths.SelectMany(_ => group, (prefix, next) => (PageIteration[])[.. prefix, next]);
+        }
+
+        return paths;
+    }
+
+    internal static bool Combines(IInvocationOperation call)
+    {
+        return call.TargetMethod.Name is nameof(Enumerable.Concat) or nameof(Enumerable.Append) or nameof(Enumerable.Prepend);
+    }
 
     internal static int Bound(IInvocationOperation call)
     {
@@ -40,10 +57,10 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
             && call.Arguments[1].Value.ConstantValue.Value is int count ? count : int.MaxValue;
     }
 
-    internal static bool Skip(IInvocationOperation call, int count, Dictionary<IInvocationOperation, int> counts, ref bool exhausted)
+    internal static bool Skip(IInvocationOperation call, int count, Positions counts, ref bool exhausted)
     {
-        counts.TryGetValue(call, out var previous);
-        counts[call] = Math.Min(count, previous + 1);
+        counts.TryGetValue((call, null), out var previous);
+        counts[(call, null)] = Math.Min(count, previous + 1);
         if (call.TargetMethod.Name == nameof(Enumerable.Skip))
         {
             return previous < count;
@@ -62,7 +79,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
 
     internal static object? Append(object? previous, IInvocationOperation call, object? predicate, int count)
     {
-        if (predicate is null && count == int.MaxValue && !Buffers(call) && call.TargetMethod.Name != nameof(Enumerable.Concat))
+        if (predicate is null && count == int.MaxValue && !Buffers(call) && !Combines(call) && call.TargetMethod.Name != nameof(Enumerable.Distinct))
         {
             return previous;
         }

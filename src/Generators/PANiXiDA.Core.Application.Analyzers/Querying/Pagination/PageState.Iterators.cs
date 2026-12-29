@@ -182,7 +182,7 @@ internal sealed partial class PageState
     {
         return call.Arguments.Where(argument => argument.Parameter!.Type.TypeKind == TypeKind.Delegate)
             .OrderBy(argument => argument.Parameter!.Ordinal)
-            .SelectMany(argument => PageDelegates.Callbacks(Origin(argument.Value)));
+            .SelectMany(argument => PageDelegates.Callbacks(Origin(argument.Value)).DefaultIfEmpty(argument.Value));
     }
 
     private Origins? Pipeline(IInvocationOperation call)
@@ -196,9 +196,10 @@ internal sealed partial class PageState
         var predicate = Predicate(call);
         var origins = Origins.Empty;
         var order = 0;
-        foreach (var argument in call.Arguments)
+        var arguments = call.Arguments.OrderBy(argument => argument.Parameter!.Ordinal);
+        foreach (var argument in call.TargetMethod.Name == nameof(Enumerable.Prepend) ? arguments.Reverse() : arguments)
         {
-            var inputs = Sources(argument.Value, call).Where(source => !PageIteration.Includes(source.Pipeline, call));
+            var inputs = Inputs(call, argument).Where(source => !PageIteration.Includes(source.Pipeline, call));
             foreach (var group in inputs.GroupBy(source => source.Order).OrderBy(items => items.Key))
             {
                 foreach (var source in group)
@@ -212,6 +213,17 @@ internal sealed partial class PageState
         }
 
         return origins.IsEmpty ? null : origins;
+    }
+
+    private IEnumerable<Iterator> Inputs(IInvocationOperation call, IArgumentOperation argument)
+    {
+        if (argument.Parameter!.Name == "element" && PageIteration.Combines(call))
+        {
+            Allocate(argument.Value, [StoreValue(argument.Value)]);
+            return [new Iterator(call.TargetMethod, call, call, 0, argument.Value)];
+        }
+
+        return Sources(argument.Value, call);
     }
 
     private IEnumerable<Iterator> Sources(IOperation? source, IInvocationOperation call)

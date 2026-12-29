@@ -2,18 +2,18 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
 using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
-
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
+using Positions = System.Collections.Generic.Dictionary<(Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Key), int>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageState
 {
-    internal Dictionary<IInvocationOperation, int> CursorCounts(PageIteration step)
+    internal Positions CursorCounts(PageIteration step)
     {
-        var counts = new Dictionary<IInvocationOperation, int>();
+        var counts = new Positions();
         var positions = frames[(step.Cursor, step.Method)];
-        foreach (var (site, block, offset, count) in positions.OfType<(IInvocationOperation, int, int, int)>())
+        foreach (var (site, block, offset, count) in positions.OfType<((IInvocationOperation, object?), int, int, int)>())
         {
             if (block == step.Block && offset == step.Offset)
             {
@@ -24,7 +24,7 @@ internal sealed partial class PageState
         return counts;
     }
 
-    internal void SaveCounts(PageIteration step, int block, int offset, Dictionary<IInvocationOperation, int> counts)
+    internal void SaveCounts(PageIteration step, int block, int offset, Positions counts)
     {
         var key = (step.Cursor, step.Method);
         foreach (var pair in counts)

@@ -20,7 +20,7 @@ internal static class PageDelegates
 
     internal static IEnumerable<(IMethodSymbol Method, IInvocationOperation? Factory)> InvocationList(object callback)
     {
-        return List((Entry)callback).Select(item => (item.Method, item.Factory));
+        return callback is Entry entry ? List(entry).Select(item => (item.Method, item.Factory)) : [];
     }
 
     internal static Origins? Bind(Origins? value, IMethodSymbol function, IInvocationOperation call)
