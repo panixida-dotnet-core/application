@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -13,13 +14,24 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
     {
         if (call.TargetMethod.MethodKind is not (MethodKind.LocalFunction or MethodKind.DelegateInvoke))
         {
+            foreach (var (function, factory) in state.Enumerated(call))
+            {
+                var current = Run(function, factory, state, true);
+                state.Complete(call, current);
+            }
+
             return false;
         }
 
         PageState? result = null;
-        foreach (var function in state.Targets(call).Select(method => method.OriginalDefinition))
+        foreach (var targets in state.Targets(call))
         {
-            var exit = Run(function, call, state);
+            var exit = state;
+            foreach (var function in targets.Select(method => method.OriginalDefinition))
+            {
+                exit = Run(function, call, exit);
+            }
+
             if (result is null)
             {
                 result = exit;
@@ -44,7 +56,7 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
         return true;
     }
 
-    private PageState Run(IMethodSymbol function, IInvocationOperation call, PageState state)
+    private PageState Run(IMethodSymbol function, IInvocationOperation call, PageState state, bool enumerating = false)
     {
         if (functions.Count == 0)
         {
@@ -64,6 +76,14 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
             state.RecordException(fallback);
             fallback.Return(call, call);
             return fallback;
+        }
+
+        if (!enumerating && IsIterator(body))
+        {
+            active.Remove(function);
+            var deferred = state.Copy();
+            deferred.Defer(function, call);
+            return deferred;
         }
 
         PageState? exit = null;
@@ -90,6 +110,13 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
 
         active.Remove(function);
         return exit ?? state.Copy();
+    }
+
+    private static bool IsIterator(ControlFlowGraph body)
+    {
+        var declaration = body.OriginalOperation.Syntax;
+        return declaration.DescendantNodes(node => node == declaration || node is not LocalFunctionStatementSyntax)
+            .OfType<YieldStatementSyntax>().Any();
     }
 
     private void Track(IOperation operation, PageState state)

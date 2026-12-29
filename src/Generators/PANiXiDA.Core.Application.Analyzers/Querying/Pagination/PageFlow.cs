@@ -59,7 +59,8 @@ internal sealed class PageFlow(ControlFlowGraph graph)
     {
         var block = current.Block;
         if (handlers[block.Ordinal].Any(handler => handler.Kind == ControlFlowRegionKind.Finally
-            || handler.Kind == ControlFlowRegionKind.Catch && handler.ExceptionType!.SpecialType == SpecialType.System_Object))
+            || handler.Kind == ControlFlowRegionKind.Catch && (handler.ExceptionType!.SpecialType == SpecialType.System_Object
+                || handler.ExceptionType.ToDisplayString() == typeof(Exception).FullName)))
         {
             return;
         }

@@ -34,14 +34,14 @@ internal sealed partial class PageState
         Resume(result);
     }
 
-    internal IEnumerable<IMethodSymbol> Targets(IInvocationOperation call)
+    internal IEnumerable<IEnumerable<IMethodSymbol>> Targets(IInvocationOperation call)
     {
         if (call.TargetMethod.MethodKind == MethodKind.DelegateInvoke)
         {
-            return Origin(call.Instance)?.OfType<IMethodSymbol>() ?? [];
+            return PageDelegates.Targets(Origin(call.Instance));
         }
 
-        return [call.TargetMethod];
+        return [[call.TargetMethod]];
     }
 
     internal void InvalidateArguments(IInvocationOperation call)

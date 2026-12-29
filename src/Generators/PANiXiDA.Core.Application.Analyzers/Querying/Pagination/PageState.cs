@@ -116,6 +116,9 @@ internal sealed partial class PageState
             case IIsPatternOperation test:
                 Bind(test.Pattern, Origin(test.Value));
                 break;
+            case ICompoundAssignmentOperation { Type.TypeKind: TypeKind.Delegate } update:
+                Write(update.Target, PageDelegates.Compose(update, update.OperatorKind, Origin(update.Target), Origin(update.Value)));
+                break;
             case ISimpleAssignmentOperation { IsRef: true } assignment when BindReference(assignment):
                 break;
             case ISimpleAssignmentOperation assignment:
@@ -181,6 +184,11 @@ internal sealed partial class PageState
             return resultValue;
         }
 
+        if (call.TargetMethod.Name is nameof(System.Collections.IEnumerable.GetEnumerator) or "GetAsyncEnumerator")
+        {
+            return Origin(call.Instance);
+        }
+
         if (contracts.IsFromResult(call.TargetMethod) || contracts.IsSuccess(call.TargetMethod))
         {
             return StoreValue(call.Arguments[0].Value);
@@ -220,7 +228,7 @@ internal sealed partial class PageState
 
     internal bool References(IOperation? value, IMethodSymbol method)
     {
-        return Origin(value) is { } origins && origins.OfType<IMethodSymbol>()
+        return PageDelegates.Targets(Origin(value)).SelectMany(targets => targets)
             .Any(target => SymbolEqualityComparer.Default.Equals(target, method));
     }
 
@@ -266,8 +274,10 @@ internal sealed partial class PageState
                 => NewQuery(creation, creation.Arguments.Any(item => SuppliesMember(item.Value))),
             IPropertyReferenceOperation property => ReadMember(property, Origin(property.Instance)),
             IDelegateCreationOperation creation => Origin(creation.Target),
-            IFlowAnonymousFunctionOperation function => Origins.Empty.Add(function.Symbol),
-            IMethodReferenceOperation reference => Origins.Empty.Add(reference.Method),
+            IFlowAnonymousFunctionOperation function => PageDelegates.Create(function.Symbol),
+            IMethodReferenceOperation reference => PageDelegates.Create(reference.Method),
+            IBinaryOperation { Type.TypeKind: TypeKind.Delegate } binary
+                => PageDelegates.Compose(binary, binary.OperatorKind, Origin(binary.LeftOperand), Origin(binary.RightOperand)),
             IInvocationOperation { Syntax: WithExpressionSyntax copy } clone => Clone(Origin(clone.Instance), copy),
             IInvocationOperation call => Invoke(call),
             _ => null
