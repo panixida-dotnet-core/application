@@ -19,7 +19,7 @@ internal sealed partial class PageState
         var counters = cursors[(step.Cursor, StageCounters)];
         foreach (var pair in counters.OfType<KeyValuePair<(IInvocationOperation, object?), int>>())
         {
-            counts[pair.Key] = pair.Value;
+            counts[pair.Key] = pair.Key.Item2 is not null && counts.ContainsKey(pair.Key) ? -1 : pair.Value;
         }
 
         return counts;

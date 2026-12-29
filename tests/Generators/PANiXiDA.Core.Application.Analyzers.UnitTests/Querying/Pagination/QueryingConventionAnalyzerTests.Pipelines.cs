@@ -159,4 +159,25 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Repeated indexed cursor analysis reaches a stable join")]
+    [InlineData("foreach (var value in values) { sortingParameters = SortingParameters.None; }", 1)]
+    [InlineData("var e = values.GetEnumerator(); e.MoveNext(); e.MoveNext();", 0)]
+    [InlineData("var e = values.GetEnumerator(); while (e.MoveNext()) { sortingParameters = SortingParameters.None; }", 1)]
+    public async Task Analyze_WhenReadingIndexedStages_TracksPositionsAcrossAdvances(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var values = new[] { 10, 11, 12 }.Where((value, index) => index != 1);
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

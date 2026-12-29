@@ -157,8 +157,7 @@ internal sealed partial class PageCalls
     private bool? ApplyStage(object predicate, IInvocationOperation call, PageState state, ref IOperation? item,
         Positions counts)
     {
-        counts.TryGetValue((call, predicate), out var index);
-        counts[(call, predicate)] = index + 1;
+        var index = NextIndex(call, predicate, counts);
         if (call.TargetMethod.Name == nameof(Enumerable.SkipWhile))
         {
             if (counts.ContainsKey((call, null)))
@@ -187,6 +186,23 @@ internal sealed partial class PageCalls
         }
 
         return true;
+    }
+
+    private static int? NextIndex(IInvocationOperation call, object predicate, Positions counts)
+    {
+        if (call.TargetMethod.Parameters[1].Type is not INamedTypeSymbol { DelegateInvokeMethod.Parameters.Length: 2 })
+        {
+            return null;
+        }
+
+        counts.TryGetValue((call, predicate), out var index);
+        if (index < 0)
+        {
+            return null;
+        }
+
+        counts[(call, predicate)] = index + 1;
+        return index;
     }
 
     private bool? Matches(object predicate, IInvocationOperation call, PageState state, IOperation? item, int? index = null)
@@ -291,7 +307,7 @@ internal sealed partial class PageCalls
         var expected = comparison.RightOperand.ConstantValue.Value;
         if (parameter.Parameter.Ordinal == 1)
         {
-            return Compare(comparison.OperatorKind, index, expected);
+            return index.HasValue ? Compare(comparison.OperatorKind, index.Value, expected) : null;
         }
 
         return item is ILiteralOperation literal ? Compare(comparison.OperatorKind, literal.ConstantValue.Value, expected) : null;
