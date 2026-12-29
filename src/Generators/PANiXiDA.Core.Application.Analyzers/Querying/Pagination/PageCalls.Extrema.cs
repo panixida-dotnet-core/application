@@ -16,6 +16,7 @@ internal sealed partial class PageCalls
         var comparer = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "comparer")?.Value;
         Element? selected = null;
         Element key = default;
+        var mayBeEmpty = true;
         foreach (var element in Compose(steps, state))
         {
             var candidate = ExtremumKey(step, state, element);
@@ -24,21 +25,39 @@ internal sealed partial class PageCalls
                 continue;
             }
 
-            var comparison = selected is null ? null : CompareKeys(call, state, comparer, candidate, key);
             var value = byKey ? element : candidate;
-            if (selected is null || IsBetter(comparison, minimum))
+            if (selected is null)
             {
                 selected = value;
                 key = candidate;
             }
-            else if (comparison is null)
+            else
             {
-                selected = (call, PageState.MergeValues([selected.Value.Value, value.Value]));
-                key = default;
+                var comparison = CompareKeys(call, state, comparer, candidate, key);
+                var better = IsBetter(comparison, minimum);
+                (selected, key) = ChooseExtremum((selected.Value, key), (value, candidate), better, state.MaySkip, mayBeEmpty || comparison is null);
             }
+
+            mayBeEmpty &= state.MaySkip;
         }
 
         state.Select(call, selected?.Value);
+    }
+
+    private static (Element Value, Element Key) ChooseExtremum((Element Value, Element Key) current, (Element Value, Element Key) candidate,
+        bool better, bool optional, bool uncertain)
+    {
+        if (better && !optional)
+        {
+            return candidate;
+        }
+
+        if (better || uncertain)
+        {
+            return ((null, PageState.MergeValues([current.Value.Value, candidate.Value.Value])), default);
+        }
+
+        return current;
     }
 
     private static bool IsBetter(int? comparison, bool minimum)

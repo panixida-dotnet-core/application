@@ -62,4 +62,32 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Optional elements leave room for a later extremum even when all comparisons tie")]
+    [InlineData("input.Where(_ => flag).Concat(replacement).Min(tie)", 1)]
+    [InlineData("input.Where(_ => flag).Concat(replacement).Max(tie)", 1)]
+    [InlineData("input.Where(_ => flag).Concat(input).Min(tie)", 0)]
+    [InlineData("input.Concat(replacement.Where(_ => flag)).Min(tie)", 0)]
+    [InlineData("input.Concat(replacement.Where(_ => flag)).Max(greater)", 1)]
+    [InlineData("replacement.Concat(input.Where(_ => flag)).Max(greater)", 1)]
+    [InlineData("replacement.Where(_ => flag).Concat(input).Max(greater)", 0)]
+    public async Task Analyze_WhenSelectingFromOptionalElements_MergesPossibleWinners(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var input = new[] { sortingParameters };
+                    var replacement = new[] { SortingParameters.None };
+                    var tie = System.Collections.Generic.Comparer<SortingParameters>.Create((a, b) => 0);
+                    var greater = System.Collections.Generic.Comparer<SortingParameters>.Create((a, b) => 1);
+                    sortingParameters = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

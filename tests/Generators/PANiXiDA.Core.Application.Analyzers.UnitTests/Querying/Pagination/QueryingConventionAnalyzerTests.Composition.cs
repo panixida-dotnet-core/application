@@ -706,4 +706,41 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Single stops at the second match and disposes its enumerator")]
+    [InlineData("Values().Single()", 0)]
+    [InlineData("Values().SingleOrDefault()", 0)]
+    [InlineData("Values().Single(x => true)", 0)]
+    [InlineData("Values().SingleOrDefault(x => x != 0)", 1)]
+    [InlineData("Values().Single(x => x == 1)", 1)]
+    [InlineData("WithDisposal().Single()", 1)]
+    [InlineData("Values().Single(x => flag)", 1)]
+    public async Task Analyze_WhenFindingASecondMatch_DoesNotReadPastTheFailure(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    System.Collections.Generic.IEnumerable<int> Values()
+                    {
+                        yield return 0;
+                        yield return 1;
+                        sortingParameters = SortingParameters.None;
+                        yield return 2;
+                    }
+                    System.Collections.Generic.IEnumerable<int> WithDisposal()
+                    {
+                        try { yield return 0; yield return 1; }
+                        finally { sortingParameters = SortingParameters.None; }
+                    }
+                    try { _ = {{statement}}; }
+                    catch (InvalidOperationException) { }
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

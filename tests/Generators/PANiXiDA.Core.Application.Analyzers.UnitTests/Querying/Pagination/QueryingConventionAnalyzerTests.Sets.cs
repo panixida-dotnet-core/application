@@ -60,4 +60,27 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Unknown equality keeps both possible intersection outcomes")]
+    [InlineData("comparer", 1)]
+    [InlineData("external", 1)]
+    [InlineData("StringComparer.Ordinal", 0)]
+    [InlineData("StringComparer.OrdinalIgnoreCase", 1)]
+    public async Task Analyze_WhenIntersectingWithAnUnknownComparer_ConsidersPossibleMatches(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, System.Collections.Generic.IEqualityComparer<string> external)
+                {
+                    var comparer = StringComparer.OrdinalIgnoreCase;
+                    _ = new[] { "A" }.Intersect(new[] { "a" }, {{statement}})
+                        .Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

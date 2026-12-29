@@ -52,6 +52,12 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal int Block { get; } = position.Block;
     internal int Offset { get; } = position.Offset;
     internal bool ShortCircuit { get; } = terminal?.ShortCircuit ?? false;
+    internal int MatchLimit => Cursor.TargetMethod.Name switch
+    {
+        nameof(Enumerable.Single) or nameof(Enumerable.SingleOrDefault) => 2,
+        _ => ShortCircuit ? 1 : int.MaxValue
+    };
+
     internal object? Predicate { get; } = terminal?.Predicate;
     internal int Order { get; } = terminal?.Order ?? 0;
     internal PageConsumption Consumption { get; } = consumption;

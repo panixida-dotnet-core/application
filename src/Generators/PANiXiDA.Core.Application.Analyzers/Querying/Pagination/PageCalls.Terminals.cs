@@ -50,6 +50,7 @@ internal sealed partial class PageCalls
         var selected = caller.Element(fallback?.Value);
         var hasSelection = call.TargetMethod.Name is nameof(Enumerable.FirstOrDefault) or nameof(Enumerable.LastOrDefault)
             or nameof(Enumerable.SingleOrDefault);
+        var remaining = step.MatchLimit;
         var values = new List<ImmutableHashSet<object>?>();
         var index = IndexArgument(call);
         if (index?.ConstantValue.Value is int and < 0)
@@ -71,7 +72,7 @@ internal sealed partial class PageCalls
             }
 
             values.Add(element.Value);
-            if (step.ShortCircuit && match == true && !state.MaySkip)
+            if (match == true && !state.MaySkip && --remaining == 0)
             {
                 break;
             }

@@ -207,7 +207,7 @@ internal sealed partial class PageCalls
             return false;
         }
 
-        if (counts.ContainsKey((call, call)))
+        if (state.MaySkip || counts.ContainsKey((call, call)))
         {
             return null;
         }
