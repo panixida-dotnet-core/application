@@ -14,6 +14,7 @@ internal sealed partial class PageCalls
         var selectors = caller.Selectors(call).ToArray();
         var seed = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "seed");
         var started = seed is not null;
+        var mayBeEmpty = !started;
         var accumulated = caller.Element(seed?.Value);
         foreach (var element in Compose(steps, state))
         {
@@ -21,12 +22,20 @@ internal sealed partial class PageCalls
             {
                 accumulated = element.Value;
                 started = true;
+                mayBeEmpty = state.MaySkip;
                 continue;
             }
 
             state.RecordValue(call, accumulated);
             Callback(selectors[0], call, state, call, element);
-            accumulated = state.Element(call);
+            var next = state.Element(call);
+            if (mayBeEmpty)
+            {
+                next = PageState.MergeValues([element.Value, next]);
+            }
+
+            accumulated = state.MaySkip ? PageState.MergeValues([accumulated, next]) : next;
+            mayBeEmpty &= state.MaySkip;
         }
 
         if (selectors.Length > 1)

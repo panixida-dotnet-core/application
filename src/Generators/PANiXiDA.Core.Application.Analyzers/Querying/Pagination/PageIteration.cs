@@ -35,6 +35,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal const int Buffered = -1;
     internal const string MinBy = "MinBy";
     internal const string MaxBy = "MaxBy";
+    internal const string DistinctBy = "DistinctBy";
     internal const string OrderAscending = "Order";
     internal const string OrderDescending = "OrderDescending";
 

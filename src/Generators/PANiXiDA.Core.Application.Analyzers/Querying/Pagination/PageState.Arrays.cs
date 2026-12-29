@@ -17,11 +17,11 @@ internal sealed partial class PageState
 
     private const int MaximumTrackedLength = 4096;
 
-    private IEnumerable<Origins?> InitialValues(IArrayCreationOperation array)
+    private Origins AllocateArray(IArrayCreationOperation array)
     {
         if (array.Initializer is { } initializer)
         {
-            return initializer.ElementValues.Select(StoreValue);
+            return Allocate(array, initializer.ElementValues.Select(StoreValue));
         }
 
         var length = 1;
@@ -29,13 +29,14 @@ internal sealed partial class PageState
         {
             if (size.ConstantValue.Value is not int count)
             {
-                return [];
+                var empty = Allocate(size, []);
+                return empty.Union(Allocate(array, [null, null]));
             }
 
             length = (int)Math.Min(MaximumTrackedLength, (long)length * count);
         }
 
-        return Enumerable.Repeat<Origins?>(null, length);
+        return Allocate(array, Enumerable.Repeat<Origins?>(null, length));
     }
 
     private void Expand(ISpreadOperation spread, PageCalls calls)

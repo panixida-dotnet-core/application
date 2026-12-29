@@ -336,7 +336,7 @@ internal sealed partial class PageState
         return value switch
         {
             ISimpleAssignmentOperation assignment => Origin(assignment.Value),
-            IArrayCreationOperation array => Allocate(array, InitialValues(array)),
+            IArrayCreationOperation array => AllocateArray(array),
             ICollectionExpressionOperation collection => Allocate(collection, collection.Elements.SelectMany(CollectionItems)),
             IArrayElementReferenceOperation { Indices.Length: 1 } element when element.Indices[0].ConstantValue.Value is int index
                 => tuples.Get(ArrayContents(Origin(element.ArrayReference)), index),

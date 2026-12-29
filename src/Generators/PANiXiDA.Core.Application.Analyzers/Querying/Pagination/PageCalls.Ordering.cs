@@ -116,6 +116,13 @@ internal sealed partial class PageCalls
         return Enumerable.Repeat<Element>((stage.Call, value), group.Indices.Length);
     }
 
+    private static IOperation? SelectorKey(object selector, IOperation? expression, IOperation? element)
+    {
+        return expression is IParameterReferenceOperation parameter && PageDelegates.InvocationList(selector).Any(target =>
+            SymbolEqualityComparer.Default.Equals(target.Method, parameter.Parameter.ContainingSymbol))
+            ? element : expression;
+    }
+
     private Optional<object?>[] Keys(Stage stage, PageState state, List<Element> elements)
     {
         if (stage.Predicate is null)
@@ -127,10 +134,7 @@ internal sealed partial class PageCalls
         foreach (var element in elements)
         {
             var expression = Callback(stage.Predicate, stage.Call, state, Restore(state, element));
-            var key = expression is IParameterReferenceOperation parameter
-                && PageDelegates.InvocationList(stage.Predicate).Any(target =>
-                    SymbolEqualityComparer.Default.Equals(target.Method, parameter.Parameter.ContainingSymbol))
-                ? element.Item : expression;
+            var key = SelectorKey(stage.Predicate, expression, element.Item);
             keys.Add(key?.ConstantValue ?? default);
         }
 

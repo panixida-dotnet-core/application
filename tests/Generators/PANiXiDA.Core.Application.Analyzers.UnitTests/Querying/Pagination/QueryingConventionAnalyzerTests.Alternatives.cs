@@ -301,4 +301,29 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "An optional reduction preserves the accumulator when the element is absent")]
+    [InlineData("input.Where(_ => flag).Aggregate(SortingParameters.None, (acc, value) => value)", 1)]
+    [InlineData("input.Where(_ => flag).Aggregate(sortingParameters, (acc, value) => value)", 0)]
+    [InlineData("replacement.Where(_ => flag).Aggregate(sortingParameters, (acc, value) => value)", 1)]
+    [InlineData("input.Where(_ => flag).Concat(replacement).Aggregate((acc, value) => acc)", 1)]
+    [InlineData("input.Concat(replacement.Where(_ => flag)).Aggregate((acc, value) => acc)", 0)]
+    [InlineData("replacement.Where(_ => flag).Concat(input).Aggregate((acc, value) => value)", 0)]
+    public async Task Analyze_WhenReducingOptionalInputs_RetainsTheSkippedValue(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var input = new[] { sortingParameters };
+                    var replacement = new[] { SortingParameters.None };
+                    sortingParameters = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

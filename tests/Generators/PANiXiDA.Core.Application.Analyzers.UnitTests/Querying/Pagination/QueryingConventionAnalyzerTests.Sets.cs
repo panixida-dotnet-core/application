@@ -83,4 +83,53 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "An optional key cannot establish membership in the second operand")]
+    [InlineData("input.Except(optional)", 1)]
+    [InlineData("input.Except(input.Concat(optional))", 0)]
+    [InlineData("input.Except(optional.Concat(input))", 0)]
+    [InlineData("input.Intersect(optional)", 1)]
+    [InlineData("input.Except(optional.Concat(new[] { 1 }))", 1)]
+    [InlineData("input.Intersect(optional.Concat(new[] { 1 }))", 1)]
+    public async Task Analyze_WhenBuildingAFilteredSet_KeepsPossibleMembership(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var input = new[] { 0 };
+                    var optional = input.Where(_ => flag);
+                    _ = {{statement}}.Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "DistinctBy keeps the first element for each projected key")]
+    [InlineData("new[] { 0, 1 }.DistinctBy(_ => 0)", 0)]
+    [InlineData("new[] { 0, 1 }.DistinctBy(x => x)", 1)]
+    [InlineData("new[] { 0, 0 }.DistinctBy(x => x)", 0)]
+    [InlineData("new[] { \"A\", \"a\" }.DistinctBy(x => x, StringComparer.OrdinalIgnoreCase)", 0)]
+    [InlineData("new[] { \"A\", \"a\" }.DistinctBy(x => x, StringComparer.Ordinal)", 1)]
+    [InlineData("new[] { 1, 2 }.DistinctBy(x => x.ToString())", 1)]
+    [InlineData("new[] { 0, 0 }.DistinctBy(x => { sortingParameters = SortingParameters.None; return 0; })", 1)]
+    public async Task Analyze_WhenDeduplicatingSelectedKeys_EmitsTheOriginalValues(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    _ = {{statement}}.Skip(1).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

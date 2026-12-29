@@ -185,12 +185,7 @@ internal sealed partial class PageCalls
 
         if (operand == PageSet.Fallback)
         {
-            if (!counts.TryGetValue((call, null), out var seen))
-            {
-                return true;
-            }
-
-            return seen > 0 ? false : null;
+            return UseFallback(call, counts);
         }
 
         var building = operand is PageSet.Exclusions or PageSet.Matches;
@@ -203,11 +198,18 @@ internal sealed partial class PageCalls
         var key = (call, DistinctKey(call, item.ConstantValue.Value, state));
         if (building)
         {
-            counts[key] = 1;
+            counts.TryGetValue(key, out var prior);
+            counts[key] = state.MaySkip ? prior : 1;
             return false;
         }
 
-        if (state.MaySkip || counts.ContainsKey((call, call)))
+        return MatchKey(operand, call, item, state, counts, key);
+    }
+
+    private static bool? MatchKey(PageSet operand, IInvocationOperation call, IOperation item, PageState state, Positions counts,
+        (IInvocationOperation Call, object? Key) key)
+    {
+        if (state.MaySkip || counts.ContainsKey((call, call)) || counts.TryGetValue(key, out var membership) && membership == 0)
         {
             return null;
         }
@@ -218,6 +220,16 @@ internal sealed partial class PageCalls
         }
 
         return !Duplicate(call, item, counts, state);
+    }
+
+    private static bool? UseFallback(IInvocationOperation call, Positions counts)
+    {
+        if (!counts.TryGetValue((call, null), out var seen))
+        {
+            return true;
+        }
+
+        return seen > 0 ? false : null;
     }
 
     private bool? ApplyFilter(object? predicate, IInvocationOperation call, int? count, PageState state, ref IOperation? item,
@@ -259,9 +271,10 @@ internal sealed partial class PageCalls
         exhausted = false;
         foreach (var (call, predicate, count, _) in stages)
         {
-            if (call.TargetMethod.Name == nameof(Enumerable.Distinct))
+            if (call.TargetMethod.Name is nameof(Enumerable.Distinct) or PageIteration.DistinctBy)
             {
-                if (Duplicate(call, item, counts, state))
+                var key = predicate is null ? item : SelectorKey(predicate, Callback(predicate, call, state, item), item);
+                if (Duplicate(call, key, counts, state))
                 {
                     return false;
                 }

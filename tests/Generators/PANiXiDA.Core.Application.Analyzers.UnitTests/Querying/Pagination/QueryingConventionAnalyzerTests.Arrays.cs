@@ -293,4 +293,29 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "An unknown array length permits both empty and nonempty enumeration")]
+    [InlineData("array.Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
+    [InlineData("array.Select(x => { sortingParameters = SortingParameters.None; return x; }).Skip(1).ToArray();", 1)]
+    [InlineData("array.Skip(1).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
+    [InlineData("sortingParameters = SortingParameters.None; array.Select(x => { sortingParameters = saved; return x; }).ToArray();", 1)]
+    [InlineData("new int[0].Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 0)]
+    [InlineData("new int[1].Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
+    public async Task Analyze_WhenConsumingARuntimeSizedArray_MergesPossibleLengths(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int length)
+                {
+                    var saved = sortingParameters;
+                    var array = new int[length];
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
