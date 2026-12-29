@@ -44,12 +44,18 @@ internal sealed partial class PageState
 
     private bool BindReference(ISimpleAssignmentOperation assignment)
     {
-        if (Slot(assignment.Value) is not { } source)
+        if (Slot(assignment.Target) is not { } target)
         {
             return false;
         }
 
-        bindings[Slot(assignment.Target)!] = bindings.TryGetValue(source, out var resolved)
+        if (Slot(assignment.Value) is not { } source)
+        {
+            bindings.Remove(target);
+            return false;
+        }
+
+        bindings[target] = bindings.TryGetValue(source, out var resolved)
             ? resolved : Origins.Empty.Add(source);
         return true;
     }

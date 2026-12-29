@@ -10,9 +10,15 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("var copy = sortingParameters; ref var sort = ref copy; sort = SortingParameters.None;", "copy", 1)]
     [InlineData("var copy = sortingParameters; ref var sort = ref copy; sort = ref sortingParameters; sort = SortingParameters.None;", "copy", 0)]
     [InlineData("var values = new[] { SortingParameters.None }; ref var sort = ref values[0];", "sort", 1)]
+    [InlineData("ref var sort = ref sortingParameters; var values = new[] { SortingParameters.None }; sort = ref values[0];", "sortingParameters", 0)]
+    [InlineData("scoped Holder holder = default; holder.Sort = ref sortingParameters;", "sortingParameters", 0)]
     public async Task Analyze_WhenRefLocalsAreUpdated_TracksStorage(string statement, string sort, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public ref struct Holder
+            {
+                public ref SortingParameters Sort;
+            }
             public class Mapper
             {
                 public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
