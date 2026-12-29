@@ -22,6 +22,8 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     (int Block, int Offset) position, PageConsumption consumption, (int Order, bool ShortCircuit, object? Predicate)? terminal = null, object? pipeline = null)
 {
     internal const int Buffered = -1;
+    internal const string OrderAscending = "Order";
+    internal const string OrderDescending = "OrderDescending";
     internal IMethodSymbol Method { get; } = method;
     internal IInvocationOperation Factory { get; } = factory;
     internal IInvocationOperation Cursor { get; } = cursor;
@@ -76,7 +78,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal static bool Buffers(IInvocationOperation call)
     {
         return call.TargetMethod.Name is nameof(Enumerable.Reverse) or nameof(Enumerable.OrderBy) or nameof(Enumerable.OrderByDescending)
-            || Secondary(call);
+            or OrderAscending or OrderDescending || Secondary(call);
     }
 
     internal static bool Secondary(IInvocationOperation call)

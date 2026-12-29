@@ -539,4 +539,51 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Ordering elements without a key selector controls downstream short circuits")]
+    [InlineData("new[] { 1, 0 }.Order()", 0)]
+    [InlineData("new[] { 0, 1 }.OrderDescending()", 1)]
+    [InlineData("new[] { 1, 0 }.OrderDescending(System.Collections.Generic.Comparer<int>.Create((a, b) => b.CompareTo(a)))", 0)]
+    [InlineData("new[] { 0, 1 }.Order().ThenByDescending(x => x)", 0)]
+    public async Task Analyze_WhenOrderingByElement_UsesTheElementAsTheKey(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    {{statement}}
+                        .TakeWhile(x => x != 0)
+                        .Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "OfType accepts boxed values and compatible base types without promoting numbers")]
+    [InlineData("new[] { 1 }.OfType<ValueType>()", 1)]
+    [InlineData("new object[] { 1 }.OfType<IComparable>()", 1)]
+    [InlineData("new[] { 1 }.OfType<long>()", 0)]
+    [InlineData("new[] { 1 }.OfType<int?>()", 1)]
+    [InlineData("new[] { \"text\" }.OfType<object>()", 1)]
+    [InlineData("new[] { DayOfWeek.Friday }.OfType<Enum>()", 1)]
+    [InlineData("new[] { new System.IO.MemoryStream() }.OfType<System.IO.Stream>()", 1)]
+    public async Task Analyze_WhenFilteringByType_UsesRuntimeCompatibility(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    {{statement}}.Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

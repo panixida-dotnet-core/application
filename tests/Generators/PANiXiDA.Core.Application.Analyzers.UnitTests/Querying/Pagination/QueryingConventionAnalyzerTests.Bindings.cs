@@ -242,4 +242,27 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Rebinding a ref parameter to its own storage preserves its value and terminates")]
+    [InlineData("sortingParameters = ref alias;", 0)]
+    [InlineData("sortingParameters = ref sortingParameters;", 0)]
+    [InlineData("sortingParameters = ref alias; alias = SortingParameters.None;", 1)]
+    [InlineData("sortingParameters = SortingParameters.None; ref var other = ref alias; sortingParameters = ref other;", 1)]
+    [InlineData("sortingParameters = ref alias; sortingParameters = SortingParameters.None;", 1)]
+    public async Task Analyze_WhenRebindingARefParameter_ReadsUnderlyingStorage(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, ref SortingParameters sortingParameters)
+                {
+                    ref var alias = ref sortingParameters;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

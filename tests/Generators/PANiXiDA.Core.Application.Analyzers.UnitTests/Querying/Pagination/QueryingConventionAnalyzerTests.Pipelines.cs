@@ -180,4 +180,31 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Conditional filters preserve the path that skips a downstream write")]
+    [InlineData("values.Where(x => flag).Select(x => { sortingParameters = saved; return x; }).ToArray();", 1)]
+    [InlineData("values.Where(x => true).Select(x => { sortingParameters = saved; return x; }).ToArray();", 0)]
+    [InlineData("values.Where(x => flag).Select(x => { sortingParameters = saved; return x; }).ToList();", 1)]
+    [InlineData("values.Where(x => { sortingParameters = saved; return flag; }).Select(x => x).ToArray();", 0)]
+    [InlineData("values.Where(x => flag).Select(x => { sortingParameters = saved; return x; }).GetEnumerator().MoveNext();", 1)]
+    [InlineData("values.Where(x => flag).Select(x => { sortingParameters = saved; return x; }).Any();", 1)]
+    [InlineData("values.Where(x => flag).Select(x => { sortingParameters = saved; return x; }).ToArray(); sortingParameters = saved;", 0)]
+    public async Task Analyze_WhenSkippingAnUncertainElement_MergesTheRejectedState(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var saved = sortingParameters;
+                    sortingParameters = SortingParameters.None;
+                    var values = new[] { 0 };
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

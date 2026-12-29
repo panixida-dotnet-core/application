@@ -165,8 +165,19 @@ internal sealed partial class PageCalls
             var accepted = Filter([stage], state, ref item, counts, out var exhausted);
             if (accepted != false)
             {
+                var skipped = accepted is null ? state.Copy() : null;
                 state.MaySkip |= accepted is null;
-                yield return (item, state.Element(item));
+                try
+                {
+                    yield return (item, state.Element(item));
+                }
+                finally
+                {
+                    if (skipped is not null)
+                    {
+                        state.Merge(skipped);
+                    }
+                }
             }
 
             if (exhausted)

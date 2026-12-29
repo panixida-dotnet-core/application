@@ -11,7 +11,7 @@ internal sealed partial class PageCalls
 {
     private IEnumerable<Element> Order(Stage stage, IEnumerable<Stage> secondary, PageState state, List<Element> elements)
     {
-        if (stage.Predicate is null)
+        if (stage.Call.TargetMethod.Name == nameof(Enumerable.Reverse))
         {
             elements.Reverse();
             return elements;
@@ -21,7 +21,8 @@ internal sealed partial class PageCalls
         foreach (var level in secondary.Prepend(stage))
         {
             var keys = Keys(level, state, elements);
-            var descending = level.Call.TargetMethod.Name is nameof(Enumerable.OrderByDescending) or nameof(Enumerable.ThenByDescending);
+            var descending = level.Call.TargetMethod.Name is PageIteration.OrderDescending or nameof(Enumerable.OrderByDescending)
+                or nameof(Enumerable.ThenByDescending);
             var reverse = ReverseComparison(level.Call, state, elements);
             groups = [.. groups.SelectMany(group => Partition(group, descending ^ reverse, keys))];
         }
@@ -117,10 +118,15 @@ internal sealed partial class PageCalls
 
     private Optional<object?>[] Keys(Stage stage, PageState state, List<Element> elements)
     {
+        if (stage.Predicate is null)
+        {
+            return [.. elements.Select(element => element.Item?.ConstantValue ?? default)];
+        }
+
         var keys = new List<Optional<object?>>();
         foreach (var element in elements)
         {
-            var expression = Callback(stage.Predicate!, stage.Call, state, Restore(state, element));
+            var expression = Callback(stage.Predicate, stage.Call, state, Restore(state, element));
             var key = expression is IParameterReferenceOperation ? element.Item : expression;
             keys.Add(key?.ConstantValue ?? default);
         }

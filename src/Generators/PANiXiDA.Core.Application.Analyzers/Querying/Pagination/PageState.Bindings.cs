@@ -79,22 +79,23 @@ internal sealed partial class PageState
 
     private bool BindStorage(ISymbol target, IOperation value, PageState? caller = null)
     {
+        Origins targets;
         if (Slot(value) is { } source)
         {
-            bindings[target] = bindings.TryGetValue(source, out var resolved)
+            targets = bindings.TryGetValue(source, out var resolved)
                 ? resolved : Origins.Empty.Add(source);
         }
         else if (value is IInvocationOperation call && (caller ?? this).returnedStorage.TryGetValue(call, out var storage))
         {
-            bindings[target] = storage;
+            targets = storage;
         }
         else if (value is IArrayElementReferenceOperation element)
         {
-            bindings[target] = ArraySlots(element);
+            targets = ArraySlots(element);
         }
         else if (value is IFieldReferenceOperation { Field.ContainingType.IsTupleType: true })
         {
-            bindings[target] = Origins.Empty.Add(value);
+            targets = Origins.Empty.Add(value);
         }
         else
         {
@@ -102,7 +103,12 @@ internal sealed partial class PageState
             return false;
         }
 
-        symbols.Remove(target);
+        if (!targets.Contains(target))
+        {
+            bindings[target] = targets;
+            symbols.Remove(target);
+        }
+
         return true;
     }
 
@@ -128,7 +134,7 @@ internal sealed partial class PageState
         {
             var value = storage switch
             {
-                ISymbol symbolStorage => ReadSlot(symbolStorage),
+                ISymbol symbolStorage => symbols.TryGetValue(symbolStorage, out var original) ? original : null,
                 IFieldReferenceOperation field => Origin(field),
                 _ => ReadArraySlot(((Allocation, int?))storage)
             };

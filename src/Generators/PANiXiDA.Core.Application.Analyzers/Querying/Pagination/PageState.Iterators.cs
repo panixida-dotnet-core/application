@@ -63,6 +63,31 @@ internal sealed partial class PageState
 
     internal bool MaySkip { get; set; }
 
+    internal bool? MatchesType(IOperation? item, ITypeSymbol target)
+    {
+        while (item is IConversionOperation conversion)
+        {
+            item = conversion.Operand;
+        }
+
+        if (item?.ConstantValue is { HasValue: true, Value: null })
+        {
+            return false;
+        }
+
+        if (item?.Type is not { } type)
+        {
+            return null;
+        }
+
+        if (contracts.IsRuntimeCompatible(type, target))
+        {
+            return true;
+        }
+
+        return type.IsSealed ? false : null;
+    }
+
     internal void Materialize(IInvocationOperation call, IEnumerable<Origins?> values)
     {
         Select(call, Allocate(call, values));

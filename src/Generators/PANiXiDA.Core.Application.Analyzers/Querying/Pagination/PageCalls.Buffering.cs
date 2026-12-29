@@ -174,31 +174,6 @@ internal sealed partial class PageCalls
         return value;
     }
 
-    private static bool? MatchesType(IOperation? item, ITypeSymbol target)
-    {
-        while (item is IConversionOperation conversion)
-        {
-            item = conversion.Operand;
-        }
-
-        if (item?.ConstantValue is { HasValue: true, Value: null })
-        {
-            return false;
-        }
-
-        if (item?.Type is not { } type)
-        {
-            return null;
-        }
-
-        if (SymbolEqualityComparer.Default.Equals(type, target) || target.SpecialType == SpecialType.System_Object)
-        {
-            return true;
-        }
-
-        return type.IsSealed ? type.AllInterfaces.Contains(target, SymbolEqualityComparer.Default) : null;
-    }
-
     private bool? ApplyFilter(object? predicate, IInvocationOperation call, int? count, PageState state, ref IOperation? item,
         Positions counts, ref bool exhausted)
     {
@@ -217,8 +192,20 @@ internal sealed partial class PageCalls
 
     private bool? Filter(IEnumerable<Stage> stages, PageState state, ref IOperation? item, Positions counts, out bool exhausted)
     {
+        PageState? rejected = null;
+        var result = EvaluateStages(stages, state, ref item, counts, out exhausted, ref rejected);
+        if (rejected is not null)
+        {
+            state.Merge(rejected);
+        }
+
+        return result;
+    }
+
+    private bool? EvaluateStages(IEnumerable<Stage> stages, PageState state, ref IOperation? item, Positions counts, out bool exhausted,
+        ref PageState? rejected)
+    {
         exhausted = false;
-        var known = true;
         foreach (var (call, predicate, count, _) in stages)
         {
             if (call.TargetMethod.Name == nameof(Enumerable.Distinct))
@@ -232,7 +219,7 @@ internal sealed partial class PageCalls
             }
 
             var result = call.TargetMethod.Name == nameof(Enumerable.OfType)
-                ? MatchesType(item, call.TargetMethod.TypeArguments[0])
+                ? state.MatchesType(item, call.TargetMethod.TypeArguments[0])
                 : ApplyFilter(predicate, call, count, state, ref item, counts, ref exhausted);
             if (result == false)
             {
@@ -240,10 +227,13 @@ internal sealed partial class PageCalls
                 return false;
             }
 
-            known &= result.HasValue;
+            if (result is null)
+            {
+                Collect(ref rejected, state.Copy());
+            }
         }
 
-        return known ? true : null;
+        return rejected is null ? true : null;
     }
 
     private PageState Buffer(PageIteration step, PageState state, PageIteration[] steps, List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
