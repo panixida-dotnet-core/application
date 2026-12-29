@@ -17,10 +17,14 @@ internal sealed partial class PageState
     }
 
     private static readonly HashSet<string> ShortTerminals =
-        [nameof(Enumerable.First), nameof(Enumerable.FirstOrDefault), nameof(Enumerable.Any)];
+        [nameof(Enumerable.First), nameof(Enumerable.FirstOrDefault), nameof(Enumerable.Any), nameof(Enumerable.All)];
 
     private static readonly HashSet<string> Materializers =
-        [nameof(Enumerable.ToArray), nameof(Enumerable.ToList), nameof(Enumerable.Count), nameof(Enumerable.ToDictionary), nameof(Enumerable.Last), nameof(Enumerable.LastOrDefault)];
+        [
+            nameof(Enumerable.ToArray), nameof(Enumerable.ToList), nameof(Enumerable.ToDictionary), nameof(Enumerable.ToHashSet),
+            nameof(Enumerable.Count), nameof(Enumerable.LongCount), nameof(Enumerable.Last), nameof(Enumerable.LastOrDefault),
+            nameof(Enumerable.Single), nameof(Enumerable.SingleOrDefault)
+        ];
     private readonly Dictionary<(IInvocationOperation Source, ISymbol Slot), Origins> frames = [];
 
     private bool MergeFrames(PageState incoming)
@@ -149,7 +153,8 @@ internal sealed partial class PageState
         var predicate = Predicate(call);
         foreach (var (function, factory, _, order, pipeline) in Iterators(call.Arguments[0].Value))
         {
-            var bounded = first || pipeline is not null || name is nameof(Enumerable.Last) or nameof(Enumerable.LastOrDefault);
+            var bounded = first || pipeline is not null || predicate is not null || name is nameof(Enumerable.Last)
+                or nameof(Enumerable.LastOrDefault) or nameof(Enumerable.Single) or nameof(Enumerable.SingleOrDefault);
             yield return new PageIteration(function, factory, call, (0, 0), bounded ? PageConsumption.First : PageConsumption.Complete,
                 (order, first, predicate), pipeline);
         }
@@ -163,9 +168,8 @@ internal sealed partial class PageState
 
     private Origins? Pipeline(IInvocationOperation call)
     {
-        var limit = call.TargetMethod.Name == nameof(Enumerable.Take) && call.Arguments[1].Value.ConstantValue.Value is int count
-            ? count : int.MaxValue;
-        if (limit <= 0)
+        var limit = PageIteration.Bound(call);
+        if (limit <= 0 && call.TargetMethod.Name == nameof(Enumerable.Take))
         {
             return null;
         }

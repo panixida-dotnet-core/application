@@ -5,6 +5,8 @@ public sealed partial class QueryingConventionAnalyzerTests
     [Theory(DisplayName = "Element-returning terminals preserve the selected input instead of the enumerable")]
     [InlineData("Values().First()", 0)]
     [InlineData("Values().Reverse().First()", 1)]
+    [InlineData("Values().Reverse().Skip(1).First()", 0)]
+    [InlineData("Values().Skip(1).Single()", 1)]
     [InlineData("Values().Reverse().Last()", 0)]
     [InlineData("Values().Reverse().Select(value => value).First()", 1)]
     [InlineData("new Holder().Result", 1)]
@@ -106,6 +108,8 @@ public sealed partial class QueryingConventionAnalyzerTests
 
     [Theory(DisplayName = "Explicit and implicit cursors advance past rejected elements before exposing Current")]
     [InlineData("var e = Values().Where(value => value == 1).GetEnumerator(); e.MoveNext();", 1)]
+    [InlineData("var e = Values().Skip(1).GetEnumerator(); e.MoveNext();", 1)]
+    [InlineData("foreach (var value in Values().Skip(1)) break;", 1)]
     [InlineData("var e = Values().Reverse().GetEnumerator(); e.MoveNext();", 1)]
     [InlineData("var e = Values().OrderBy(value => value).GetEnumerator(); e.MoveNext();", 1)]
     [InlineData("var e = Values().Take(1).GetEnumerator(); e.MoveNext(); e.MoveNext();", 0)]

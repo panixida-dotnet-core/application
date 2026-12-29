@@ -202,6 +202,15 @@ public sealed partial class QueryingConventionAnalyzerTests
     }
 
     [Theory(DisplayName = "Bounded enumeration advances only as far as its limit or matching predicate")]
+    [InlineData("Skip(1).First()", 1)]
+    [InlineData("Skip(1).Any()", 1)]
+    [InlineData("Skip(0).First()", 0)]
+    [InlineData("Skip(-1).First()", 0)]
+    [InlineData("Skip(1).Take(1).ToArray()", 1)]
+    [InlineData("Take(1).Skip(1).ToArray()", 0)]
+    [InlineData("Skip(1).First(value => value == 1)", 1)]
+    [InlineData("All(value => value == 0)", 1)]
+    [InlineData("All(value => false)", 0)]
     [InlineData("Take(1).Where(value => value == 1).ToArray()", 0)]
     [InlineData("Where(value => value == 1).Take(1).ToArray()", 1)]
     [InlineData("Take(1).Where(value => value == 1).Any()", 0)]
@@ -280,6 +289,11 @@ public sealed partial class QueryingConventionAnalyzerTests
 
     [Theory(DisplayName = "Evaluated predicates and projections update captured paging inputs")]
     [InlineData("Any(value => { sortingParameters = SortingParameters.None; return true; })", 1)]
+    [InlineData("Count(value => { sortingParameters = SortingParameters.None; return true; })", 1)]
+    [InlineData("LongCount(value => { sortingParameters = SortingParameters.None; return true; })", 1)]
+    [InlineData("Count(value => true)", 0)]
+    [InlineData("Count()", 0)]
+    [InlineData("All(value => { sortingParameters = SortingParameters.None; return true; })", 1)]
     [InlineData("FirstOrDefault(value => { sortingParameters = SortingParameters.None; return false; })", 1)]
     [InlineData("First(value => { sortingParameters = saved; return true; })", 0)]
     [InlineData("Where(value => { sortingParameters = SortingParameters.None; return false; }).Any()", 1)]

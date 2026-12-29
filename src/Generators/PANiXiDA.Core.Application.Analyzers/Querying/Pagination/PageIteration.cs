@@ -31,6 +31,25 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal IEnumerable<Stage> Stages => Walk(pipeline).Reverse();
     internal IInvocationOperation? Buffer => Stages.FirstOrDefault(stage => Buffers(stage.Call)).Call;
 
+    internal static int Bound(IInvocationOperation call)
+    {
+        return call.TargetMethod.Name is nameof(Enumerable.Take) or nameof(Enumerable.Skip)
+            && call.Arguments[1].Value.ConstantValue.Value is int count ? count : int.MaxValue;
+    }
+
+    internal static bool Skip(IInvocationOperation call, int count, Dictionary<IInvocationOperation, int> counts, ref bool exhausted)
+    {
+        counts.TryGetValue(call, out var previous);
+        counts[call] = Math.Min(count, previous + 1);
+        if (call.TargetMethod.Name == nameof(Enumerable.Skip))
+        {
+            return previous < count;
+        }
+
+        exhausted |= previous + 1 >= count;
+        return false;
+    }
+
     internal static bool Buffers(IInvocationOperation call)
     {
         return call.TargetMethod.Name is nameof(Enumerable.Reverse) or nameof(Enumerable.OrderBy) or nameof(Enumerable.OrderByDescending);

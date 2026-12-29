@@ -84,15 +84,9 @@ internal sealed partial class PageCalls
                 return exhausted;
             }
 
-            if (predicate is null)
-            {
-                counts.TryGetValue(call, out var previous);
-                counts[call] = previous + 1;
-                exhausted |= previous + 1 == count;
-                continue;
-            }
-
-            var result = ApplyStage(predicate, call, state, ref item);
+            var result = predicate is null
+                ? !PageIteration.Skip(call, count, counts, ref exhausted)
+                : ApplyStage(predicate, call, state, ref item);
             if (result == false)
             {
                 return exhausted;
@@ -113,7 +107,7 @@ internal sealed partial class PageCalls
             state.Select(step.Cursor, selected);
         }
 
-        return matched;
+        return step.Cursor.TargetMethod.Name == nameof(Enumerable.All) ? !matched : matched;
     }
 
     private static bool? Stop(bool exhausted, bool shortCircuit, bool known, bool? match)

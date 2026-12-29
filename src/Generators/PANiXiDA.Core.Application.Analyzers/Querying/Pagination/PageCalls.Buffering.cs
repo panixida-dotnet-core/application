@@ -26,7 +26,8 @@ internal sealed partial class PageCalls
         var counts = state.CursorCounts(step);
         while (true)
         {
-            if (step.Stages.Any(stage => counts.TryGetValue(stage.Call, out var previous) && previous >= stage.Count))
+            if (step.Stages.Any(stage => stage.Call.TargetMethod.Name == nameof(Enumerable.Take)
+                && counts.TryGetValue(stage.Call, out var previous) && previous >= stage.Count))
             {
                 var disposal = new PageIteration(step.Method, step.Factory, step.Cursor, (current.Block, current.Offset), PageConsumption.Dispose);
                 return Run(step.Method, step.Factory, state, disposal);
@@ -52,14 +53,13 @@ internal sealed partial class PageCalls
 
     private bool Accept(PageIteration step, PageState state, ref IOperation? item, Dictionary<IInvocationOperation, int> counts)
     {
-        foreach (var (call, predicate, _, _) in step.Stages)
+        var exhausted = false;
+        foreach (var (call, predicate, count, _) in step.Stages)
         {
-            if (predicate is null)
-            {
-                counts.TryGetValue(call, out var previous);
-                counts[call] = previous + 1;
-            }
-            else if (ApplyStage(predicate, call, state, ref item) == false)
+            var rejected = predicate is null
+                ? PageIteration.Skip(call, count, counts, ref exhausted)
+                : ApplyStage(predicate, call, state, ref item) == false;
+            if (rejected)
             {
                 return false;
             }
@@ -79,7 +79,7 @@ internal sealed partial class PageCalls
 
         if (step.Consumption == PageConsumption.Advance)
         {
-            state.Buffer(step, elements.Select(element => element.Value).ToArray());
+            state.Buffer(step, [.. elements.Select(element => element.Value)]);
             return;
         }
 
@@ -119,6 +119,12 @@ internal sealed partial class PageCalls
         if (stage.Predicate is null)
         {
             counts.TryGetValue(stage.Call, out var previous);
+            if (stage.Call.TargetMethod.Name == nameof(Enumerable.Skip))
+            {
+                counts[stage.Call] = previous + elements.Count;
+                return [.. elements.Skip(stage.Count - previous)];
+            }
+
             var limited = elements.Take(stage.Count - previous).ToList();
             counts[stage.Call] = previous + limited.Count;
             return limited;
