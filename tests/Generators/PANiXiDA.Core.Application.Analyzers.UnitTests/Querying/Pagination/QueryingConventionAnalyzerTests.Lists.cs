@@ -123,6 +123,9 @@ public sealed partial class QueryingConventionAnalyzerTests
 
     [Theory(DisplayName = "Tracked lists evaluate callbacks and preserve elements that are retained")]
     [InlineData("values.RemoveAll(x => { sortingParameters = SortingParameters.None; return false; });", 1)]
+    [InlineData("var copy = new System.Collections.Generic.List<SortingParameters>(values); copy[0] = SortingParameters.None; sortingParameters = copy[0];", 1)]
+    [InlineData("values[0] = SortingParameters.None; sortingParameters = values[0];", 1)]
+    [InlineData("System.Collections.Generic.List<SortingParameters> copy = [sortingParameters]; copy[0] = SortingParameters.None; sortingParameters = copy[0];", 1)]
     [InlineData("values.RemoveAll(x => true); values.ForEach(x => sortingParameters = SortingParameters.None);", 0)]
     [InlineData("values.ForEach(x => sortingParameters = SortingParameters.None);", 1)]
     [InlineData("values.RemoveAll(x => false); sortingParameters = values.First();", 0)]

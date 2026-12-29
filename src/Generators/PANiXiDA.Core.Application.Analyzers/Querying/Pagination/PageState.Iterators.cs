@@ -264,7 +264,7 @@ internal sealed partial class PageState
             .Select(argument => PageDelegates.Callback(Origin(argument.Value), argument.Value));
     }
 
-    private Origins? Pipeline(IInvocationOperation call)
+    private Origins Pipeline(IInvocationOperation call)
     {
         var limit = PageIteration.Bound(call);
         if (limit <= 0 && call.TargetMethod.Name == nameof(Enumerable.Take))
@@ -303,7 +303,7 @@ internal sealed partial class PageState
             origins = origins.Add(new Iterator(call.TargetMethod, call, call, order, chain));
         }
 
-        return origins.IsEmpty ? null : origins;
+        return origins;
     }
 
     private Iterator[] Inputs(IInvocationOperation call, IArgumentOperation argument)
