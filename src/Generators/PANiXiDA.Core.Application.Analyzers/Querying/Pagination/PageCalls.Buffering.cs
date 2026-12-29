@@ -116,39 +116,12 @@ internal sealed partial class PageCalls
         return known ? true : null;
     }
 
-    private void Flush(PageIteration step, PageState state, List<Element> buffer, Dictionary<IInvocationOperation, int> counts, ref bool found)
+    private PageState Buffer(PageIteration step, PageState state, PageIteration[] steps, List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
     {
-        var stages = step.Stages.SkipWhile(stage => !PageIteration.Buffers(stage.Call)).ToArray();
-        var ordered = Order(stages[0], state, buffer);
-        var streaming = new List<Stage>();
-        foreach (var stage in stages.Skip(1))
-        {
-            if (PageIteration.Buffers(stage.Call))
-            {
-                ordered = Order(stage, state, [.. Transform(streaming, state, ordered, counts)]);
-                streaming.Clear();
-            }
-            else
-            {
-                streaming.Add(stage);
-            }
-        }
-
-        if (step.Consumption == PageConsumption.Advance)
-        {
-            state.Buffer(step, ordered);
-            return;
-        }
-
-        foreach (var (item, value) in Transform(streaming, state, ordered, counts))
-        {
-            var matched = TestTerminal(step, state, item, value);
-            if (step.ShortCircuit && matched == true)
-            {
-                found = true;
-                break;
-            }
-        }
+        var inputs = steps.Where(input => input.Buffer == step.Buffer).ToArray();
+        var last = step.Stages.Last(stage => PageIteration.Buffers(stage.Call));
+        state.Buffer(step, [.. Compose(inputs, state, last.Call)]);
+        return ReadBuffer(step, state, elements);
     }
 
     private List<Element> Order(Stage stage, PageState state, List<Element> elements)
@@ -169,22 +142,5 @@ internal sealed partial class PageCalls
             ? keys.OrderByDescending(pair => pair.Key)
             : keys.OrderBy(pair => pair.Key);
         return [.. ordered.Select(pair => pair.Element)];
-    }
-
-    private IEnumerable<Element> Transform(List<Stage> stages, PageState state, List<Element> elements, Dictionary<IInvocationOperation, int> counts)
-    {
-        foreach (var element in elements)
-        {
-            var item = Restore(state, element);
-            if (Filter(stages, state, ref item, counts, out var exhausted) != false)
-            {
-                yield return (item, state.Element(item));
-            }
-
-            if (exhausted)
-            {
-                yield break;
-            }
-        }
     }
 }

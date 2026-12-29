@@ -59,6 +59,13 @@ internal sealed partial class PageState
 
     internal (BasicBlock Block, int Offset, IOperation? Value)? Yielded { get; private set; }
 
+    internal bool MaySkip { get; set; }
+
+    internal void Materialize(IInvocationOperation call, IEnumerable<Origins?> values)
+    {
+        Select(call, Allocate(call, values));
+    }
+
     internal bool Suspended { get; private set; }
 
     internal void Defer(IMethodSymbol method, IInvocationOperation call)
@@ -153,10 +160,16 @@ internal sealed partial class PageState
         var predicate = Predicate(call);
         foreach (var (function, factory, _, order, pipeline) in Sources(call.Arguments[0].Value, call))
         {
-            var bounded = first || pipeline is not null || predicate is not null || name is nameof(Enumerable.Last)
-                or nameof(Enumerable.LastOrDefault) or nameof(Enumerable.Single) or nameof(Enumerable.SingleOrDefault);
-            yield return new PageIteration(function, factory, call, (0, 0), bounded ? PageConsumption.First : PageConsumption.Complete,
+            yield return new PageIteration(function, factory, call, (0, 0), PageConsumption.First,
                 (order, first, predicate), pipeline);
+        }
+    }
+
+    internal IEnumerable<PageIteration> Nested(IInvocationOperation call)
+    {
+        foreach (var (function, factory, _, order, pipeline) in Sources(call, call))
+        {
+            yield return new PageIteration(function, factory, call, (0, 0), PageConsumption.First, (order, false, null), pipeline);
         }
     }
 
@@ -204,8 +217,8 @@ internal sealed partial class PageState
     private IEnumerable<Iterator> Sources(IOperation? source, IInvocationOperation call)
     {
         var value = Origin(source);
-        var arrays = Allocations(value).Select(site => new Iterator(call.TargetMethod, call, call, 0, site));
-        return (value ?? Origins.Empty).OfType<Iterator>().Concat(arrays);
+        var allocations = Allocations(value).Select(site => new Iterator(call.TargetMethod, call, call, 0, site));
+        return (value ?? Origins.Empty).OfType<Iterator>().Concat(allocations);
     }
 
     private IEnumerable<Iterator> Iterators(IOperation? source) => (Origin(source) ?? Origins.Empty).OfType<Iterator>();

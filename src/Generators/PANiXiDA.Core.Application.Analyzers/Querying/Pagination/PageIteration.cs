@@ -29,7 +29,8 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal int Order { get; } = terminal?.Order ?? 0;
     internal PageConsumption Consumption { get; } = consumption;
     internal bool Advance => Consumption is PageConsumption.Advance or PageConsumption.First or PageConsumption.Resume;
-    internal IEnumerable<Stage> Stages => Walk(pipeline).Reverse().Where(stage => stage.Call.TargetMethod.Name != nameof(Enumerable.Concat));
+    internal IEnumerable<Stage> Pipeline => Walk(pipeline).Reverse();
+    internal IEnumerable<Stage> Stages => Pipeline.Where(stage => stage.Call.TargetMethod.Name != nameof(Enumerable.Concat));
     internal IOperation? ArraySource => (Walk(pipeline).LastOrDefault().Previous ?? pipeline) as IOperation;
     internal IInvocationOperation? Buffer => Stages.FirstOrDefault(stage => Buffers(stage.Call)).Call;
 

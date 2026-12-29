@@ -9,101 +9,37 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageCalls
 {
-    private PageState ConsumeSources(PageIteration step, PageState state, Dictionary<IInvocationOperation, int> counts,
-        Dictionary<IInvocationOperation, List<Element>> buffers, PageIteration[] steps,
-        List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements, ref bool found)
+    private void Consume(PageIteration[] steps, PageState caller)
     {
-        var site = step.Buffer;
-        if (site is null)
+        var step = steps[0];
+        var call = step.Cursor;
+        var state = caller.Copy();
+        var fallback = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "defaultValue");
+        state.Select(call, caller.Element(fallback?.Value));
+        var values = new List<ImmutableHashSet<object>?>();
+        PageState? possible = null;
+        foreach (var element in Compose(steps, state))
         {
-            return Consume(step, state, counts, [], ref found);
-        }
-
-        if (!buffers.TryGetValue(site, out var buffer))
-        {
-            buffer = [];
-            buffers.Add(site, buffer);
-        }
-
-        var result = Consume(step, state, counts, buffer, ref found);
-        if (!steps.Any(next => next.Order > step.Order && next.Buffer == site))
-        {
-            Flush(step, result, buffer, counts, ref found);
-            if (step.Consumption == PageConsumption.Advance)
+            var match = TestTerminal(step, state, Restore(state, element), element.Value);
+            values.Add(element.Value);
+            if (step.ShortCircuit && match == true && !state.MaySkip)
             {
-                return ReadBuffer(step, result, elements);
-            }
-        }
-
-        return result;
-    }
-
-    private PageState Consume(PageIteration step, PageState state, Dictionary<IInvocationOperation, int> counts, List<Element> buffer, ref bool found)
-    {
-        if (step.ArraySource is { } allocation)
-        {
-            var currentArray = state.Copy();
-            foreach (var element in currentArray.ArrayItems(allocation))
-            {
-                if (SelectElement(step, currentArray, Restore(currentArray, element), counts, buffer) == true)
-                {
-                    found = true;
-                    break;
-                }
-            }
-
-            return currentArray;
-        }
-
-        var visited = new HashSet<(int Block, int Offset)>();
-        PageState? exit = null;
-        var current = step;
-        while (true)
-        {
-            state = Run(current.Method, current.Factory, state, current);
-            if (state.Yielded is not { } item)
-            {
-                Collect(ref exit, state);
                 break;
             }
 
-            var match = SelectElement(step, state, item.Value, counts, buffer);
-            var stop = match == true || !visited.Add((item.Block.Ordinal, item.Offset));
-            if (stop || match is null)
+            if (step.ShortCircuit && (match is null || state.MaySkip))
             {
-                var disposed = DisposeIterator(functions[step.Method], state.Copy(), step, item.Block);
-                Collect(ref exit, disposed);
+                Collect(ref possible, state.Copy());
             }
-
-            if (stop)
-            {
-                found = true;
-                break;
-            }
-
-            current = new PageIteration(step.Method, step.Factory, step.Cursor, (item.Block.Ordinal, item.Offset), PageConsumption.Advance);
         }
 
-        return exit!;
-    }
-
-    private bool? SelectElement(PageIteration step, PageState state, IOperation? item, Dictionary<IInvocationOperation, int> counts, List<Element> buffer)
-    {
-        var streaming = step.Stages.TakeWhile(stage => !PageIteration.Buffers(stage.Call));
-        var accepted = Filter(streaming, state, ref item, counts, out var exhausted);
-        if (accepted == false)
+        if (call.TargetMethod.Name is nameof(Enumerable.ToArray) or nameof(Enumerable.ToList))
         {
-            return exhausted;
+            state.Materialize(call, values);
         }
 
-        if (step.Buffer is not null)
-        {
-            buffer.Add((item, state.Element(item)));
-            return exhausted;
-        }
-
-        var match = TestTerminal(step, state, item, state.Element(item));
-        return Stop(exhausted, step.ShortCircuit, accepted.HasValue, match);
+        Collect(ref possible, state);
+        caller.Complete(call, possible!);
     }
 
     private bool? TestTerminal(PageIteration step, PageState state, IOperation? item, ImmutableHashSet<object>? selected)
@@ -123,16 +59,6 @@ internal sealed partial class PageCalls
         }
 
         return step.Cursor.TargetMethod.Name == nameof(Enumerable.All) ? !matched : matched;
-    }
-
-    private static bool? Stop(bool exhausted, bool shortCircuit, bool known, bool? match)
-    {
-        if (exhausted || !shortCircuit)
-        {
-            return exhausted;
-        }
-
-        return known ? match : null;
     }
 
     private bool? ApplyStage(object predicate, IInvocationOperation call, PageState state, ref IOperation? item,
@@ -198,6 +124,13 @@ internal sealed partial class PageCalls
 
         var initial = state.Capture();
         initial.BindElement(predicate, element.Value);
+        if (IsIterator(body))
+        {
+            initial.Defer(predicate, call);
+            state.Complete(call, initial);
+            return null;
+        }
+
         capture?.Enter(predicate, initial);
         var result = Execute(predicate, body, initial, state, call, null);
         state.Complete(call, result);

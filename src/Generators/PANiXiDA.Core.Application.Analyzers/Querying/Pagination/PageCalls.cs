@@ -4,8 +4,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
-using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
-
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToken cancellationToken, PageCapture? capture = null)
@@ -18,7 +16,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
     {
         if (call.TargetMethod.MethodKind is not (MethodKind.LocalFunction or MethodKind.DelegateInvoke))
         {
-            if (call.TargetMethod.Name is nameof(Task.Wait) or "GetResult")
+            if (WaitsForCompletion(call))
             {
                 Await(call, call.Instance, state);
             }
@@ -56,15 +54,35 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
         return true;
     }
 
+    private static bool WaitsForCompletion(IInvocationOperation call)
+    {
+        if (call.TargetMethod.Name != nameof(Task.Wait))
+        {
+            return call.TargetMethod.Name == "GetResult";
+        }
+
+        var timeout = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name is "millisecondsTimeout" or "timeout");
+        return timeout is null || timeout.Value.ConstantValue.Value is Timeout.Infinite
+            || timeout.Value is IFieldReferenceOperation { Field.Name: nameof(Timeout.InfiniteTimeSpan) };
+    }
+
     private void Enumerate(IInvocationOperation call, PageState state)
     {
-        var counts = new Dictionary<IInvocationOperation, int>();
         var steps = state.Enumerated(call).OrderBy(step => step.Order).ToArray();
-        var buffers = new Dictionary<IInvocationOperation, List<Element>>();
+        if (steps.Length == 0)
+        {
+            return;
+        }
+
+        if (steps[0].Consumption == PageConsumption.First)
+        {
+            Consume(steps, state);
+            return;
+        }
+
         foreach (var group in steps.GroupBy(step => step.Order))
         {
             PageState? advanced = null;
-            var found = false;
             var elements = new List<(PageIteration Step, ImmutableHashSet<object>? Value)>();
             foreach (var step in group)
             {
@@ -73,8 +91,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
                     _ when step.Block == PageIteration.Buffered => ReadBuffer(step, state.Copy(), elements),
                     PageConsumption.Dispose when step.ArraySource is not null => state.Copy(),
                     PageConsumption.Advance when step.ArraySource is not null && step.Buffer is null => AdvanceArray(step, state.Copy(), elements),
-                    PageConsumption.First => ConsumeSources(step, state, counts, buffers, steps, elements, ref found),
-                    PageConsumption.Advance when step.Buffer is not null => ConsumeSources(step, state, counts, buffers, steps, elements, ref found),
+                    PageConsumption.Advance when step.Buffer is not null => Buffer(step, state.Copy(), steps, elements),
                     PageConsumption.Advance => Advance(call, step, state, elements),
                     _ => Run(step.Method, step.Factory, state, step)
                 };
@@ -85,7 +102,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
             state.Complete(call, advanced!);
             state.SetCurrent(elements);
 
-            if (found || elements.Count > 0)
+            if (elements.Count > 0)
             {
                 break;
             }
@@ -248,7 +265,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
             var root = graph;
             while (root.Parent is { } parent)
             {
-                root = root.Parent;
+                root = parent;
             }
 
             Index(root);

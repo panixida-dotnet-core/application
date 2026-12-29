@@ -1,0 +1,170 @@
+using Microsoft.CodeAnalysis.Operations;
+
+using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
+using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int Count, object? Previous);
+
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+
+internal sealed partial class PageCalls
+{
+    private readonly HashSet<IInvocationOperation> expanding = [];
+
+    private IEnumerable<Element> Compose(PageIteration[] steps, PageState state, IInvocationOperation? until = null)
+    {
+        var pending = new Dictionary<IInvocationOperation, IEnumerable<Element>>();
+        foreach (var step in steps)
+        {
+            var stream = Source(step, state);
+            foreach (var stage in step.Pipeline)
+            {
+                if (stage.Call.TargetMethod.Name == nameof(Enumerable.Concat))
+                {
+                    stream = Join(steps, step, stage, pending, stream);
+                }
+                else
+                {
+                    stream = Transform(stage, state, stream);
+                }
+
+                if (stage.Call == until)
+                {
+                    break;
+                }
+            }
+
+            foreach (var item in stream)
+            {
+                yield return item;
+            }
+        }
+    }
+
+    private static IEnumerable<Element> Join(PageIteration[] steps, PageIteration step, Stage stage,
+        Dictionary<IInvocationOperation, IEnumerable<Element>> pending, IEnumerable<Element> stream)
+    {
+        if (pending.TryGetValue(stage.Call, out var previous))
+        {
+            stream = previous.Concat(stream);
+        }
+
+        if (steps.Any(next => next.Order > step.Order && next.Pipeline.Any(part => part.Call == stage.Call)))
+        {
+            pending[stage.Call] = stream;
+            return [];
+        }
+
+        return stream;
+    }
+
+    private IEnumerable<Element> Source(PageIteration step, PageState state)
+    {
+        if (step.ArraySource is { } site)
+        {
+            return state.ArrayItems(site);
+        }
+
+        return Yield(step, state);
+    }
+
+    private IEnumerable<Element> Yield(PageIteration step, PageState state)
+    {
+        var visited = new HashSet<(int Block, int Offset)>();
+        var current = step;
+        while (true)
+        {
+            var advanced = Run(current.Method, current.Factory, state, current);
+            state.Resume(advanced);
+            if (advanced.Yielded is not { } yielded)
+            {
+                yield break;
+            }
+
+            var position = (yielded.Block.Ordinal, yielded.Offset);
+            var resumed = false;
+            try
+            {
+                yield return (yielded.Value, advanced.Element(yielded.Value));
+                resumed = visited.Add(position);
+            }
+            finally
+            {
+                if (!resumed)
+                {
+                    state.Resume(DisposeIterator(functions[step.Method], state, step, yielded.Block));
+                }
+            }
+
+            if (!resumed)
+            {
+                yield break;
+            }
+
+            current = new PageIteration(step.Method, step.Factory, step.Cursor, position, PageConsumption.Advance);
+        }
+    }
+
+    private IEnumerable<Element> Transform(Stage stage, PageState state, IEnumerable<Element> source)
+    {
+        if (PageIteration.Buffers(stage.Call))
+        {
+            return Ordered(stage, state, source);
+        }
+
+        if (stage.Call.TargetMethod.Name == nameof(Enumerable.SelectMany))
+        {
+            return source.SelectMany(element => Expand(stage, state, element));
+        }
+
+        return Stream(stage, state, source);
+    }
+
+    private IEnumerable<Element> Ordered(Stage stage, PageState state, IEnumerable<Element> source)
+    {
+        foreach (var item in Order(stage, state, [.. source]))
+        {
+            yield return item;
+        }
+    }
+
+    private IEnumerable<Element> Stream(Stage stage, PageState state, IEnumerable<Element> source)
+    {
+        var counts = new Dictionary<IInvocationOperation, int>();
+        foreach (var element in source)
+        {
+            var item = Restore(state, element);
+            var accepted = Filter([stage], state, ref item, counts, out var exhausted);
+            if (accepted != false)
+            {
+                state.MaySkip |= accepted is null;
+                yield return (item, state.Element(item));
+            }
+
+            if (exhausted)
+            {
+                yield break;
+            }
+        }
+    }
+
+    private IEnumerable<Element> Expand(Stage stage, PageState state, Element element)
+    {
+        if (!expanding.Add(stage.Call))
+        {
+            yield break;
+        }
+
+        try
+        {
+            Callback(stage.Predicate!, stage.Call, state, Restore(state, element));
+            var nested = state.Nested(stage.Call).OrderBy(step => step.Order).ToArray();
+            foreach (var item in Compose(nested, state))
+            {
+                yield return item;
+            }
+        }
+        finally
+        {
+            expanding.Remove(stage.Call);
+        }
+    }
+}

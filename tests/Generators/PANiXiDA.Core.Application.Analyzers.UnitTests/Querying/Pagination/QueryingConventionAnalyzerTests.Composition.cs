@@ -1,0 +1,106 @@
+namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Querying;
+
+public sealed partial class QueryingConventionAnalyzerTests
+{
+    [Theory(DisplayName = "Only the exhausted operand stops when a limit precedes Concat")]
+    [InlineData("First().Take(1).Concat(Next()).ToArray()", 1)]
+    [InlineData("First().Take(1).Concat(Next()).First()", 0)]
+    [InlineData("First().TakeWhile(x => false).Concat(Next()).First()", 1)]
+    [InlineData("First().Concat(Next()).Take(1).ToArray()", 0)]
+    [InlineData("First().Concat(Next()).TakeWhile(value => false).ToList()", 0)]
+    [InlineData("First().Take(1).Concat(Next()).Reverse().First()", 1)]
+    [InlineData("First().Take(1).Concat(Next()).Concat(Next()).Skip(1).First()", 1)]
+    [InlineData("new[] { 0, 1 }.Take(1).Concat(Next()).ToList()", 1)]
+    [InlineData("new[] { 0, 1 }.Concat(Next()).Take(1).ToList()", 0)]
+    public async Task Analyze_WhenBoundingASequence_StopsAtTheOwningOperator(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<int> First()
+                    {
+                        yield return 0;
+                    }
+                    System.Collections.Generic.IEnumerable<int> Next()
+                    {
+                        sortingParameters = SortingParameters.None;
+                        yield return 1;
+                    }
+                    _ = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Empty selections use the explicit default argument, including after filtering")]
+    [InlineData("Empty().FirstOrDefault(sortingParameters)", 0)]
+    [InlineData("Empty().LastOrDefault(sortingParameters)", 0)]
+    [InlineData("Empty().SingleOrDefault(sortingParameters)", 0)]
+    [InlineData("Empty().FirstOrDefault(SortingParameters.None)", 1)]
+    [InlineData("values.FirstOrDefault(sortingParameters)", 1)]
+    [InlineData("values.LastOrDefault(sortingParameters)", 1)]
+    [InlineData("values.SingleOrDefault(sortingParameters)", 1)]
+    [InlineData("values.Where(v => false).FirstOrDefault(sortingParameters)", 0)]
+    [InlineData("values.SingleOrDefault(v => false, sortingParameters)", 0)]
+    [InlineData("Empty().Concat(new[] { sortingParameters }).LastOrDefault(SortingParameters.None)", 0)]
+    [InlineData("new[] { sortingParameters }.ToArray().First()", 0)]
+    [InlineData("new[] { sortingParameters }.ToList().First()", 0)]
+    public async Task Analyze_WhenSelectingWithAFallback_UsesTheDefaultOnlyForEmptyResults(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<SortingParameters> Empty() { yield break; }
+                    var values = new[] { SortingParameters.None };
+                    var sort = {{statement}};
+                    return new PageQuery(paginationParameters, sort);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Nested sequences are consumed lazily and downstream operators receive the inner values")]
+    [InlineData("_ = Outer().SelectMany(x => Inner(x)).ToArray();", 1)]
+    [InlineData("_ = Outer().SelectMany(Inner).First();", 0)]
+    [InlineData("_ = Outer().SelectMany(Inner).Last();", 1)]
+    [InlineData("_ = Outer().SelectMany(x => Inner(x)).Take(1).ToArray();", 0)]
+    [InlineData("_ = Outer().SelectMany(x => Inner(x).Skip(1)).First();", 1)]
+    [InlineData("sortingParameters = Outer().SelectMany(x => Inner(x)).First();", 0)]
+    [InlineData("sortingParameters = Outer().SelectMany(x => Inner(x)).Reverse().First();", 1)]
+    [InlineData("sortingParameters = Outer().SelectMany(x => new[] { sortingParameters }).Single();", 0)]
+    [InlineData("sortingParameters = Outer().SelectMany(x => new[] { SortingParameters.None }).Single();", 1)]
+    [InlineData("sortingParameters = Outer().SelectMany(x => Inner(x)).ToArray()[0];", 0)]
+    [InlineData("sortingParameters = Outer().SelectMany(x => Inner(x)).ToArray()[1];", 1)]
+    [InlineData("_ = Outer().SelectMany(x => Inner(x));", 0)]
+    public async Task Analyze_WhenFlatteningIterators_ComposesTheInnerStream(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<int> Outer() { yield return 0; }
+                    System.Collections.Generic.IEnumerable<SortingParameters> Inner(int number)
+                    {
+                        yield return sortingParameters;
+                        sortingParameters = SortingParameters.None;
+                        yield return SortingParameters.None;
+                    }
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+}

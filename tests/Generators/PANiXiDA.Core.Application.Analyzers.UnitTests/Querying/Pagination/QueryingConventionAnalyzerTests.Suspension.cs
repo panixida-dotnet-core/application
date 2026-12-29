@@ -303,4 +303,35 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "A timed wait can return while the local continuation remains pending")]
+    [InlineData("pending.Wait(0);", 0)]
+    [InlineData("pending.Wait(TimeSpan.Zero);", 0)]
+    [InlineData("pending.Wait(0, default);", 0)]
+    [InlineData("pending.Wait(0); gate.SetResult(true); pending.Wait();", 1)]
+    [InlineData("gate.SetResult(true); pending.Wait(System.Threading.Timeout.Infinite);", 1)]
+    [InlineData("gate.SetResult(true); pending.Wait(System.Threading.Timeout.InfiniteTimeSpan);", 1)]
+    [InlineData("gate.SetResult(true); pending.Wait(System.Threading.CancellationToken.None);", 1)]
+    public async Task Analyze_WhenWaitingWithATimeout_RetainsThePendingTask(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var gate = new TaskCompletionSource<bool>();
+                    async Task Reset()
+                    {
+                        await gate.Task;
+                        sortingParameters = SortingParameters.None;
+                    }
+                    var pending = Reset();
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
