@@ -9,6 +9,13 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageCalls
 {
+    private PageState AdvanceArray(PageIteration step, PageState state, List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
+    {
+        EnsureIndex();
+        state.Buffer(step, [.. state.ArrayItems(step.ArraySource!)]);
+        return ReadBuffer(step, state, elements);
+    }
+
     private PageState ReadBuffer(PageIteration step, PageState state, List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
     {
         var stages = step.Stages.Reverse().TakeWhile(stage => !PageIteration.Buffers(stage.Call)).Reverse().ToArray();
@@ -50,7 +57,7 @@ internal sealed partial class PageCalls
         return element.Item;
     }
 
-    private PageState Advance(PageIteration step, PageState state, List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
+    private PageState Advance(IInvocationOperation call, PageIteration step, PageState state, List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
     {
         var visited = new HashSet<(int Block, int Offset)>();
         var current = step;
@@ -64,7 +71,7 @@ internal sealed partial class PageCalls
                 return Run(step.Method, step.Factory, state, disposal);
             }
 
-            state = Run(current.Method, current.Factory, state, current);
+            state = Run(current.Method, call, state, current);
             if (state.Yielded is not { } yielded)
             {
                 return state;
@@ -96,7 +103,7 @@ internal sealed partial class PageCalls
         {
             var result = predicate is null
                 ? !PageIteration.Skip(call, count, counts, ref exhausted)
-                : ApplyStage(predicate, call, state, ref item);
+                : ApplyStage(predicate, call, state, ref item, counts);
             if (result == false)
             {
                 exhausted |= call.TargetMethod.Name == nameof(Enumerable.TakeWhile);
@@ -118,7 +125,7 @@ internal sealed partial class PageCalls
         {
             if (PageIteration.Buffers(stage.Call))
             {
-                ordered = Order(stage, state, Transform(streaming, state, ordered, counts).ToList());
+                ordered = Order(stage, state, [.. Transform(streaming, state, ordered, counts)]);
                 streaming.Clear();
             }
             else

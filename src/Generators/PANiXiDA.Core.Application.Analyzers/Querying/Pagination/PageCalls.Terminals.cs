@@ -40,6 +40,21 @@ internal sealed partial class PageCalls
 
     private PageState Consume(PageIteration step, PageState state, Dictionary<IInvocationOperation, int> counts, List<Element> buffer, ref bool found)
     {
+        if (step.ArraySource is { } allocation)
+        {
+            var currentArray = state.Copy();
+            foreach (var element in currentArray.ArrayItems(allocation))
+            {
+                if (SelectElement(step, currentArray, Restore(currentArray, element), counts, buffer) == true)
+                {
+                    found = true;
+                    break;
+                }
+            }
+
+            return currentArray;
+        }
+
         var visited = new HashSet<(int Block, int Offset)>();
         PageState? exit = null;
         var current = step;
@@ -120,8 +135,25 @@ internal sealed partial class PageCalls
         return known ? match : null;
     }
 
-    private bool? ApplyStage(object predicate, IInvocationOperation call, PageState state, ref IOperation? item)
+    private bool? ApplyStage(object predicate, IInvocationOperation call, PageState state, ref IOperation? item,
+        Dictionary<IInvocationOperation, int> counts)
     {
+        if (call.TargetMethod.Name == nameof(Enumerable.SkipWhile))
+        {
+            if (counts.ContainsKey(call))
+            {
+                return true;
+            }
+
+            var skip = Matches(predicate, call, state, item);
+            if (skip == false)
+            {
+                counts[call] = 1;
+            }
+
+            return !skip;
+        }
+
         var expression = Callback(predicate, call, state, item);
         if (call.TargetMethod.Name is nameof(Enumerable.Where) or nameof(Enumerable.TakeWhile))
         {
@@ -158,6 +190,7 @@ internal sealed partial class PageCalls
 
     private IOperation? InvokeCallback(IMethodSymbol predicate, IInvocationOperation call, PageState state, Element element)
     {
+        EnsureIndex();
         if (!functions.TryGetValue(predicate, out var body))
         {
             return null;

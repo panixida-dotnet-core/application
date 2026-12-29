@@ -104,4 +104,34 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "SkipWhile stops evaluating the predicate once an element passes")]
+    [InlineData("_ = Values().SkipWhile(value => value == 0).First();", 1)]
+    [InlineData("_ = Values().SkipWhile(value => false).First();", 0)]
+    [InlineData("_ = Values().SkipWhile(value => { sortingParameters = saved; return false; }).ToList();", 1)]
+    [InlineData("var e = Values().SkipWhile(value => { sortingParameters = saved; return false; }).GetEnumerator(); e.MoveNext(); e.MoveNext();", 1)]
+    [InlineData("_ = Values().SkipWhile(value => value > 0).Last();", 1)]
+    [InlineData("_ = Values().Reverse().SkipWhile(value => value == 1).First();", 1)]
+    public async Task Analyze_WhenSkippingAPrefix_EvaluatesOnlyUntilTheFirstFalse(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<int> Values()
+                    {
+                        yield return 0;
+                        sortingParameters = SortingParameters.None;
+                        yield return 1;
+                    }
+                    var saved = sortingParameters;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

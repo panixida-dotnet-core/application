@@ -71,9 +71,11 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
                 var result = step.Consumption switch
                 {
                     _ when step.Block == PageIteration.Buffered => ReadBuffer(step, state.Copy(), elements),
+                    PageConsumption.Dispose when step.ArraySource is not null => state.Copy(),
+                    PageConsumption.Advance when step.ArraySource is not null && step.Buffer is null => AdvanceArray(step, state.Copy(), elements),
                     PageConsumption.First => ConsumeSources(step, state, counts, buffers, steps, elements, ref found),
                     PageConsumption.Advance when step.Buffer is not null => ConsumeSources(step, state, counts, buffers, steps, elements, ref found),
-                    PageConsumption.Advance => Advance(step, state, elements),
+                    PageConsumption.Advance => Advance(call, step, state, elements),
                     _ => Run(step.Method, step.Factory, state, step)
                 };
 
@@ -105,16 +107,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
     private PageState Run(IMethodSymbol function, IInvocationOperation call, PageState state, PageIteration? step = null,
         ImmutableHashSet<object>? receiver = null)
     {
-        if (functions.Count == 0)
-        {
-            var root = graph;
-            while (root.Parent is { } parent)
-            {
-                root = parent;
-            }
-
-            Index(root);
-        }
+        EnsureIndex();
 
         if (!functions.TryGetValue(function, out var body) || !active.Add(function))
         {
@@ -147,7 +140,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
         IInvocationOperation call, PageIteration? step)
     {
         PageState? exit = null;
-        var asyncPrefix = step is null && function.IsAsync;
+        var asyncPrefix = function.IsAsync && step is null or { Consumption: PageConsumption.Advance };
         var offset = step?.Offset ?? 0;
         new PageFlow(body, step?.Block ?? 0).Traverse(initial, (block, current) =>
         {
@@ -156,7 +149,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
             offset = 0;
             foreach (var operation in PageInput.Operations(block).SelectMany(Evaluate).Skip(index))
             {
-                if (asyncPrefix && current.PauseAt(operation, function, call, block, index))
+                if (asyncPrefix && current.PauseAt(operation, function, call, block, index, step))
                 {
                     Collect(ref exit, current);
                     return true;
@@ -233,11 +226,33 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
             var result = step.Consumption == PageConsumption.Cached
                 ? state.Copy()
                 : Run(step.Method, step.Factory, state, step);
-            outcomes.Add((step, result.AwaitResult(step)));
+            if (step.Consumption == PageConsumption.Resume)
+            {
+                result.SetCurrent([(step, result.Element(result.Yielded?.Value))]);
+            }
+            else
+            {
+                outcomes.Add((step, result.AwaitResult(step)));
+            }
+
             Collect(ref completed, result);
         }
 
         return completed is null ? task : state.FinishAwait(completed, outcomes);
+    }
+
+    private void EnsureIndex()
+    {
+        if (functions.Count == 0)
+        {
+            var root = graph;
+            while (root.Parent is { } parent)
+            {
+                root = root.Parent;
+            }
+
+            Index(root);
+        }
     }
 
     private void Index(ControlFlowGraph parent)

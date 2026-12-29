@@ -70,7 +70,7 @@ internal sealed partial class PageState
     internal bool CreateCursor(IInvocationOperation call)
     {
         var instances = Origins.Empty;
-        foreach (var (method, factory, _, order, pipeline) in Iterators(call.Instance))
+        foreach (var (method, factory, _, order, pipeline) in Sources(call.Instance, call))
         {
             instances = instances.Add(new Iterator(method, factory, call, order, pipeline));
             frames[(call, method)] = Origins.Empty.Add((0, 0));
@@ -151,7 +151,7 @@ internal sealed partial class PageState
         }
 
         var predicate = Predicate(call);
-        foreach (var (function, factory, _, order, pipeline) in Iterators(call.Arguments[0].Value))
+        foreach (var (function, factory, _, order, pipeline) in Sources(call.Arguments[0].Value, call))
         {
             var bounded = first || pipeline is not null || predicate is not null || name is nameof(Enumerable.Last)
                 or nameof(Enumerable.LastOrDefault) or nameof(Enumerable.Single) or nameof(Enumerable.SingleOrDefault);
@@ -185,7 +185,7 @@ internal sealed partial class PageState
         var order = 0;
         foreach (var argument in call.Arguments)
         {
-            var inputs = Iterators(argument.Value).Where(source => !PageIteration.Includes(source.Pipeline, call));
+            var inputs = Sources(argument.Value, call).Where(source => !PageIteration.Includes(source.Pipeline, call));
             foreach (var group in inputs.GroupBy(source => source.Order).OrderBy(items => items.Key))
             {
                 foreach (var source in group)
@@ -199,6 +199,13 @@ internal sealed partial class PageState
         }
 
         return origins.IsEmpty ? null : origins;
+    }
+
+    private IEnumerable<Iterator> Sources(IOperation? source, IInvocationOperation call)
+    {
+        var value = Origin(source);
+        var arrays = Allocations(value).Select(site => new Iterator(call.TargetMethod, call, call, 0, site));
+        return (value ?? Origins.Empty).OfType<Iterator>().Concat(arrays);
     }
 
     private IEnumerable<Iterator> Iterators(IOperation? source) => (Origin(source) ?? Origins.Empty).OfType<Iterator>();

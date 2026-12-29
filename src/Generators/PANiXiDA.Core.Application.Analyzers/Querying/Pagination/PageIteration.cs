@@ -10,6 +10,7 @@ internal enum PageConsumption
     Complete,
     Cached,
     Advance,
+    Resume,
     First,
     Dispose
 }
@@ -27,8 +28,9 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal object? Predicate { get; } = terminal?.Predicate;
     internal int Order { get; } = terminal?.Order ?? 0;
     internal PageConsumption Consumption { get; } = consumption;
-    internal bool Advance => Consumption is PageConsumption.Advance or PageConsumption.First;
+    internal bool Advance => Consumption is PageConsumption.Advance or PageConsumption.First or PageConsumption.Resume;
     internal IEnumerable<Stage> Stages => Walk(pipeline).Reverse().Where(stage => stage.Call.TargetMethod.Name != nameof(Enumerable.Concat));
+    internal IOperation? ArraySource => (Walk(pipeline).LastOrDefault().Previous ?? pipeline) as IOperation;
     internal IInvocationOperation? Buffer => Stages.FirstOrDefault(stage => Buffers(stage.Call)).Call;
 
     internal static int Bound(IInvocationOperation call)

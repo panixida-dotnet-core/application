@@ -3,6 +3,8 @@ using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
+using PendingAdvance = (Microsoft.CodeAnalysis.IMethodSymbol Method, Microsoft.CodeAnalysis.Operations.IInvocationOperation Factory,
+    Microsoft.CodeAnalysis.Operations.IInvocationOperation Cursor, int Block, int Offset);
 using PendingCall = (Microsoft.CodeAnalysis.IMethodSymbol Method, Microsoft.CodeAnalysis.Operations.IInvocationOperation Factory);
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
@@ -24,7 +26,7 @@ internal sealed partial class PageState
         }
     }
 
-    internal bool PauseAt(IOperation operation, IMethodSymbol function, IInvocationOperation call, BasicBlock block, int index)
+    internal bool PauseAt(IOperation operation, IMethodSymbol function, IInvocationOperation call, BasicBlock block, int index, PageIteration? step)
     {
         if (operation is not IAwaitOperation awaited || Completed(awaited.Operation))
         {
@@ -33,8 +35,11 @@ internal sealed partial class PageState
 
         pendingWork = true;
         Suspended = true;
-        symbols[call.TargetMethod] = Origins.Empty.Add(new PendingCall(function, call));
-        SaveFrame(function, call, block.Ordinal, index);
+        object continuation = step is null
+            ? new PendingCall(function, call)
+            : new PendingAdvance(function, step.Factory, step.Cursor, block.Ordinal, index);
+        symbols[call.TargetMethod] = Origins.Empty.Add(continuation);
+        SaveFrame(function, step?.Cursor ?? call, block.Ordinal, index);
         return true;
     }
 
@@ -60,6 +65,11 @@ internal sealed partial class PageState
     internal IEnumerable<PageIteration> Pending(Origins? task)
     {
         var value = task ?? Origins.Empty;
+        foreach (var (method, factory, cursor, block, offset) in value.OfType<PendingAdvance>())
+        {
+            yield return new PageIteration(method, factory, cursor, (block, offset), PageConsumption.Resume);
+        }
+
         foreach (var (method, factory) in value.OfType<PendingCall>())
         {
             var pending = frames[(factory, method)];
@@ -97,6 +107,6 @@ internal sealed partial class PageState
         }
 
         Resume(result);
-        return MergeValues(outcomes.Select(outcome => outcome.Value));
+        return outcomes.Count == 0 ? null : MergeValues(outcomes.Select(outcome => outcome.Value));
     }
 }

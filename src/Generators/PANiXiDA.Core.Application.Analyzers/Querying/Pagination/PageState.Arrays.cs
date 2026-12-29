@@ -45,6 +45,18 @@ internal sealed partial class PageState
         return Origins.Empty.Union(Allocations(source).SelectMany(site => arrays[site]));
     }
 
+    internal IEnumerable<(IOperation Item, Origins? Value)> ArrayItems(IOperation site)
+    {
+        var items = site switch
+        {
+            IArrayCreationOperation { Initializer: { } initializer } => initializer.ElementValues,
+            ICollectionExpressionOperation collection => collection.Elements,
+            _ => []
+        };
+
+        return tuples.Elements(arrays[site]).Select((value, index) => (index < items.Length ? items[index] : site, value));
+    }
+
     private Origins ArraySlots(IArrayElementReferenceOperation element)
     {
         int? index = element.Indices.Length == 1 ? element.Indices[0].ConstantValue.Value as int? : null;
