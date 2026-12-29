@@ -102,6 +102,14 @@ internal sealed partial class PageCalls
     private bool? TestTerminal(PageIteration step, PageState state, IOperation? item, ImmutableHashSet<object>? selected)
     {
         var matched = step.Predicate is null ? true : Matches(step.Predicate, step.Cursor, state, item);
+        if (step.Cursor.TargetMethod.Name == nameof(Enumerable.ToDictionary))
+        {
+            foreach (var selector in state.Selectors(step.Cursor).Skip(1).ToArray())
+            {
+                Callback(selector, step.Cursor, state, item);
+            }
+        }
+
         if (matched != false)
         {
             state.Select(step.Cursor, selected);
@@ -128,9 +136,7 @@ internal sealed partial class PageCalls
             return EvaluatePredicate(expression, item);
         }
 
-        if (call.TargetMethod.Name == nameof(Enumerable.Select)
-            && (expression is not IParameterReferenceOperation parameter
-                || !SymbolEqualityComparer.Default.Equals(parameter.Parameter.ContainingSymbol, predicate)))
+        if (call.TargetMethod.Name == nameof(Enumerable.Select))
         {
             item = expression;
         }
@@ -154,10 +160,18 @@ internal sealed partial class PageCalls
         initial.BindElement(predicate, item);
         capture?.Enter(predicate, initial);
         var result = Execute(predicate, body, initial, state, call, null);
-        state.ApplyEffects(call, result);
+        state.Complete(call, result);
         var returns = body.Blocks.Where(block => block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.Return })
             .Select(block => block.BranchValue).ToArray();
-        return returns.Length == 1 ? returns[0] : null;
+        if (returns.Length != 1)
+        {
+            return null;
+        }
+
+        var expression = returns[0]!;
+        return call.TargetMethod.Name == nameof(Enumerable.Select)
+            ? state.Projection(call, predicate, expression, item)
+            : expression;
     }
 
     private static bool? EvaluatePredicate(IOperation? expression, IOperation? item)

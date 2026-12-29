@@ -58,6 +58,22 @@ internal sealed partial class PageState
 
     internal Origins? Element(IOperation? element) => Origin(element);
 
+    internal IOperation? Projection(IInvocationOperation call, IMethodSymbol selector, IOperation expression, IOperation? item)
+    {
+        var projected = results[call];
+        if (expression is IParameterReferenceOperation parameter
+            && SymbolEqualityComparer.Default.Equals(parameter.Parameter.ContainingSymbol, selector)
+            && projected == Origin(item))
+        {
+            return item;
+        }
+
+        results[expression] = projected;
+        return expression;
+    }
+
+    internal void RecordValue(IOperation operation, Origins? value) => results[operation] = value;
+
     internal void Select(IInvocationOperation terminal, Origins? value)
     {
         Set(symbols, terminal.TargetMethod, value);

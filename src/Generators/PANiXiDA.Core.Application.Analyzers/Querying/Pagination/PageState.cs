@@ -210,7 +210,7 @@ internal sealed partial class PageState
 
     private Origins? Invoke(IInvocationOperation call, Origins? receiver = null)
     {
-        if (contracts.IsFromResult(call.TargetMethod) || contracts.IsSuccess(call.TargetMethod))
+        if (contracts.IsWhenAll(call.TargetMethod) || contracts.IsFromResult(call.TargetMethod) || contracts.IsSuccess(call.TargetMethod))
         {
             return StoreValue(call.Arguments[0].Value);
         }
@@ -299,6 +299,10 @@ internal sealed partial class PageState
         return value switch
         {
             ISimpleAssignmentOperation assignment => Origin(assignment.Value),
+            IArrayCreationOperation { Initializer: { } initializer } => tuples.Create(initializer.ElementValues.Select(StoreValue)),
+            ICollectionExpressionOperation collection => tuples.Create(collection.Elements.Select(StoreValue)),
+            IArrayElementReferenceOperation { Indices: [{ ConstantValue.Value: int index }] } element
+                => tuples.Get(Origin(element.ArrayReference), index),
             ITupleOperation tuple => tuples.Create(tuple.Elements.Select(StoreValue)),
             IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field
                 => tuples.Get(Origin(field.Instance), PageTuple.Index(field.Field)),

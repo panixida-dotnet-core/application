@@ -39,6 +39,11 @@ internal sealed class PaginationContracts(IAssemblySymbol application, Compilati
         return ApplicationSymbolFacts.Same(type, _taskFactory) || ApplicationSymbolFacts.Same(type, _valueTaskFactory);
     }
 
+    internal bool IsWhenAll(IMethodSymbol method)
+    {
+        return method.Name == nameof(Task.WhenAll) && ApplicationSymbolFacts.Same(method.ContainingType, _taskFactory);
+    }
+
     internal bool IsFromResult(IMethodSymbol method)
     {
         return method.Name == nameof(Task.FromResult) && IsTaskFactory(method.ContainingType);

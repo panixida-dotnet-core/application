@@ -50,9 +50,16 @@ internal sealed partial class PageState
         };
     }
 
-    internal IEnumerable<PageIteration> Pending(IOperation? task)
+    internal IEnumerable<Origins?> AwaitedValues(Origins? task) => tuples.Elements(task);
+
+    internal void AggregateResult(IOperation operation, IEnumerable<Origins?> values)
     {
-        var value = Origin(task) ?? Origins.Empty;
+        results[operation] = tuples.Create(values);
+    }
+
+    internal IEnumerable<PageIteration> Pending(Origins? task)
+    {
+        var value = task ?? Origins.Empty;
         foreach (var (method, factory) in value.OfType<PendingCall>())
         {
             var pending = frames[(factory, method)];
@@ -81,7 +88,7 @@ internal sealed partial class PageState
         return value;
     }
 
-    internal void FinishAwait(IOperation operation, PageState result, List<(PageIteration Step, Origins? Value)> outcomes)
+    internal Origins? FinishAwait(PageState result, List<(PageIteration Step, Origins? Value)> outcomes)
     {
         foreach (var (step, value) in outcomes)
         {
@@ -89,7 +96,7 @@ internal sealed partial class PageState
             result.frames[(step.Factory, step.Method)] = Origins.Empty;
         }
 
-        results[operation] = MergeValues(outcomes.Select(outcome => outcome.Value));
         Resume(result);
+        return MergeValues(outcomes.Select(outcome => outcome.Value));
     }
 }

@@ -162,8 +162,15 @@ internal sealed partial class PageState
 
     private IMethodSymbol? Predicate(IInvocationOperation call)
     {
-        var predicate = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Type.TypeKind == TypeKind.Delegate);
-        return predicate is null ? null : PageDelegates.Targets(Origin(predicate.Value)).SelectMany(items => items).FirstOrDefault().Method;
+        return Selectors(call).FirstOrDefault();
+    }
+
+    internal IEnumerable<IMethodSymbol> Selectors(IInvocationOperation call)
+    {
+        return call.Arguments.Where(argument => argument.Parameter!.Type.TypeKind == TypeKind.Delegate)
+            .OrderBy(argument => argument.Parameter!.Ordinal)
+            .SelectMany(argument => PageDelegates.Targets(Origin(argument.Value)))
+            .SelectMany(items => items).Select(item => item.Method);
     }
 
     private Origins? Pipeline(IInvocationOperation call)
@@ -176,13 +183,13 @@ internal sealed partial class PageState
 
         var predicate = Predicate(call);
         var origins = Origins.Empty;
-        var seen = new HashSet<IInvocationOperation>();
         var order = 0;
         foreach (var argument in call.Arguments)
         {
-            foreach (var group in Iterators(argument.Value).GroupBy(source => source.Order).OrderBy(items => items.Key))
+            var inputs = Iterators(argument.Value).Where(source => !PageIteration.Includes(source.Pipeline, call));
+            foreach (var group in inputs.GroupBy(source => source.Order).OrderBy(items => items.Key))
             {
-                foreach (var source in group.Where(item => seen.Add(item.Factory)))
+                foreach (var source in group)
                 {
                     var chain = PageIteration.Append(source.Pipeline, call, predicate, limit);
                     origins = origins.Add(source with { Order = order, Pipeline = chain });

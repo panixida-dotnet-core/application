@@ -237,4 +237,29 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "WhenAll retains each constituent continuation until awaited")]
+    [InlineData("await Task.WhenAll(Reset());", 1)]
+    [InlineData("_ = Task.WhenAll(Reset());", 0)]
+    [InlineData("var pending = Task.WhenAll(Reset(), DropPage()); await pending;", 2)]
+    [InlineData("var tasks = new[] { Reset(), DropPage() }; await Task.WhenAll(tasks);", 2)]
+    [InlineData("Task[] tasks = [Reset(), DropPage()]; await Task.WhenAll(tasks);", 2)]
+    [InlineData("var tasks = new[] { Reset() }; await tasks[0];", 1)]
+    public async Task Analyze_WhenCombiningTasks_CompletesAllWork(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public async Task<PageQuery> Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    async Task Reset() { await Task.Yield(); sortingParameters = SortingParameters.None; }
+                    async Task DropPage() { await Task.Yield(); paginationParameters = new(2, 10); }
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

@@ -28,7 +28,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal int Order { get; } = terminal?.Order ?? 0;
     internal PageConsumption Consumption { get; } = consumption;
     internal bool Advance => Consumption is PageConsumption.Advance or PageConsumption.First;
-    internal IEnumerable<Stage> Stages => Walk(pipeline).Reverse();
+    internal IEnumerable<Stage> Stages => Walk(pipeline).Reverse().Where(stage => stage.Call.TargetMethod.Name != nameof(Enumerable.Concat));
     internal IInvocationOperation? Buffer => Stages.FirstOrDefault(stage => Buffers(stage.Call)).Call;
 
     internal static int Bound(IInvocationOperation call)
@@ -55,9 +55,11 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
         return call.TargetMethod.Name is nameof(Enumerable.Reverse) or nameof(Enumerable.OrderBy) or nameof(Enumerable.OrderByDescending);
     }
 
+    internal static bool Includes(object? previous, IInvocationOperation call) => Walk(previous).Any(stage => stage.Call == call);
+
     internal static object? Append(object? previous, IInvocationOperation call, IMethodSymbol? predicate, int count)
     {
-        if (predicate is null && count == int.MaxValue && !Buffers(call) || Walk(previous).Any(stage => stage.Call == call))
+        if (predicate is null && count == int.MaxValue && !Buffers(call) && call.TargetMethod.Name != nameof(Enumerable.Concat))
         {
             return previous;
         }

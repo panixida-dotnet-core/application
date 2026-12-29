@@ -13,6 +13,8 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("Values().FirstOrDefault()!", 0)]
     [InlineData("Values().Last()", 1)]
     [InlineData("Values().Select(value => value).First()", 0)]
+    [InlineData("Values().Select(value => { value = SortingParameters.None; return value; }).First()", 1)]
+    [InlineData("Values().Select(value => { var saved = value; value = SortingParameters.None; return saved; }).First()", 0)]
     [InlineData("Values().Select(value => SortingParameters.None).First()", 1)]
     [InlineData("Values().Select(value => sortingParameters).LastOrDefault()!", 0)]
     [InlineData("Values().Where(value => true).First()", 0)]
@@ -138,6 +140,34 @@ public sealed partial class QueryingConventionAnalyzerTests
                     }
                     {{statement}}
                     return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Repeated occurrences of the same enumerable execute independently in source order")]
+    [InlineData("values.First()", 0)]
+    [InlineData("values.Last()", 0)]
+    [InlineData("values.Concat(values).First()", 0)]
+    [InlineData("values.Concat(values).Last()", 1)]
+    [InlineData("values.Concat(values).Concat(values).Last()", 1)]
+    public async Task Analyze_WhenReusingAnIterator_EnumeratesEachOccurrence(string expression, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<SortingParameters> Values()
+                    {
+                        yield return sortingParameters;
+                        sortingParameters = SortingParameters.None;
+                    }
+                    var values = Values();
+                    var sort = {{expression}};
+                    return new PageQuery(paginationParameters, sort);
                 }
             }
             """);

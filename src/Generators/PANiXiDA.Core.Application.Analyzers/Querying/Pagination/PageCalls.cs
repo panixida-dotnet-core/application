@@ -212,6 +212,20 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
 
     internal void Await(IOperation operation, IOperation? task, PageState state)
     {
+        var origin = state.Element(task);
+        if (PageTuple.IsTuple(origin))
+        {
+            var values = state.AwaitedValues(origin).Select(value => CompleteTask(value, state)).ToArray();
+            state.AggregateResult(operation, values);
+        }
+        else
+        {
+            state.RecordValue(operation, CompleteTask(origin, state));
+        }
+    }
+
+    private ImmutableHashSet<object>? CompleteTask(ImmutableHashSet<object>? task, PageState state)
+    {
         PageState? completed = null;
         var outcomes = new List<(PageIteration Step, ImmutableHashSet<object>? Value)>();
         foreach (var step in state.Pending(task))
@@ -223,10 +237,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
             Collect(ref completed, result);
         }
 
-        if (completed is not null)
-        {
-            state.FinishAwait(operation, completed, outcomes);
-        }
+        return completed is null ? task : state.FinishAwait(completed, outcomes);
     }
 
     private void Index(ControlFlowGraph parent)
