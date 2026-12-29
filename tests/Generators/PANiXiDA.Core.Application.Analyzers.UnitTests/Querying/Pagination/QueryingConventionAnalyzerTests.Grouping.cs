@@ -137,4 +137,31 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Lookup construction consumes every source element and selector immediately")]
+    [InlineData("new[] { 0 }.ToLookup(x => { sortingParameters = SortingParameters.None; return x; })", 1)]
+    [InlineData("new[] { 0 }.ToLookup(x => x, x => { sortingParameters = SortingParameters.None; return x; })", 1)]
+    [InlineData("Values().ToLookup(x => x)", 1)]
+    [InlineData("new int[0].ToLookup(x => { sortingParameters = SortingParameters.None; return x; })", 0)]
+    public async Task Analyze_WhenCreatingALookup_ExecutesSelectorsAtTheCall(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<int> Values()
+                    {
+                        yield return 1;
+                        sortingParameters = SortingParameters.None;
+                        yield return 2;
+                    }
+                    _ = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

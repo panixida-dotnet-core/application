@@ -41,9 +41,9 @@ internal sealed partial class PageCalls
             var items = Compose(alternative, branch).Select(element =>
             {
                 ready &= branch.CompletedElement(element.Item);
-                return element.Value;
+                return (element.Value, branch.MaySkip);
             }).ToList();
-            contents = result is null ? state.Tuple(items) : state.MergeContents(contents, items);
+            contents = result is null ? state.SequenceValues(items) : state.MergeContents(contents, items);
             Collect(ref result, branch);
         }
 

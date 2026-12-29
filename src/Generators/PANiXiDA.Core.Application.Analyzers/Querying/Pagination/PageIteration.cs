@@ -42,7 +42,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     private static readonly HashSet<string> BufferedOperators =
     [
         nameof(Enumerable.Reverse), nameof(Enumerable.OrderBy), nameof(Enumerable.OrderByDescending),
-        OrderAscending, OrderDescending, nameof(Enumerable.GroupBy), nameof(Enumerable.Zip)
+        OrderAscending, OrderDescending, nameof(Enumerable.GroupBy), nameof(Enumerable.Zip), nameof(Enumerable.Join), nameof(Enumerable.GroupJoin)
     ];
 
     internal PageIteration((IMethodSymbol Method, IInvocationOperation Factory, object? Context) task, (int Block, int Offset) position,
@@ -70,7 +70,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal PageConsumption Consumption { get; } = consumption;
     internal bool Advance => Consumption is PageConsumption.Advance or PageConsumption.First or PageConsumption.Resume;
     internal IEnumerable<Stage> Pipeline => Walk(pipeline).Reverse();
-    internal IEnumerable<Stage> Stages => Pipeline.Where(stage => !Combines(stage.Call) || stage.Predicate is PageSet || stage.Call.TargetMethod.Name == nameof(Enumerable.Zip));
+    internal IEnumerable<Stage> Stages => Pipeline.Where(stage => !Combines(stage.Call) || stage.Predicate is PageSet || Pairs(stage.Call));
     internal Allocation? ArraySource => (Walk(pipeline).LastOrDefault().Previous ?? pipeline) as Allocation?;
     internal IInvocationOperation? Buffer => Stages.FirstOrDefault(stage => Buffers(stage.Call)).Call;
 
@@ -88,7 +88,12 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal static bool Combines(IInvocationOperation call)
     {
         return call.TargetMethod.Name is nameof(Enumerable.Concat) or nameof(Enumerable.Append) or nameof(Enumerable.Prepend)
-            or nameof(Enumerable.Union) or nameof(Enumerable.DefaultIfEmpty) or nameof(Enumerable.Zip) || ReadsSecondFirst(call);
+            or nameof(Enumerable.Union) or nameof(Enumerable.DefaultIfEmpty) || Pairs(call) || ReadsSecondFirst(call);
+    }
+
+    internal static bool Pairs(IInvocationOperation call)
+    {
+        return call.TargetMethod.Name is nameof(Enumerable.Zip) or nameof(Enumerable.Join) or nameof(Enumerable.GroupJoin);
     }
 
     internal static bool ReadsSecondFirst(IInvocationOperation call)
@@ -103,7 +108,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
         {
             nameof(Enumerable.Except) => second ? PageSet.Exclusions : PageSet.Difference,
             nameof(Enumerable.Intersect) => second ? PageSet.Matches : PageSet.Intersection,
-            nameof(Enumerable.Zip) => (argument.Parameter.Ordinal, predicate),
+            nameof(Enumerable.Zip) or nameof(Enumerable.Join) or nameof(Enumerable.GroupJoin) => (argument.Parameter.Ordinal, predicate),
             nameof(Enumerable.Union) => PageSet.Union,
             nameof(Enumerable.DefaultIfEmpty) => PageSet.Observed,
             _ => predicate

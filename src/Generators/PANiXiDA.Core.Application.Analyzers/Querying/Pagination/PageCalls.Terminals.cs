@@ -132,7 +132,7 @@ internal sealed partial class PageCalls
         }
 
         var matched = step.Predicate is null ? true : Matches(step.Predicate, step.Cursor, state, item);
-        if (step.Cursor.TargetMethod.Name == nameof(Enumerable.ToDictionary))
+        if (step.Cursor.TargetMethod.Name is nameof(Enumerable.ToDictionary) or nameof(Enumerable.ToLookup))
         {
             foreach (var selector in state.Selectors(step.Cursor).Skip(1).ToArray())
             {

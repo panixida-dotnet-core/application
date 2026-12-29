@@ -145,7 +145,7 @@ internal sealed partial class PageState
 
                 break;
             case IObjectCreationOperation creation when IsList(creation.Type):
-                results[creation] = Allocate(creation, creation.Arguments.SelectMany(argument => Items(argument.Value, calls)));
+                results[creation] = AllocateStorage(creation, SequenceValues([.. creation.Arguments.SelectMany(argument => Items(argument.Value, calls))]));
                 RecordException(this);
                 break;
             case IObjectCreationOperation creation:
@@ -369,7 +369,7 @@ internal sealed partial class PageState
         {
             ISimpleAssignmentOperation assignment => Origin(assignment.Value),
             IArrayCreationOperation array => AllocateArray(array),
-            ICollectionExpressionOperation collection => Allocate(collection, collection.Elements.SelectMany(CollectionItems)),
+            ICollectionExpressionOperation collection => AllocateStorage(collection, SequenceValues([.. collection.Elements.SelectMany(CollectionItems)])),
             IArrayElementReferenceOperation { Indices.Length: 1 } element when element.Indices[0].ConstantValue.Value is int index
                 => ReadPosition(ArrayContents(Origin(element.ArrayReference)), index),
             ITupleOperation tuple => tuples.Create(tuple.Elements.Select(StoreValue)),

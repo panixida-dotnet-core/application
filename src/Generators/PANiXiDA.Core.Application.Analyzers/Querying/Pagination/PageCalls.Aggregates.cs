@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 using Allocation = (Microsoft.CodeAnalysis.IOperation Site, object? Context);
 using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
-using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
+using Stored = (System.Collections.Immutable.ImmutableHashSet<object>? Value, bool Optional);
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
@@ -75,38 +75,41 @@ internal sealed partial class PageCalls
         }
     }
 
-    internal List<Origins?> VisitList(IInvocationOperation call, PageState state, Allocation site)
+    internal List<Stored> VisitList(IInvocationOperation call, PageState state, Allocation site)
     {
         var callback = state.Selectors(call).First();
         var retained = new List<int>();
         var index = 0;
         var uncertain = false;
-        foreach (var element in state.ArrayItems(site))
+        foreach (var (element, optional) in state.BufferedItems(site))
         {
-            var item = Restore(state, element);
-            if (call.TargetMethod.Name == nameof(List<>.ForEach))
+            foreach (var current in Replay(state, element, optional))
             {
-                Callback(callback, call, state, item);
-                retained.Add(index++);
-                continue;
-            }
+                var item = Restore(state, current);
+                if (call.TargetMethod.Name == nameof(List<>.ForEach))
+                {
+                    Callback(callback, call, state, item);
+                    retained.Add(index);
+                    continue;
+                }
 
-            var remove = Matches(callback, call, state, item);
-            uncertain |= remove is null;
-            if (remove != true)
-            {
-                retained.Add(index);
+                var remove = Matches(callback, call, state, item);
+                uncertain |= remove is null;
+                if (remove != true)
+                {
+                    retained.Add(index);
+                }
             }
 
             index++;
         }
 
-        var contents = state.ArrayItems(site).Select(element => element.Value).ToArray();
+        var contents = state.BufferedItems(site).Select(element => (element.Item.Value, element.Optional)).ToArray();
         var kept = retained.Select(position => contents.ElementAtOrDefault(position)).ToList();
         if (uncertain)
         {
-            var possible = PageState.MergeValues(kept);
-            return [.. Enumerable.Repeat(possible, kept.Count)];
+            var possible = PageState.MergeValues(kept.Select(item => item.Value));
+            return [.. Enumerable.Repeat((possible, true), kept.Count)];
         }
 
         return kept;

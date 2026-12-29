@@ -12,7 +12,7 @@ internal sealed partial class PageState
 {
     internal static bool IsDeferredOperator(IMethodSymbol method)
     {
-        return method.IsExtensionMethod && method.ContainingType.ToDisplayString() == typeof(Enumerable).FullName
+        return method.IsExtensionMethod && method.Name != nameof(Enumerable.ToLookup) && method.ContainingType.ToDisplayString() == typeof(Enumerable).FullName
             && method.ReturnType.TypeKind == TypeKind.Interface && method.ReturnType.AllInterfaces.Any(type => type.SpecialType == SpecialType.System_Collections_IEnumerable);
     }
 
@@ -22,7 +22,7 @@ internal sealed partial class PageState
 
     private static readonly HashSet<string> Materializers =
         [
-            nameof(Enumerable.ToArray), nameof(Enumerable.ToList), nameof(Enumerable.ToDictionary), "ToHashSet",
+            nameof(Enumerable.ToArray), nameof(Enumerable.ToList), nameof(Enumerable.ToDictionary), nameof(Enumerable.ToLookup), "ToHashSet",
             nameof(Enumerable.Count), nameof(Enumerable.LongCount), nameof(Enumerable.Last), nameof(Enumerable.LastOrDefault),
             nameof(Enumerable.Single), nameof(Enumerable.SingleOrDefault), nameof(Enumerable.Sum), nameof(Enumerable.Average),
             nameof(Enumerable.Min), nameof(Enumerable.Max), PageIteration.MinBy, PageIteration.MaxBy, nameof(Enumerable.Aggregate)
@@ -277,7 +277,9 @@ internal sealed partial class PageState
         var predicate = Predicate(call);
         var origins = Origins.Empty;
         var order = 0;
-        var arguments = call.Arguments.Where(argument => argument.Parameter!.Name is not ("comparer" or "defaultValue" or "resultSelector")).OrderBy(argument => argument.Parameter!.Ordinal);
+        var arguments = call.Arguments.Where(argument => argument.Parameter!.Name is not
+            ("comparer" or "defaultValue" or "resultSelector" or "outerKeySelector" or "innerKeySelector"))
+            .OrderBy(argument => argument.Parameter!.Ordinal);
         var reverse = call.TargetMethod.Name == nameof(Enumerable.Prepend) || PageIteration.ReadsSecondFirst(call);
         foreach (var argument in reverse ? arguments.Reverse() : arguments)
         {
@@ -322,7 +324,7 @@ internal sealed partial class PageState
 
         if (EmptySource(argument.Value))
         {
-            return call.TargetMethod.Name == nameof(Enumerable.Zip) ? [UnknownSource(call, argument.Value, true)] : [];
+            return PageIteration.Pairs(call) ? [UnknownSource(call, argument.Value, true)] : [];
         }
 
         return [UnknownSource(call, argument.Value, true), UnknownSource(call, argument.Value, false)];

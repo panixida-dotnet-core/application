@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 using Allocation = (Microsoft.CodeAnalysis.IOperation Site, object? Context);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
+using Stored = (System.Collections.Immutable.ImmutableHashSet<object>? Value, bool Optional);
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
@@ -36,7 +37,7 @@ internal sealed partial class PageState
         return tuples.Create([key]).Add(site);
     }
 
-    private Origins SequenceValues(List<(Origins? Value, bool Optional)> values)
+    internal Origins SequenceValues(List<Stored> values)
     {
         var optional = Enumerable.Range(0, values.Count).Where(index => values[index].Optional).Cast<object>();
         return tuples.Create(values.Select(item => item.Value)).Union(optional);
@@ -87,12 +88,17 @@ internal sealed partial class PageState
         return Allocate(array, Enumerable.Repeat<Origins?>(null, length));
     }
 
-    private void Expand(ISpreadOperation spread, PageCalls calls)
+    internal IEnumerable<Stored> StoredValues(Origins contents)
     {
-        arrays[(spread, allocationContext)] = tuples.Create(Items(spread.Operand, calls));
+        return PageTuple.Indices(contents).Select(index => (tuples.Get(contents, index), contents.Contains(index)));
     }
 
-    private IEnumerable<Origins?> Items(IOperation source, PageCalls calls)
+    private void Expand(ISpreadOperation spread, PageCalls calls)
+    {
+        arrays[(spread, allocationContext)] = SequenceValues([.. Items(spread.Operand, calls)]);
+    }
+
+    private IEnumerable<Stored> Items(IOperation source, PageCalls calls)
     {
         var value = Origin(source);
         var items = ArrayContents(value);
@@ -102,9 +108,9 @@ internal sealed partial class PageState
         return calls.ExpandSpread(steps, this, items);
     }
 
-    private IEnumerable<Origins?> CollectionItems(IOperation element)
+    private IEnumerable<Stored> CollectionItems(IOperation element)
     {
-        return element is ISpreadOperation ? tuples.Elements(arrays[(element, allocationContext)]) : [StoreValue(element)];
+        return element is ISpreadOperation ? StoredValues(arrays[(element, allocationContext)]) : [(StoreValue(element), false)];
     }
 
     private Origins? ReadIndex(IPropertyReferenceOperation indexer, Origins? source)
@@ -142,10 +148,12 @@ internal sealed partial class PageState
         return indexer.Arguments[0].Value.ConstantValue.Value as int?;
     }
 
-    private Origins Allocate(IOperation site, IEnumerable<Origins?> elements)
+    private Origins Allocate(IOperation site, IEnumerable<Origins?> elements) => AllocateStorage(site, tuples.Create(elements));
+
+    private Origins AllocateStorage(IOperation site, Origins contents)
     {
         var allocation = (site, allocationContext);
-        arrays[allocation] = tuples.Create(elements);
+        arrays[allocation] = contents;
         if (site is IArrayCreationOperation or ICollectionExpressionOperation)
         {
             completedSlots.RemoveWhere(item => item.Batch.Equals(allocation));

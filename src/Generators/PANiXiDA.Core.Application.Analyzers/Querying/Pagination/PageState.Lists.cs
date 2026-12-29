@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 using Allocation = (Microsoft.CodeAnalysis.IOperation Site, object? Context);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
+using Stored = (System.Collections.Immutable.ImmutableHashSet<object>? Value, bool Optional);
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
@@ -35,13 +36,13 @@ internal sealed partial class PageState
                 return false;
             }
 
-            arrays[site] = sites.Length == 1 ? tuples.Create(values) : MergeContents(arrays[site], values);
+            arrays[site] = sites.Length == 1 ? SequenceValues(values) : MergeContents(arrays[site], values);
         }
 
         return true;
     }
 
-    private List<Origins?>? UpdatedItems(Allocation site, IInvocationOperation call, PageCalls calls, Origins?[] range)
+    private List<Stored>? UpdatedItems(Allocation site, IInvocationOperation call, PageCalls calls, Stored[] range)
     {
         if (call.TargetMethod.Name == nameof(List<>.Sort))
         {
@@ -53,7 +54,7 @@ internal sealed partial class PageState
             return calls.VisitList(call, this, site);
         }
 
-        var values = tuples.Elements(arrays[site]).ToList();
+        var values = StoredValues(arrays[site]).ToList();
         var length = values.Count;
         if (!Mutate(values, call, range))
         {
@@ -69,36 +70,36 @@ internal sealed partial class PageState
         return values;
     }
 
-    private static void SummarizeGrowth(List<Origins?> values, int length)
+    private static void SummarizeGrowth(List<Stored> values, int length)
     {
         var start = Math.Max(0, length - 1);
-        var tail = MergeValues(values.Skip(start));
+        var tail = MergeValues(values.Skip(start).Select(item => item.Value));
         values.RemoveRange(start, values.Count - start);
-        values.Add(tail);
+        values.Add((tail, true));
     }
 
-    internal Origins MergeContents(Origins previous, List<Origins?> updated)
+    internal Origins MergeContents(Origins previous, List<Stored> updated)
     {
-        var prior = tuples.Elements(previous).ToArray();
+        var prior = StoredValues(previous).ToArray();
         if (prior.Length == updated.Count)
         {
-            return previous.Union(tuples.Create(updated));
+            return previous.Union(SequenceValues(updated));
         }
 
         var shared = Math.Min(prior.Length, updated.Count);
-        var tail = MergeValues(prior.Concat(updated));
+        var tail = MergeValues(prior.Concat(updated).Select(item => item.Value));
         var merged = Enumerable.Range(0, Math.Max(prior.Length, updated.Count)).Select(index =>
-            index < shared ? MergeValues([prior[index], updated[index]]) : tail);
-        return tuples.Create(merged);
+            index < shared ? (MergeValues([prior[index].Value, updated[index].Value]), prior[index].Optional || updated[index].Optional) : (tail, true));
+        return SequenceValues([.. merged]);
     }
 
-    private bool Mutate(List<Origins?> values, IInvocationOperation call, Origins?[] range)
+    private bool Mutate(List<Stored> values, IInvocationOperation call, Stored[] range)
     {
         var arguments = call.Arguments.OrderBy(argument => argument.Parameter!.Ordinal).Select(argument => argument.Value).ToArray();
         switch (call.TargetMethod.Name)
         {
             case nameof(List<>.Add):
-                values.Add(StoreValue(arguments[0]));
+                values.Add((StoreValue(arguments[0]), false));
                 break;
             case nameof(List<>.AddRange):
                 values.AddRange(range);
@@ -113,7 +114,7 @@ internal sealed partial class PageState
                 values.Reverse();
                 break;
             case nameof(List<>.Insert) when arguments[0].ConstantValue.Value is int slot && (uint)slot <= values.Count:
-                values.Insert(slot, StoreValue(arguments[1]));
+                values.Insert(slot, (StoreValue(arguments[1]), false));
                 break;
             case nameof(List<>.RemoveAt) when arguments[0].ConstantValue.Value is int position && (uint)position < values.Count:
                 values.RemoveAt(position);
@@ -126,7 +127,7 @@ internal sealed partial class PageState
             case nameof(List<>.Reverse):
             case nameof(List<>.Sort):
                 values.Clear();
-                values.Add(null);
+                values.Add((null, false));
                 break;
             default:
                 return false;

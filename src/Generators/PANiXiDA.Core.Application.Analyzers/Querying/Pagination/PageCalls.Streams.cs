@@ -4,6 +4,7 @@ using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Imm
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 using Positions = System.Collections.Generic.Dictionary<(Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Key), int>;
 using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int? Count, object? Previous);
+using Stored = (System.Collections.Immutable.ImmutableHashSet<object>? Value, bool Optional);
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
@@ -11,11 +12,11 @@ internal sealed partial class PageCalls
 {
     private readonly HashSet<IInvocationOperation> expanding = [];
 
-    internal IEnumerable<Origins?> ExpandSpread(PageIteration[] steps, PageState state, Origins existing)
+    internal IEnumerable<Stored> ExpandSpread(PageIteration[] steps, PageState state, Origins existing)
     {
         if (steps.Length == 0)
         {
-            return state.Elements(existing);
+            return state.StoredValues(existing);
         }
 
         PageState? result = existing.IsEmpty ? null : state.Copy();
@@ -23,13 +24,13 @@ internal sealed partial class PageCalls
         foreach (var alternative in PageIteration.Alternatives(steps))
         {
             var branch = state.Copy();
-            var values = Compose(alternative, branch).Select(element => element.Value).ToList();
-            contents = result is null ? state.Tuple(values) : state.MergeContents(contents, values);
+            var values = Compose(alternative, branch).Select(element => (element.Value, branch.MaySkip)).ToList();
+            contents = result is null ? state.SequenceValues(values) : state.MergeContents(contents, values);
             Collect(ref result, branch);
         }
 
         state.Resume(result!);
-        return state.Elements(contents);
+        return state.StoredValues(contents);
     }
 
     private IEnumerable<Element> Compose(PageIteration[] steps, PageState state, IInvocationOperation? until = null)
@@ -91,7 +92,14 @@ internal sealed partial class PageCalls
             return [];
         }
 
-        return operand is null ? sources[0] : Zip(stage.Call, operand.Value.Selector, state, sources);
+        if (operand is null)
+        {
+            return sources[0];
+        }
+
+        return stage.Call.TargetMethod.Name == nameof(Enumerable.Zip)
+            ? Zip(stage.Call, operand.Value.Selector, state, sources)
+            : MatchSources(stage, state, sources);
     }
 
     private IEnumerable<Element> Source(PageIteration step, PageState state)

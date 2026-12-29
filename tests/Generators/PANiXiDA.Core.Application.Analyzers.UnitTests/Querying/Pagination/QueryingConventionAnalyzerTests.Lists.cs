@@ -196,4 +196,54 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Collection copies preserve optional positions when expanding their input")]
+    [InlineData("var values = new System.Collections.Generic.List<SortingParameters>(source);", 1)]
+    [InlineData("SortingParameters[] values = [.. source];", 1)]
+    [InlineData("System.Collections.Generic.List<SortingParameters> values = [.. source];", 1)]
+    [InlineData("var values = new System.Collections.Generic.List<SortingParameters>(); values.AddRange(source);", 1)]
+    [InlineData("var values = new[] { sortingParameters }.ToList(); values.InsertRange(0, source);", 1)]
+    [InlineData("var values = new System.Collections.Generic.List<SortingParameters>(source.ToArray());", 1)]
+    [InlineData("SortingParameters[] values = [sortingParameters, .. source];", 0)]
+    public async Task Analyze_WhenExpandingFilteredCollections_TracksOptionalItems(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var source = new[] { sortingParameters }.Where(_ => flag).Concat(new[] { SortingParameters.None });
+                    {{statement}}
+                    return new PageQuery(paginationParameters, values[0]);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Optional list elements do not guarantee execution of their callbacks")]
+    [InlineData("values.ForEach(x => sortingParameters = saved);", 1)]
+    [InlineData("values.RemoveAll(x => { sortingParameters = saved; return false; });", 1)]
+    [InlineData("values.RemoveAll(x => { sortingParameters = saved; return true; });", 1)]
+    [InlineData("values.Add(1); values.ForEach(x => sortingParameters = saved);", 0)]
+    [InlineData("values.Add(1); values.RemoveAll(x => { sortingParameters = saved; return false; });", 0)]
+    public async Task Analyze_WhenVisitingAFilteredList_PreservesSkippedCallbacks(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var saved = sortingParameters;
+                    sortingParameters = SortingParameters.None;
+                    var values = new[] { 0 }.Where(_ => flag).ToList();
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
