@@ -219,6 +219,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [Theory(DisplayName = "Ref returns preserve their original storage, including chained calls")]
     [InlineData("ref var alias = ref Alias(ref sortingParameters); alias = SortingParameters.None;", 1)]
     [InlineData("Alias(ref sortingParameters) = SortingParameters.None;", 1)]
+    [InlineData("var values = new[] { sortingParameters }; First(values) = SortingParameters.None;", 0)]
     [InlineData("var copy = Alias(ref sortingParameters); copy = SortingParameters.None;", 0)]
     [InlineData("var saved = sortingParameters; ref var alias = ref Alias(ref sortingParameters); alias = SortingParameters.None; alias = saved;", 0)]
     [InlineData("ref var alias = ref Alias(ref Alias(ref sortingParameters)); alias = SortingParameters.None;", 1)]
@@ -229,6 +230,7 @@ public sealed partial class QueryingConventionAnalyzerTests
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
             public class Mapper
             {
+                private static ref SortingParameters First(SortingParameters[] values) => ref values[0];
                 public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
                 {
                     static ref SortingParameters Alias(ref SortingParameters value) => ref value;
