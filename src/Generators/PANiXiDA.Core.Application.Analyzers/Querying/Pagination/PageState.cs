@@ -155,6 +155,21 @@ internal sealed class PageState
         return property.Property.Name == expected.Name ? Origin(property.Instance) : null;
     }
 
+    private static Origins? Clone(Origins? source, WithExpressionSyntax copy)
+    {
+        if (source is null)
+        {
+            return null;
+        }
+
+        if (source == Input)
+        {
+            return copy.Initializer.Expressions.Count == 0 ? Input : null;
+        }
+
+        return Origins.Empty.Add(copy);
+    }
+
     private Origins? Origin(IOperation? value)
     {
         return value switch
@@ -164,8 +179,7 @@ internal sealed class PageState
             IFlowCaptureReferenceOperation capture => captures.TryGetValue(capture.Id, out var origin) ? origin : null,
             IConversionOperation conversion => Origin(conversion.Operand),
             IPropertyReferenceOperation property when Request(property) is not null => Input,
-            IInvocationOperation { Syntax: WithExpressionSyntax } clone
-                when Origin(clone.Instance) is not null => Origins.Empty.Add(clone),
+            IInvocationOperation { Syntax: WithExpressionSyntax copy } clone => Clone(Origin(clone.Instance), copy),
             IInvocationOperation call when IsInput(call.Instance) || call.Arguments.Any(argument => IsInput(argument.Value)) => Input,
             _ => null
         };

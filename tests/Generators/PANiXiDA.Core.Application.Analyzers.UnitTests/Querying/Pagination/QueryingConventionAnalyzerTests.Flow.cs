@@ -100,6 +100,44 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
 
+    [Theory(DisplayName = "Unmodified copies of the paging values preserve the input")]
+    [InlineData("paginationParameters with { }", "sortingParameters with { }", 0)]
+    [InlineData("paginationParameters with { PageNumber = 1, PageSize = 2 }", "sortingParameters with { Fields = [] }", 2)]
+    public async Task Analyze_WhenCloningPageInputs_RejectsReplacedMembers(string page, string sort, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public static PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                    => new({{page}}, {{sort}});
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Asynchronous factories pair and forward pagination and sorting")]
+    [InlineData("Task<PageQuery>")]
+    [InlineData("ValueTask<PageQuery>")]
+    [InlineData("Task<Result<PageQuery>>")]
+    public async Task Analyze_WhenAFactoryWrapsItsQuery_ChecksTheUnwrappedResult(string type)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public abstract class Mapper
+            {
+                public abstract {{type}} Missing(PaginationParameters paginationParameters);
+                public abstract {{type}} Create(PaginationParameters paginationParameters, SortingParameters sortingParameters);
+                public {{type}} Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                    => Create(paginationParameters, sortingParameters);
+                public {{type}} Lost(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                    => Create(paginationParameters, SortingParameters.None);
+            }
+            """);
+
+        diagnostics.Count(item => item.Id == MethodSorting).ShouldBe(1);
+        diagnostics.Count(item => item.Id == Forwarding).ShouldBe(1);
+    }
+
     [Fact(DisplayName = "Both omitted optional page inputs belong to the same invocation")]
     public async Task Analyze_WhenBothArgumentsAreOmitted_ReportsEachReplacement()
     {

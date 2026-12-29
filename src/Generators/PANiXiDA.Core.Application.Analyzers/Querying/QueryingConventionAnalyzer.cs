@@ -128,9 +128,14 @@ public sealed partial class QueryingConventionAnalyzer : DiagnosticAnalyzer
 
     private static bool IsPageContract(IMethodSymbol method, QueryingTypes declarations, bool isReadRepository)
     {
-        return isReadRepository && IsReadOperation(method)
-            || declarations.PaginationPairs.IsPaginatedResult(method.ReturnType) == true
-            || ApplicationSymbolFacts.Implements(method.ReturnType, declarations.Query);
+        return isReadRepository && IsReadOperation(method) || ReturnsPageOrQuery(method.ReturnType, declarations);
+    }
+
+    private static bool ReturnsPageOrQuery(ITypeSymbol type, QueryingTypes declarations)
+    {
+        var result = declarations.PaginationPairs.Unwrap(type);
+        return ApplicationSymbolFacts.Implements(result, declarations.Query)
+            || declarations.PaginationPairs.IsPaginatedResult(result) == true;
     }
 
     private static void AnalyzeQuery(SymbolAnalysisContext context, INamedTypeSymbol query, QueryingTypes declarations,

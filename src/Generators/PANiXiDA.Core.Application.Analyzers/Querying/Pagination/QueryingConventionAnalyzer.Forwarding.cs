@@ -41,7 +41,7 @@ public sealed partial class QueryingConventionAnalyzer
     private static bool IsPageCall(IMethodSymbol target, QueryingTypes types)
     {
         var result = target.MethodKind == MethodKind.Constructor ? target.ContainingType : target.ReturnType;
-        return (ApplicationSymbolFacts.Implements(result, types.Query) || types.PaginationPairs.IsPaginatedResult(result) == true)
+        return ReturnsPageOrQuery(result, types)
             && target.Parameters.Any(parameter => ApplicationSymbolFacts.Same(parameter.Type, types.Pagination));
     }
 
