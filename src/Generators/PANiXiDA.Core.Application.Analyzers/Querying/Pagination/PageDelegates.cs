@@ -2,18 +2,18 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
 using Entry = (Microsoft.CodeAnalysis.IMethodSymbol Method, Microsoft.CodeAnalysis.Operations.IInvocationOperation? Factory,
-    Microsoft.CodeAnalysis.IOperation? Addition, bool Repeated, object? Previous);
+    System.Collections.Immutable.ImmutableHashSet<object>? Receiver, Microsoft.CodeAnalysis.IOperation? Addition, bool Repeated, object? Previous);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal static class PageDelegates
 {
-    internal static Origins Create(IMethodSymbol method) => Origins.Empty.Add(new Entry(method, null, null, false, null));
+    internal static Origins Create(IMethodSymbol method, Origins? receiver = null) => Origins.Empty.Add(new Entry(method, null, receiver, null, false, null));
 
-    internal static IEnumerable<IEnumerable<(IMethodSymbol Method, IInvocationOperation? Factory)>> Targets(Origins? origins)
+    internal static IEnumerable<IEnumerable<(IMethodSymbol Method, IInvocationOperation? Factory, Origins? Receiver)>> Targets(Origins? origins)
     {
-        return (origins ?? Origins.Empty).OfType<Entry>().Select(entry => List(entry).Select(item => (item.Method, item.Factory)));
+        return (origins ?? Origins.Empty).OfType<Entry>().Select(entry => List(entry).Select(item => (item.Method, item.Factory, item.Receiver)));
     }
 
     internal static Origins? Bind(Origins? value, IMethodSymbol function, IInvocationOperation call)
@@ -46,28 +46,33 @@ internal static class PageDelegates
         {
             foreach (var second in right.OfType<Entry>())
             {
-                var items = List(first);
-                var change = List(second);
-                if (kind == BinaryOperatorKind.Subtract)
-                {
-                    if (Remove(items, change))
-                    {
-                        combined = combined.Add(first);
-                    }
-                }
-                else
-                {
-                    Append(items, site, change);
-                }
-
-                if (items.Count > 0)
-                {
-                    combined = combined.Add(Chain(items));
-                }
+                combined = combined.Union(Combine(site, kind, first, second));
             }
         }
 
         return combined.IsEmpty ? null : combined;
+    }
+
+    private static IEnumerable<object> Combine(IOperation site, BinaryOperatorKind kind, Entry first, Entry second)
+    {
+        var items = List(first);
+        var change = List(second);
+        if (kind == BinaryOperatorKind.Subtract)
+        {
+            if (Remove(items, change))
+            {
+                yield return first;
+            }
+        }
+        else
+        {
+            Append(items, site, change);
+        }
+
+        if (items.Count > 0)
+        {
+            yield return Chain(items);
+        }
     }
 
     private static Entry Chain(IEnumerable<Entry> items)
@@ -106,7 +111,7 @@ internal static class PageDelegates
         for (var start = items.Count - change.Count; start >= 0; start--)
         {
             var slice = items.GetRange(start, change.Count);
-            if (slice.Select(item => (item.Method, item.Factory)).SequenceEqual(change.Select(item => (item.Method, item.Factory))))
+            if (slice.Select(item => (item.Method, item.Factory, item.Receiver)).SequenceEqual(change.Select(item => (item.Method, item.Factory, item.Receiver))))
             {
                 items.RemoveRange(start, change.Count);
                 return slice.Any(item => item.Repeated);

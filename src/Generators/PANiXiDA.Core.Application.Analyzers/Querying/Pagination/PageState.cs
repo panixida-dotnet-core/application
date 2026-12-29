@@ -12,6 +12,7 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 internal sealed partial class PageState
 {
     private static readonly Origins Input = Origins.Empty;
+    private readonly PageTuple tuples = new();
     private readonly Dictionary<ISymbol, Origins> symbols = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<CaptureId, Origins> captures = [];
     private readonly HashSet<Origins> restored = [];
@@ -42,6 +43,7 @@ internal sealed partial class PageState
 
     private PageState(PageState state)
     {
+        tuples = state.tuples;
         frames = new(state.frames);
         restored.UnionWith(state.restored);
         bindings = new Dictionary<ISymbol, Origins>(state.bindings, SymbolEqualityComparer.Default);
@@ -189,7 +191,7 @@ internal sealed partial class PageState
 
     private bool IsValid(Origins request) => !replaced.Overlaps(request) || restored.Contains(request);
 
-    private Origins? Invoke(IInvocationOperation call)
+    private Origins? Invoke(IInvocationOperation call, Origins? receiver = null)
     {
         if (results.TryGetValue(call, out var resultValue))
         {
@@ -207,15 +209,21 @@ internal sealed partial class PageState
             return Origin(call.Instance);
         }
 
+        if (IsDeferredOperator(call.TargetMethod))
+        {
+            return Origin(call.Arguments[0].Value);
+        }
+
+        var bound = receiver is not null && IsValid(receiver);
         var result = contracts.Unwrap(call.TargetMethod.ReturnType);
         if (PageSources.IsQuery(result, query))
         {
-            return NewQuery(call, SuppliesMember(call));
+            return NewQuery(call, bound || SuppliesMember(call));
         }
 
         if (ApplicationSymbolFacts.Same(result, expected))
         {
-            return SuppliesMember(call) ? Input : null;
+            return bound || SuppliesMember(call) ? Input : null;
         }
 
         return IsInput(call.Instance) || call.Arguments.Any(argument => IsInput(argument.Value)) ? Input : null;
@@ -267,9 +275,9 @@ internal sealed partial class PageState
     {
         return value switch
         {
-            ITupleOperation tuple => PageTuple.Create(tuple.Elements.Select(StoreValue)),
+            ITupleOperation tuple => tuples.Create(tuple.Elements.Select(StoreValue)),
             IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field
-                => PageTuple.Get(Origin(field.Instance), PageTuple.Index(field.Field)),
+                => tuples.Get(Origin(field.Instance), PageTuple.Index(field.Field)),
             ILocalReferenceOperation local => ReadSlot(local.Local),
             IParameterReferenceOperation input => ReadSlot(input.Parameter),
             IFlowCaptureReferenceOperation capture => captures.TryGetValue(capture.Id, out var origin) ? origin : null,
@@ -283,7 +291,7 @@ internal sealed partial class PageState
             IPropertyReferenceOperation property => ReadMember(property, Origin(property.Instance)),
             IDelegateCreationOperation creation => Origin(creation.Target),
             IFlowAnonymousFunctionOperation function => PageDelegates.Create(function.Symbol),
-            IMethodReferenceOperation reference => PageDelegates.Create(reference.Method),
+            IMethodReferenceOperation reference => PageDelegates.Create(reference.Method, Origin(reference.Instance)),
             IBinaryOperation { Type.TypeKind: TypeKind.Delegate } binary
                 => PageDelegates.Compose(binary, binary.OperatorKind, Origin(binary.LeftOperand), Origin(binary.RightOperand)),
             IInvocationOperation { Syntax: WithExpressionSyntax copy } clone => Clone(Origin(clone.Instance), copy),

@@ -4,28 +4,55 @@ using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
-internal static class PageTuple
+internal sealed class PageTuple
 {
+    private readonly Dictionary<(Origins? Value, int Index), Origins?> elements = [];
+
     internal static int Index(IFieldSymbol field)
     {
         return field.ContainingType.TupleElements.TakeWhile(element =>
             !SymbolEqualityComparer.Default.Equals(element.CorrespondingTupleField, field.CorrespondingTupleField)).Count();
     }
 
-    internal static Origins Create(IEnumerable<Origins?> elements)
+    internal Origins Create(IEnumerable<Origins?> elements)
     {
-        return Origins.Empty.Union(elements.SelectMany((element, index) => Tags(index, element)));
+        var values = elements.ToArray();
+        var tuple = Origins.Empty.Union(values.SelectMany((element, index) => Tags(index, element)));
+        for (var index = 0; index < values.Length; index++)
+        {
+            this.elements[(tuple, index)] = values[index];
+        }
+
+        return tuple;
     }
 
-    internal static Origins Set(Origins? tuple, int index, Origins? value)
+    internal Origins Set(Origins? tuple, int index, Origins? value)
     {
         var kept = Items(tuple).Where(element => element.Index != index).Cast<object>();
-        return Origins.Empty.Union(kept).Union(Tags(index, value));
+        var updated = Origins.Empty.Union(kept).Union(Tags(index, value));
+        foreach (var slot in Items(tuple).Select(item => item.Index).Distinct())
+        {
+            elements[(updated, slot)] = Get(tuple, slot);
+        }
+
+        elements[(updated, index)] = value;
+        return updated;
     }
 
     internal static bool IsTuple(Origins? value) => Items(value).Any();
 
-    internal static Origins? Get(Origins? tuple, int index)
+    internal Origins? Get(Origins? tuple, int index)
+    {
+        if (!elements.TryGetValue((tuple, index), out var value))
+        {
+            value = Read(tuple, index);
+            elements[(tuple, index)] = value;
+        }
+
+        return value;
+    }
+
+    private static Origins? Read(Origins? tuple, int index)
     {
         var elements = Items(tuple).Where(element => element.Index == index).Select(item => item.Value).ToArray();
         if (elements.Length == 0 || elements.Any(item => item is null))

@@ -10,6 +10,12 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageState
 {
+    private static bool IsDeferredOperator(IMethodSymbol method)
+    {
+        return method.IsExtensionMethod && method.ContainingType.ToDisplayString() == typeof(Enumerable).FullName
+            && method.ReturnType.TypeKind == TypeKind.Interface && method.ReturnType.AllInterfaces.Any(type => type.SpecialType == SpecialType.System_Collections_IEnumerable);
+    }
+
     private static readonly HashSet<string> Materializers =
         [nameof(Enumerable.ToArray), nameof(Enumerable.ToList), nameof(Enumerable.Count), nameof(Enumerable.ToDictionary), nameof(Enumerable.Last)];
     private readonly Dictionary<(IInvocationOperation Source, ISymbol Slot), Origins> frames = [];

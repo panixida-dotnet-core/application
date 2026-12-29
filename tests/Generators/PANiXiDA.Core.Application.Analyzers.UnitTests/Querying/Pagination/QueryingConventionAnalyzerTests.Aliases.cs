@@ -170,6 +170,33 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
 
+    [Theory(DisplayName = "A tuple preserves the identity of the restored query even when another element changes")]
+    [InlineData("", "values.Item1", 0)]
+    [InlineData("values.Item2 = 42;", "values.Item1", 0)]
+    [InlineData("var copy = values;", "copy.Item1", 0)]
+    [InlineData("var other = (test ? first : second, 0);", "other.Item1", 1)]
+    [InlineData("values.Item1.SortingParameters = SortingParameters.None;", "values.Item1", 1)]
+    [InlineData("", "first", 1)]
+    public async Task Analyze_WhenRestoringATupleMember_RemembersTheSelectedReceiver(string statement, string target, int count)
+    {
+        var diagnostics = await AnalyzeAsync(MutableSource + $$"""
+            public class Mapper(bool flag, bool test)
+            {
+                public PageQuery Map(Mutable first, Mutable second)
+                {
+                    var saved = first.SortingParameters;
+                    first.SortingParameters = SortingParameters.None;
+                    var values = (flag ? first : second, 0);
+                    values.Item1.SortingParameters = saved;
+                    {{statement}}
+                    return new PageQuery(first.PaginationParameters, {{target}}.SortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
     [Theory(DisplayName = "Restoring a conditional receiver only proves that receiver valid")]
     [InlineData("first", "", 1)]
     [InlineData("request", "", 0)]

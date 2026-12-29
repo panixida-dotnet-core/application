@@ -28,6 +28,11 @@ internal sealed partial class PageState
         Set(symbols, call.TargetMethod, StoreValue(value));
     }
 
+    internal void ReturnFromMethod(IInvocationOperation call, Origins? receiver)
+    {
+        Set(symbols, call.TargetMethod, Invoke(call, receiver));
+    }
+
     internal void BindClosure(IMethodSymbol function, IInvocationOperation call)
     {
         if (PageDelegates.Bind(ReadSlot(call.TargetMethod), function, call) is { } bound)
@@ -57,14 +62,14 @@ internal sealed partial class PageState
         Resume(result);
     }
 
-    internal IEnumerable<IEnumerable<(IMethodSymbol Method, IInvocationOperation? Factory)>> Targets(IInvocationOperation call)
+    internal IEnumerable<IEnumerable<(IMethodSymbol Method, IInvocationOperation? Factory, Origins? Receiver)>> Targets(IInvocationOperation call)
     {
         if (call.TargetMethod.MethodKind == MethodKind.DelegateInvoke)
         {
             return PageDelegates.Targets(Origin(call.Instance));
         }
 
-        return [[(call.TargetMethod, null)]];
+        return [[(call.TargetMethod, null, null)]];
     }
 
     internal void InvalidateArguments(IEnumerable<IArgumentOperation> arguments)

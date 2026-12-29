@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
@@ -32,11 +33,11 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
         foreach (var targets in state.Targets(call))
         {
             var exit = state;
-            foreach (var (target, factory) in targets)
+            foreach (var (target, factory, receiver) in targets)
             {
                 var function = target.OriginalDefinition;
                 var closure = exit.OpenClosure(function, factory);
-                exit = Run(function, call, closure);
+                exit = Run(function, call, closure, receiver: receiver);
                 exit.CloseClosure(function, factory);
             }
 
@@ -69,7 +70,8 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
         }
     }
 
-    private PageState Run(IMethodSymbol function, IInvocationOperation call, PageState state, PageIteration? step = null)
+    private PageState Run(IMethodSymbol function, IInvocationOperation call, PageState state, PageIteration? step = null,
+        ImmutableHashSet<object>? receiver = null)
     {
         if (functions.Count == 0)
         {
@@ -87,7 +89,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
             var fallback = state.Copy();
             fallback.InvalidateArguments(call.Arguments);
             state.RecordException(fallback);
-            fallback.Return(call, call);
+            fallback.ReturnFromMethod(call, receiver);
             return fallback;
         }
 
@@ -99,7 +101,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
             return initial;
         }
 
-        capture?.Enter(function, state);
+        capture?.Enter(function, initial);
         var result = step is { Disposing: true }
             ? DisposeIterator(body, initial, step)
             : Execute(body, initial, state, call, step);

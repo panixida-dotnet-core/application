@@ -54,7 +54,7 @@ internal sealed partial class PageState
         {
             var element = pattern.DeconstructionSubpatterns[index];
             var origin = pattern.MatchedType.IsTupleType
-                ? PageTuple.Get(value, index)
+                ? tuples.Get(value, index)
                 : MatchedMember(element.InputType, value);
             Bind(element, origin);
         }
@@ -171,7 +171,7 @@ internal sealed partial class PageState
             for (var index = 0; index < tuple.Elements.Length; index++)
             {
                 var element = tuple.Elements[index];
-                var origin = PageTuple.IsTuple(value) ? PageTuple.Get(value, index) : MatchedMember(element.Type, value);
+                var origin = PageTuple.IsTuple(value) ? tuples.Get(value, index) : MatchedMember(element.Type, value);
                 Deconstruct(element, origin);
             }
         }
@@ -187,8 +187,8 @@ internal sealed partial class PageState
     {
         if (type is INamedTypeSymbol { IsTupleType: true } tuple && value is not null)
         {
-            return PageTuple.Create(tuple.TupleElements.Select((field, index) =>
-                CopyValue(field.Type, (target, index), PageTuple.Get(value, index))));
+            return tuples.Create(tuple.TupleElements.Select((field, index) =>
+                CopyValue(field.Type, (target, index), tuples.Get(value, index))));
         }
 
         return type is { IsValueType: true } && PageSources.IsQuery(type, query)
@@ -210,7 +210,7 @@ internal sealed partial class PageState
                 break;
             case IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field:
                 var receiver = field.Instance!;
-                Write(receiver, PageTuple.Set(Origin(receiver), PageTuple.Index(field.Field), value));
+                Write(receiver, tuples.Set(Origin(receiver), PageTuple.Index(field.Field), value));
                 break;
             case ILocalReferenceOperation local:
                 WriteSlot(local.Local, value);

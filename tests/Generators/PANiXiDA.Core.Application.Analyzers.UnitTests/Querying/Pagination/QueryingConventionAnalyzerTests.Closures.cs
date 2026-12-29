@@ -23,6 +23,31 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
 
+    [Theory(DisplayName = "Each local call binds its own arguments before collecting input origins")]
+    [InlineData("sortingParameters", 0)]
+    [InlineData("SortingParameters.None", 1)]
+    public async Task Analyze_WhenRepeatingLocalCalls_RebindsInputs(string value, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    PageQuery Build(SortingParameters sort)
+                    {
+                        var result = new PageQuery(paginationParameters, sort);
+                        sort = SortingParameters.None;
+                        return result;
+                    }
+                    _ = Build(sortingParameters);
+                    return Build({{value}});
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
     [Theory(DisplayName = "Each delegate returned by a local factory retains its own captured variables")]
     [InlineData("sortingParameters", "SortingParameters.None", "", "first()", 0)]
     [InlineData("sortingParameters", "SortingParameters.None", "Func<SortingParameters> Relay(Func<SortingParameters> callback) => callback;", "Relay(first)()", 0)]

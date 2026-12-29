@@ -31,6 +31,37 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
 
+    [Theory(DisplayName = "A method group retains its receiver and observes later writes to that receiver")]
+    [InlineData("", "sort()", 0)]
+    [InlineData("query.SortingParameters = SortingParameters.None;", "sort()", 1)]
+    [InlineData("query = new Request();", "sort()", 0)]
+    [InlineData("query.SortingParameters = SortingParameters.None; query = new Request();", "sort()", 1)]
+    [InlineData("", "copy().SortingParameters", 0)]
+    [InlineData("query.SortingParameters = SortingParameters.None;", "copy().SortingParameters", 1)]
+    public async Task Analyze_WhenBindingAMethodGroup_PreservesTheReceiver(string update, string sort, int count)
+    {
+        var diagnostics = await AnalyzeAsync(MutableSource + $$"""
+            public sealed class Request : Mutable
+            {
+                public SortingParameters GetSorting() => SortingParameters;
+                public Request Copy() => (Request)MemberwiseClone();
+            }
+            public class Mapper
+            {
+                public PageQuery Map(Request query)
+                {
+                    var page = query.PaginationParameters;
+                    Func<SortingParameters> sort = query.GetSorting;
+                    Func<Request> copy = query.Copy;
+                    {{update}}
+                    return new PageQuery(page, {{sort}});
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
     [Theory(DisplayName = "Only executed functions update the paging values forwarded by their caller")]
     [InlineData("Reset();", 1)]
     [InlineData("Action callback = Reset; callback();", 1)]
