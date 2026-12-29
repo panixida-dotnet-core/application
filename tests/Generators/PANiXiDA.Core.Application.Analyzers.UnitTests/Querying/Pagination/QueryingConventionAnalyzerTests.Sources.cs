@@ -29,12 +29,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("new Mutable { PaginationParameters = query.PaginationParameters, SortingParameters = query.SortingParameters }", "", 0)]
     public async Task Analyze_WhenUsingAFactory_TracksUpdatesOnItsResult(string expression, string update, int count)
     {
-        var diagnostics = await AnalyzeAsync(PageSource + $$"""
-            public class Mutable : IQuery<Result<PaginationResult<int>>>
-            {
-                public PaginationParameters PaginationParameters { get; set; } = new(1, 10);
-                public SortingParameters SortingParameters { get; set; } = SortingParameters.None;
-            }
+        var diagnostics = await AnalyzeAsync(MutableSource + $$"""
             public abstract class Mapper
             {
                 public abstract Mutable Create(PaginationParameters paginationParameters, SortingParameters sortingParameters);

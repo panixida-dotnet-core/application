@@ -8,6 +8,8 @@ internal sealed class PaginationContracts(IAssemblySymbol application, Compilati
 {
     private readonly INamedTypeSymbol? _paginationResult = application.GetTypeByMetadataName(ApplicationMetadataNames.PaginationResult);
     private readonly INamedTypeSymbol? _readModel = application.GetTypeByMetadataName(ApplicationMetadataNames.ReadModel);
+    private readonly INamedTypeSymbol? _taskFactory = GetRuntimeType(compilation, ApplicationMetadataNames.TaskFactory);
+    private readonly INamedTypeSymbol? _valueTaskFactory = GetRuntimeType(compilation, ApplicationMetadataNames.ValueTaskFactory);
     private readonly INamedTypeSymbol? _task = GetRuntimeType(compilation, ApplicationMetadataNames.Task);
     private readonly INamedTypeSymbol? _valueTask = GetRuntimeType(compilation, ApplicationMetadataNames.ValueTask);
     private readonly INamedTypeSymbol? _result = compilation.GetTypesByMetadataName(ApplicationMetadataNames.Result)
@@ -20,13 +22,25 @@ internal sealed class PaginationContracts(IAssemblySymbol application, Compilati
         return GetProperties(type).Any(property => property.RefKind == RefKind.None && ApplicationSymbolFacts.Same(property.Type, Parameters));
     }
 
+    internal bool IsFromResult(IMethodSymbol method)
+    {
+        return method.Name == nameof(Task.FromResult)
+            && (ApplicationSymbolFacts.Same(method.ContainingType, _taskFactory)
+                || ApplicationSymbolFacts.Same(method.ContainingType, _valueTaskFactory));
+    }
+
+    internal bool IsAwaitable(ITypeSymbol type)
+    {
+        return ApplicationSymbolFacts.Same(type.OriginalDefinition, _task)
+            || ApplicationSymbolFacts.Same(type.OriginalDefinition, _valueTask);
+    }
+
     internal ITypeSymbol Unwrap(ITypeSymbol type)
     {
         while (type is INamedTypeSymbol { IsGenericType: true, TypeKind: not TypeKind.Error } named)
         {
             var definition = named.OriginalDefinition;
-            if (!ApplicationSymbolFacts.Same(definition, _task) && !ApplicationSymbolFacts.Same(definition, _valueTask)
-                && !ApplicationSymbolFacts.Same(definition, _result))
+            if (!IsAwaitable(definition) && !ApplicationSymbolFacts.Same(definition, _result))
             {
                 break;
             }

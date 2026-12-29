@@ -14,6 +14,7 @@ internal sealed class PageState
     private static readonly Origins Input = Origins.Empty;
     private readonly Dictionary<ISymbol, Origins> symbols = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<CaptureId, Origins> captures = [];
+    private readonly HashSet<Origins> restored = [];
     private Origins replaced = Origins.Empty;
     private readonly ITypeSymbol expected;
     private readonly INamedTypeSymbol? query;
@@ -41,6 +42,7 @@ internal sealed class PageState
 
     private PageState(PageState state)
     {
+        restored.UnionWith(state.restored);
         replaced = state.replaced;
         expected = state.expected;
         query = state.query;
@@ -61,9 +63,11 @@ internal sealed class PageState
     internal bool Merge(PageState incoming)
     {
         var previous = replaced.Count;
+        var valid = restored.Count;
+        restored.IntersectWith(incoming.restored);
         replaced = replaced.Union(incoming.replaced);
         var changed = Merge(symbols, incoming.symbols);
-        return Merge(captures, incoming.captures) || changed || replaced.Count != previous;
+        return Merge(captures, incoming.captures) || changed || replaced.Count != previous || restored.Count != valid;
     }
 
     private static bool Merge<TKey>(Dictionary<TKey, Origins> current, Dictionary<TKey, Origins> incoming) where TKey : notnull
@@ -147,7 +151,7 @@ internal sealed class PageState
         switch (target)
         {
             case IPropertyReferenceOperation property when Request(property) is { } request:
-                replaced = value == Input ? replaced.Except(request) : replaced.Union(request);
+                UpdateMember(request, value == Input);
                 break;
             case ILocalReferenceOperation local:
                 Set(symbols, local.Local, value);
@@ -155,6 +159,23 @@ internal sealed class PageState
             case IParameterReferenceOperation input:
                 Set(symbols, input.Parameter, value);
                 break;
+        }
+    }
+
+    private void UpdateMember(Origins request, bool isInput)
+    {
+        if (!isInput)
+        {
+            replaced = replaced.Union(request);
+            restored.RemoveWhere(alias => alias.Overlaps(request));
+        }
+        else if (request.Count == 1)
+        {
+            replaced = replaced.Except(request);
+        }
+        else
+        {
+            restored.Add(request);
         }
     }
 
@@ -183,8 +204,21 @@ internal sealed class PageState
         return Origins.Empty.Add(identity);
     }
 
+    private bool IsValid(Origins request) => !replaced.Overlaps(request) || restored.Contains(request);
+
     private Origins? Invoke(IInvocationOperation call)
     {
+        if (contracts.IsFromResult(call.TargetMethod))
+        {
+            return Origin(call.Arguments[0].Value);
+        }
+
+        if (call.TargetMethod.Name is nameof(Task.ConfigureAwait) or nameof(ValueTask<int>.AsTask)
+            && contracts.IsAwaitable(call.TargetMethod.ContainingType))
+        {
+            return Origin(call.Instance);
+        }
+
         if (ApplicationSymbolFacts.Implements(contracts.Unwrap(call.TargetMethod.ReturnType), query))
         {
             return NewQuery(call, call.Arguments.Any(item => SuppliesMember(item.Value)));
@@ -195,7 +229,7 @@ internal sealed class PageState
 
     private bool SuppliesMember(IOperation value)
     {
-        return Origin(value) is { } source && !replaced.Overlaps(source)
+        return Origin(value) is { } source && IsValid(source)
             && (source == Input || ApplicationSymbolFacts.Implements(value.Type!, query));
     }
 
@@ -212,7 +246,7 @@ internal sealed class PageState
             return copy.Initializer.Expressions.Count == 0 ? Input : null;
         }
 
-        return NewQuery(copy, source is not null && !replaced.Overlaps(source));
+        return NewQuery(copy, source is not null && IsValid(source));
     }
 
     private Origins? Origin(IOperation? value)
@@ -224,9 +258,13 @@ internal sealed class PageState
             IFlowCaptureReferenceOperation capture => captures.TryGetValue(capture.Id, out var origin) ? origin : null,
             IConversionOperation conversion => Origin(conversion.Operand),
             IAwaitOperation awaited => Origin(awaited.Operation),
+            IObjectCreationOperation creation when contracts.IsAwaitable(creation.Type!) && creation.Arguments.Length == 1
+                => Origin(creation.Arguments[0].Value),
             IObjectCreationOperation creation when ApplicationSymbolFacts.Implements(creation.Type!, query)
                 => NewQuery(creation, creation.Arguments.Any(item => SuppliesMember(item.Value))),
-            IPropertyReferenceOperation property when Request(property) is { } request && !replaced.Overlaps(request) => Input,
+            IPropertyReferenceOperation property when property.Property.Name == nameof(Task<int>.Result)
+                && contracts.IsAwaitable(property.Property.ContainingType) => Origin(property.Instance),
+            IPropertyReferenceOperation property when Request(property) is { } request && IsValid(request) => Input,
             IDelegateCreationOperation creation => Origin(creation.Target),
             IFlowAnonymousFunctionOperation function => Origins.Empty.Add(function.Symbol),
             IMethodReferenceOperation reference => Origins.Empty.Add(reference.Method),

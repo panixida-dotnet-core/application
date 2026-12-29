@@ -23,8 +23,10 @@ internal static class ApplicationMetadataNames
     internal const string DateOnly = SystemNamespacePrefix + "DateOnly";
     internal const string TimeOnly = SystemNamespacePrefix + "TimeOnly";
     internal const string TimeSpan = SystemNamespacePrefix + "TimeSpan";
-    internal const string Task = SystemNamespacePrefix + "Threading.Tasks.Task`1";
-    internal const string ValueTask = SystemNamespacePrefix + "Threading.Tasks.ValueTask`1";
+    internal const string TaskFactory = SystemNamespacePrefix + "Threading.Tasks.Task";
+    internal const string ValueTaskFactory = SystemNamespacePrefix + "Threading.Tasks.ValueTask";
+    internal const string Task = TaskFactory + "`1";
+    internal const string ValueTask = ValueTaskFactory + "`1";
 
     internal const string NamespaceSeparator = ".";
     internal const string GlobalNamespacePrefix = "global::";

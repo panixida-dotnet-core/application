@@ -1,0 +1,66 @@
+namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Querying;
+
+public sealed partial class QueryingConventionAnalyzerTests
+{
+    private const string MutableSource = PageSource + """
+        public class Mutable : IQuery<Result<PaginationResult<int>>>
+        {
+            public PaginationParameters PaginationParameters { get; set; } = new(1, 10);
+            public SortingParameters SortingParameters { get; set; } = SortingParameters.None;
+        }
+
+        """;
+
+    [Theory(DisplayName = "Runtime task wrappers preserve the identity of a mutable query")]
+    [InlineData("await Task.FromResult(query)", 1)]
+    [InlineData("await ValueTask.FromResult(query)", 1)]
+    [InlineData("await new ValueTask<Mutable>(query)", 1)]
+    [InlineData("await Task.FromResult(query).ConfigureAwait(false)", 1)]
+    [InlineData("await ValueTask.FromResult(query).AsTask()", 1)]
+    [InlineData("Task.FromResult(query).Result", 1)]
+    [InlineData("await FromResult()", 0)]
+    [InlineData("await new ValueTask<Mutable>()", 0)]
+    public async Task Analyze_WhenUnwrappingAQuery_TracksAliasedWrites(string expression, int count)
+    {
+        var diagnostics = await AnalyzeAsync(MutableSource + $$"""
+            public abstract class Mapper
+            {
+                public abstract Task<Mutable> FromResult();
+
+                public async Task<PageQuery> Map(Mutable query)
+                {
+                    var request = {{expression}};
+                    request.SortingParameters = SortingParameters.None;
+                    return new PageQuery(query.PaginationParameters, query.SortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Restoring a conditional receiver only proves that receiver valid")]
+    [InlineData("first", "", 1)]
+    [InlineData("request", "", 0)]
+    [InlineData("request", "first.SortingParameters = SortingParameters.None;", 1)]
+    [InlineData("request", "if (flag) request.SortingParameters = SortingParameters.None;", 1)]
+    public async Task Analyze_WhenTheReceiverMayAliasSeveralQueries_RestoresOnlyTheKnownTarget(string result, string update, int count)
+    {
+        var diagnostics = await AnalyzeAsync(MutableSource + $$"""
+            public class Mapper(bool flag)
+            {
+                public PageQuery Map(Mutable first, Mutable second)
+                {
+                    var saved = first.SortingParameters;
+                    first.SortingParameters = SortingParameters.None;
+                    var request = flag ? first : second;
+                    request.SortingParameters = saved;
+                    {{update}}
+                    return new PageQuery(first.PaginationParameters, {{result}}.SortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+}
