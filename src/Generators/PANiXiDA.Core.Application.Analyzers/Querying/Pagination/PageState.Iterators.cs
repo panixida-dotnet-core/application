@@ -21,7 +21,7 @@ internal sealed partial class PageState
 
     private static readonly HashSet<string> Materializers =
         [
-            nameof(Enumerable.ToArray), nameof(Enumerable.ToList), nameof(Enumerable.ToDictionary), nameof(Enumerable.ToHashSet),
+            nameof(Enumerable.ToArray), nameof(Enumerable.ToList), nameof(Enumerable.ToDictionary), "ToHashSet",
             nameof(Enumerable.Count), nameof(Enumerable.LongCount), nameof(Enumerable.Last), nameof(Enumerable.LastOrDefault),
             nameof(Enumerable.Single), nameof(Enumerable.SingleOrDefault)
         ];
