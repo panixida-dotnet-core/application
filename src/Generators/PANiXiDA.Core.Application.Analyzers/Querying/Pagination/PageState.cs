@@ -15,11 +15,15 @@ internal sealed class PageState
     private readonly Dictionary<ISymbol, Origins> symbols = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<CaptureId, Origins> captures = [];
     private readonly ITypeSymbol expected;
+    private readonly INamedTypeSymbol? query;
 
-    internal PageState(IMethodSymbol caller, ITypeSymbol expected, INamedTypeSymbol? query)
+    internal PageState? Exceptional { get; private set; }
+
+    internal PageState(IEnumerable<IParameterSymbol> parameters, ITypeSymbol expected, INamedTypeSymbol? query)
     {
         this.expected = expected;
-        foreach (var parameter in caller.Parameters)
+        this.query = query;
+        foreach (var parameter in parameters)
         {
             if (ApplicationSymbolFacts.Same(parameter.Type, expected))
             {
@@ -35,6 +39,7 @@ internal sealed class PageState
     private PageState(PageState state)
     {
         expected = state.expected;
+        query = state.query;
         symbols = new Dictionary<ISymbol, Origins>(state.symbols, SymbolEqualityComparer.Default);
         captures = new Dictionary<CaptureId, Origins>(state.captures);
     }
@@ -71,6 +76,18 @@ internal sealed class PageState
     {
         switch (operation)
         {
+            case IInvocationOperation or IObjectCreationOperation or IPropertyReferenceOperation or IAwaitOperation
+                or IArrayElementReferenceOperation or IThrowOperation:
+                if (Exceptional is null)
+                {
+                    Exceptional = Copy();
+                }
+                else
+                {
+                    Exceptional.Merge(this);
+                }
+
+                break;
             case IFlowCaptureOperation capture:
                 Set(captures, capture.Id, Origin(capture.Value));
                 break;
@@ -155,6 +172,12 @@ internal sealed class PageState
         return property.Property.Name == expected.Name ? Origin(property.Instance) : null;
     }
 
+    private bool IsForwardedQuery(IObjectCreationOperation creation)
+    {
+        return ApplicationSymbolFacts.Implements(creation.Type!, query)
+            && creation.Arguments.Any(item => ApplicationSymbolFacts.Same(item.Parameter?.Type, expected) && IsInput(item.Value));
+    }
+
     private static Origins? Clone(Origins? source, WithExpressionSyntax copy)
     {
         if (source is null)
@@ -179,6 +202,7 @@ internal sealed class PageState
             IFlowCaptureReferenceOperation capture => captures.TryGetValue(capture.Id, out var origin) ? origin : null,
             IConversionOperation conversion => Origin(conversion.Operand),
             IAwaitOperation awaited => Origin(awaited.Operation),
+            IObjectCreationOperation creation when IsForwardedQuery(creation) => Origins.Empty.Add(creation),
             IPropertyReferenceOperation property when Request(property) is not null => Input,
             IInvocationOperation { Syntax: WithExpressionSyntax copy } clone => Clone(Origin(clone.Instance), copy),
             IInvocationOperation call when IsInput(call.Instance) || call.Arguments.Any(argument => IsInput(argument.Value)) => Input,

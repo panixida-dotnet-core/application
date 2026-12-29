@@ -27,14 +27,14 @@ internal sealed class PageFlow(ControlFlowGraph graph)
                 return false;
             }
 
-            foreach (var next in Successors(current))
+            foreach (var (next, incoming) in Successors(current, state))
             {
                 if (next.State is null)
                 {
-                    next.State = state.Copy();
+                    next.State = incoming.Copy();
                     pending.Enqueue(next);
                 }
-                else if (next.State.Merge(state))
+                else if (next.State.Merge(incoming))
                 {
                     pending.Enqueue(next);
                 }
@@ -56,13 +56,13 @@ internal sealed class PageFlow(ControlFlowGraph graph)
         return step;
     }
 
-    private IEnumerable<Step> Successors(Step current)
+    private IEnumerable<(Step Step, PageState State)> Successors(Step current, PageState state)
     {
         var block = current.Block;
         if (current.Continuation is { } resume
             && block.FallThroughSuccessor!.Semantics == ControlFlowBranchSemantics.StructuredExceptionHandling)
         {
-            yield return resume;
+            yield return (resume, state);
         }
 
         foreach (var branch in outgoing[block.Ordinal])
@@ -73,13 +73,13 @@ internal sealed class PageFlow(ControlFlowGraph graph)
                 target = GetStep(graph.Blocks[region.FirstBlockOrdinal], target);
             }
 
-            yield return target;
+            yield return (target, state);
         }
 
         foreach (var handler in handlers[block.Ordinal])
         {
             var continuation = handler.Kind == ControlFlowRegionKind.Finally ? null : current.Continuation;
-            yield return GetStep(graph.Blocks[handler.FirstBlockOrdinal], continuation);
+            yield return (GetStep(graph.Blocks[handler.FirstBlockOrdinal], continuation), state.Exceptional ?? state);
         }
     }
 

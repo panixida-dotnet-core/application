@@ -9,7 +9,18 @@ internal sealed class PageInput(IArgumentOperation argument, CancellationToken c
     internal bool IsForwarded(ControlFlowGraph graph, IMethodSymbol caller, INamedTypeSymbol? query)
     {
         var flow = new PageFlow(FindBody(graph, caller));
-        return flow.Traverse(new PageState(caller, argument.Parameter!.Type, query), CheckBlock);
+        return flow.Traverse(new PageState(Parameters(caller), argument.Parameter!.Type, query), CheckBlock);
+    }
+
+    internal static IEnumerable<IParameterSymbol> Parameters(IMethodSymbol method)
+    {
+        if (!method.IsStatic && method.MethodKind is MethodKind.LocalFunction or MethodKind.AnonymousFunction
+            && method.ContainingSymbol is IMethodSymbol outer)
+        {
+            return method.Parameters.Concat(Parameters(outer));
+        }
+
+        return method.Parameters;
     }
 
     private ControlFlowGraph FindBody(ControlFlowGraph graph, IMethodSymbol method)

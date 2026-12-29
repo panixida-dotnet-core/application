@@ -20,7 +20,7 @@ public sealed partial class QueryingConventionAnalyzer
         }
 
         var caller = argument.SemanticModel!.GetEnclosingSymbol(argument.Syntax.SpanStart, context.CancellationToken);
-        if (caller is not IMethodSymbol method || !method.Parameters.Any(input => Supplies(input.Type, parameter.Type, types)))
+        if (caller is not IMethodSymbol method || !PageInput.Parameters(method).Any(input => Supplies(input.Type, parameter.Type, types)))
         {
             return;
         }
