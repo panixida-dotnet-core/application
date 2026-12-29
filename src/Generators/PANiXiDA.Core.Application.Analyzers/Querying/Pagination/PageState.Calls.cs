@@ -171,6 +171,8 @@ internal sealed partial class PageState
 
         completedTasks.Clear();
         completedTasks.UnionWith(result.completedTasks);
+        completedSlots.Clear();
+        completedSlots.UnionWith(result.completedSlots);
         cursors.Clear();
         foreach (var pair in result.cursors)
         {

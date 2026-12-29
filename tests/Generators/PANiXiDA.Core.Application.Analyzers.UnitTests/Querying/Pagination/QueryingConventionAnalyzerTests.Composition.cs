@@ -514,4 +514,29 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "SelectMany enumerators own independent inner positions and frames")]
+    [InlineData("second.MoveNext(); sortingParameters = second.Current;", 1)]
+    [InlineData("second.MoveNext(); first.MoveNext(); sortingParameters = first.Current;", 0)]
+    [InlineData("second.MoveNext(); first.Dispose(); second.MoveNext(); sortingParameters = second.Current;", 0)]
+    [InlineData("first.Dispose(); second.MoveNext(); sortingParameters = second.Current;", 1)]
+    public async Task Analyze_WhenAdvancingAnotherEnumerator_PreservesInnerState(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var sequence = new[] { 0 }.SelectMany(_ => new[] { SortingParameters.None, sortingParameters });
+                    var first = sequence.GetEnumerator();
+                    var second = sequence.GetEnumerator();
+                    first.MoveNext();
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

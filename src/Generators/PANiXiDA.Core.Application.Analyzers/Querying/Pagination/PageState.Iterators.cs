@@ -27,14 +27,14 @@ internal sealed partial class PageState
             nameof(Enumerable.Single), nameof(Enumerable.SingleOrDefault), nameof(Enumerable.Sum), nameof(Enumerable.Average),
             nameof(Enumerable.Min), nameof(Enumerable.Max), nameof(Enumerable.Aggregate)
         ];
-    private readonly Dictionary<(IInvocationOperation Source, ISymbol Slot), Origins> frames = [];
+    private readonly Dictionary<(object Source, ISymbol Slot), Origins> frames = [];
 
     private bool MergeFrames(PageState incoming)
     {
         var changed = false;
         foreach (var group in incoming.frames.GroupBy(item => item.Key.Source))
         {
-            var current = frames.Keys.Where(item => item.Source == group.Key).ToArray();
+            var current = frames.Keys.Where(item => item.Source.Equals(group.Key)).ToArray();
             foreach (var key in current.Where(item => !incoming.frames.ContainsKey(item)))
             {
                 frames.Remove(key);
@@ -94,10 +94,10 @@ internal sealed partial class PageState
         foreach (var (method, factory, _, order, pipeline) in Sources(receiver, call))
         {
             instances = instances.Add(new Iterator(method, factory, call, order, pipeline));
-            cursors[(call, order)] = Origins.Empty.Add((0, 0));
+            cursors[(Identity(call), order)] = Origins.Empty.Add((0, 0));
         }
 
-        cursors[(call, StageCounters)] = Origins.Empty;
+        cursors[(Identity(call), StageCounters)] = Origins.Empty;
         return instances;
     }
 
@@ -108,7 +108,7 @@ internal sealed partial class PageState
         var result = Origins.Empty;
         foreach (var cursor in source.OfType<Iterator>().Select(entry => entry.Cursor).Distinct())
         {
-            if (!frames.TryGetValue((cursor, cursor.TargetMethod.ReturnType), out var element))
+            if (!frames.TryGetValue((Identity(cursor), cursor.TargetMethod.ReturnType), out var element))
             {
                 return null;
             }
@@ -121,7 +121,7 @@ internal sealed partial class PageState
 
     internal void SetCurrent(IEnumerable<(PageIteration Step, Origins? Value)> elements)
     {
-        foreach (var group in elements.GroupBy(element => (element.Step.Cursor, element.Step.Cursor.TargetMethod.ReturnType)))
+        foreach (var group in elements.GroupBy(element => (Identity(element.Step.Cursor), element.Step.Cursor.TargetMethod.ReturnType)))
         {
             Set(frames, group.Key, MergeValues(group.Select(element => element.Value)));
         }
@@ -158,7 +158,7 @@ internal sealed partial class PageState
     {
         foreach (var (function, factory, cursor, order, pipeline) in instances)
         {
-            foreach (var (block, offset) in cursors[(cursor, order)].OfType<(int, int)>())
+            foreach (var (block, offset) in cursors[(Identity(cursor), order)].OfType<(int, int)>())
             {
                 yield return new PageIteration(function, factory, cursor, (block, offset), consumption, (order, true, null), pipeline);
             }
@@ -169,21 +169,21 @@ internal sealed partial class PageState
 
     internal void StartInner(IInvocationOperation stage, Origins? outer)
     {
-        cursors[(stage, Inner)] = StartCursor(stage, stage).Union(tuples.Create([outer]));
+        cursors[(Identity(stage), Inner)] = StartCursor(stage, stage).Union(tuples.Create([outer]));
     }
 
     internal PageIteration[] InnerSteps(IInvocationOperation stage, PageConsumption consumption, out Origins? outer)
     {
-        cursors.TryGetValue((stage, Inner), out var sources);
+        cursors.TryGetValue((Identity(stage), Inner), out var sources);
         outer = tuples.Get(sources, 0);
         return [.. CursorSteps((sources ?? Origins.Empty).OfType<Iterator>(), consumption).OrderBy(step => step.Order)];
     }
 
-    internal void CloseInner(IInvocationOperation stage) => cursors.Remove((stage, Inner));
+    internal void CloseInner(IInvocationOperation stage) => cursors.Remove((Identity(stage), Inner));
 
     internal PageIteration OuterStep(PageIteration step, object? pipeline, PageConsumption consumption)
     {
-        var position = cursors[(step.Cursor, step.Order)].OfType<(int, int)>().First();
+        var position = cursors[(Identity(step.Cursor), step.Order)].OfType<(int, int)>().First();
         return new PageIteration(step.Method, step.Factory, step.Cursor, position, consumption, (step.Order, true, null), pipeline);
     }
 
@@ -307,7 +307,7 @@ internal sealed partial class PageState
             state.symbols.Remove(slot);
         }
 
-        foreach (var pair in frames.Where(item => item.Key.Source == source && item.Key.Slot is not IMethodSymbol))
+        foreach (var pair in frames.Where(item => item.Key.Source.Equals(Identity(source)) && item.Key.Slot is not IMethodSymbol))
         {
             state.symbols[pair.Key.Slot] = pair.Value;
         }
@@ -320,23 +320,23 @@ internal sealed partial class PageState
         Suspended = true;
         Yielded = block.Kind == BasicBlockKind.Exit ? null : (block, offset, value);
         SaveFrame(step.Method, step.Cursor, block.Ordinal, offset);
-        if (cursors.ContainsKey((step.Cursor, step.Order)))
+        if (cursors.ContainsKey((Identity(step.Cursor), step.Order)))
         {
-            cursors[(step.Cursor, step.Order)] = Origins.Empty.Add((block.Ordinal, offset));
+            cursors[(Identity(step.Cursor), step.Order)] = Origins.Empty.Add((block.Ordinal, offset));
         }
     }
 
     private void SaveFrame(IMethodSymbol method, IInvocationOperation source, int block, int offset)
     {
-        foreach (var key in frames.Keys.Where(item => item.Source == source).ToArray())
+        foreach (var key in frames.Keys.Where(item => item.Source.Equals(Identity(source))).ToArray())
         {
             frames.Remove(key);
         }
 
-        frames[(source, method)] = Origins.Empty.Add((block, offset));
+        frames[(Identity(source), method)] = Origins.Empty.Add((block, offset));
         foreach (var pair in symbols.Where(item => SymbolEqualityComparer.Default.Equals(item.Key.ContainingSymbol, method)))
         {
-            frames[(source, pair.Key)] = pair.Value;
+            frames[(Identity(source), pair.Key)] = pair.Value;
         }
     }
 }

@@ -20,7 +20,7 @@ internal sealed partial class PageState
     private void Assign(ISimpleAssignmentOperation assignment)
     {
         var ready = Completed(assignment.Value);
-        Write(assignment.Target, Origin(assignment.Value), assignment.IsRef);
+        Write(assignment.Target, Origin(assignment.Value), assignment.IsRef, ready);
         if (ready && Slot(assignment.Target) is { } target)
         {
             completedTasks.Add(target);
@@ -50,6 +50,7 @@ internal sealed partial class PageState
         {
             IDefaultValueOperation => contracts.IsValueTask(value.Type!),
             IConversionOperation { Operand: IDefaultValueOperation } => contracts.IsValueTask(value.Type!),
+            IConversionOperation conversion => Completed(conversion.Operand),
             IObjectCreationOperation creation when contracts.IsValueTask(creation.Type!) => CompletedValueTask(creation),
             IPropertyReferenceOperation property => contracts.IsCompletedTask(property.Property),
             IInvocationOperation { TargetMethod.Name: nameof(Task.ConfigureAwait) } configured
@@ -74,7 +75,7 @@ internal sealed partial class PageState
         }
 
         var batches = Allocations(Origin(argument)).ToArray();
-        return batches.Length > 0 && batches.All(batch => ArrayItems(batch).All(element => Completed(element.Item!)));
+        return batches.Length > 0 && batches.All(batch => PageTuple.Indices(arrays[batch]).All(index => completedSlots.Contains((batch, index))));
     }
 
     private bool CompletedValueTask(IObjectCreationOperation creation)

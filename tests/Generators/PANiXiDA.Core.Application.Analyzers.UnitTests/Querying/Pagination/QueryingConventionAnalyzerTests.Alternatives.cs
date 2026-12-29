@@ -227,4 +227,27 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "An uncertain predicate preserves the explicit fallback until a match is known")]
+    [InlineData("sortingParameters = values.FirstOrDefault(value => flag, SortingParameters.None);", 1)]
+    [InlineData("sortingParameters = values.FirstOrDefault(value => flag, sortingParameters);", 0)]
+    [InlineData("sortingParameters = values.SingleOrDefault(value => flag, SortingParameters.None);", 1)]
+    [InlineData("sortingParameters = values.SingleOrDefault(value => true, SortingParameters.None);", 0)]
+    [InlineData("sortingParameters = values.FirstOrDefault(value => true, SortingParameters.None);", 0)]
+    public async Task Analyze_WhenChoosingWithAPredicate_ConsidersNoMatch(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var values = new[] { sortingParameters };
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

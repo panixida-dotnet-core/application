@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -9,6 +11,7 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 internal sealed partial class PageState
 {
     private readonly Dictionary<Allocation, Origins> arrays = [];
+    private readonly HashSet<(Allocation Batch, int Index)> completedSlots = [];
     private object? allocationContext;
     private Origins changedSlots = Origins.Empty;
 
@@ -69,6 +72,21 @@ internal sealed partial class PageState
     {
         var allocation = (site, allocationContext);
         arrays[allocation] = tuples.Create(elements);
+        if (site is IArrayCreationOperation or ICollectionExpressionOperation)
+        {
+            completedSlots.RemoveWhere(item => item.Batch.Equals(allocation));
+            var index = 0;
+            foreach (var item in InitialItems(allocation))
+            {
+                if (Completed(item))
+                {
+                    completedSlots.Add((allocation, index));
+                }
+
+                index++;
+            }
+        }
+
         return Origins.Empty.Add(allocation);
     }
 
@@ -104,15 +122,19 @@ internal sealed partial class PageState
 
     internal IEnumerable<(IOperation? Item, Origins? Value)> ArrayItems(Allocation site)
     {
-        var items = site.Site switch
+        var items = InitialItems(site);
+        return PageTuple.Indices(arrays[site]).Select(index =>
+            (CurrentItem(site, index, index < items.Length ? items[index] : site.Site), tuples.Get(arrays[site], index)));
+    }
+
+    private ImmutableArray<IOperation> InitialItems(Allocation site)
+    {
+        return site.Site switch
         {
             IArrayCreationOperation { Initializer: { } initializer } => initializer.ElementValues,
             ICollectionExpressionOperation collection => [.. collection.Elements.SelectMany(element => Expressions(element, site.Context))],
             _ => []
         };
-
-        return PageTuple.Indices(arrays[site]).Select(index =>
-            (CurrentItem(site, index, index < items.Length ? items[index] : site.Site), tuples.Get(arrays[site], index)));
     }
 
     private IEnumerable<IOperation> Expressions(IOperation element, object? context)
@@ -152,11 +174,28 @@ internal sealed partial class PageState
         return slot.Index is int index ? tuples.Get(arrays[slot.Site], index) : null;
     }
 
-    private void WriteArray(Origins targets, Origins? value)
+    private void UpdateCompletion(Allocation site, int? index, bool ready)
+    {
+        if (index is null)
+        {
+            completedSlots.RemoveWhere(item => item.Batch.Equals(site));
+        }
+        else if (ready)
+        {
+            completedSlots.Add((site, index.Value));
+        }
+        else
+        {
+            completedSlots.Remove((site, index.Value));
+        }
+    }
+
+    private void WriteArray(Origins targets, Origins? value, bool ready)
     {
         foreach (var (site, index) in targets.OfType<(Allocation, int?)>())
         {
             changedSlots = changedSlots.Add((site, index));
+            UpdateCompletion(site, index, ready && targets.Count == 1);
             var previous = arrays[site];
             if (index is int position)
             {

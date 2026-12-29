@@ -457,4 +457,36 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "WhenAll observes captured tasks and subsequent element writes")]
+    [InlineData("Task wait = gate.Task; var batch = new[] { wait }; wait = Task.CompletedTask;", 0)]
+    [InlineData("Task wait = Task.CompletedTask; var batch = new[] { wait }; wait = gate.Task;", 1)]
+    [InlineData("Task wait = Task.CompletedTask; Task[] batch = [wait]; wait = gate.Task;", 1)]
+    [InlineData("Task[] batch = [gate.Task]; batch[0] = Task.CompletedTask;", 1)]
+    [InlineData("var batch = new[] { Task.CompletedTask }; var alias = batch; alias[0] = gate.Task;", 0)]
+    [InlineData("var batch = new[] { Task.CompletedTask }; batch[offset] = gate.Task;", 0)]
+    [InlineData("var batch = new[] { Task.CompletedTask }; if (flag) batch[0] = gate.Task;", 0)]
+    [InlineData("var batch = new[] { Task.CompletedTask }; ref var item = ref batch[0]; item = gate.Task;", 0)]
+    public async Task Analyze_WhenAssigningTaskElements_PreservesCompletionAtStorage(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag, int offset)
+                {
+                    var gate = new TaskCompletionSource<bool>();
+                    async Task Reset()
+                    {
+                        {{statement}}
+                        await Task.WhenAll(batch);
+                        sortingParameters = SortingParameters.None;
+                    }
+                    _ = Reset();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

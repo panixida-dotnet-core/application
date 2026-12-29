@@ -11,12 +11,25 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 internal sealed partial class PageState
 {
     private const int StageCounters = -1;
-    private readonly Dictionary<(IInvocationOperation Cursor, int Order), Origins> cursors = [];
+    private readonly Dictionary<(object Cursor, int Order), Origins> cursors = [];
+    private readonly Dictionary<IInvocationOperation, object> owners = [];
+
+    private object Identity(IInvocationOperation cursor)
+    {
+        return owners.TryGetValue(cursor, out var key) ? key : cursor;
+    }
+
+    internal void OwnInnerCursor(IInvocationOperation cursor, IInvocationOperation stage)
+    {
+        var owner = (Identity(cursor), stage);
+        owners[stage] = owner;
+        allocationContext = (allocationContext, owner);
+    }
 
     internal Positions CursorCounts(PageIteration step)
     {
         var counts = new Positions();
-        var counters = cursors[(step.Cursor, StageCounters)];
+        var counters = cursors[(Identity(step.Cursor), StageCounters)];
         foreach (var pair in counters.OfType<KeyValuePair<(IInvocationOperation, object?), int>>())
         {
             counts[pair.Key] = pair.Key.Item2 is not null && counts.ContainsKey(pair.Key) ? -1 : pair.Value;
@@ -27,7 +40,7 @@ internal sealed partial class PageState
 
     internal void SaveCounts(PageIteration step, Positions counts)
     {
-        cursors[(step.Cursor, StageCounters)] = Origins.Empty.Union(counts.Cast<object>());
+        cursors[(Identity(step.Cursor), StageCounters)] = Origins.Empty.Union(counts.Cast<object>());
     }
 
     internal void Buffer(PageIteration step, IReadOnlyList<Element> elements, IEnumerable<PageIteration> consumed)
@@ -40,18 +53,18 @@ internal sealed partial class PageState
 
         foreach (var input in consumed)
         {
-            cursors[(input.Cursor, input.Order)] = Origins.Empty;
+            cursors[(Identity(input.Cursor), input.Order)] = Origins.Empty;
         }
 
         var items = elements.Select((element, index) => (object)(index, element.Item));
-        cursors[(step.Cursor, step.Order)] = Origins.Empty.Union(items).Add(allocation).Add((PageIteration.Buffered, 0)).Add(elements.Count);
+        cursors[(Identity(step.Cursor), step.Order)] = Origins.Empty.Union(items).Add(allocation).Add((PageIteration.Buffered, 0)).Add(elements.Count);
     }
 
-    internal bool Exhausted(PageIteration step) => cursors[(step.Cursor, step.Order)].IsEmpty;
+    internal bool Exhausted(PageIteration step) => cursors[(Identity(step.Cursor), step.Order)].IsEmpty;
 
     internal bool ReadBuffer(PageIteration step, int offset, out Element element)
     {
-        var key = (step.Cursor, step.Order);
+        var key = (Identity(step.Cursor), step.Order);
         var frame = cursors[key];
         var count = frame.OfType<int>().Min();
         var items = frame.OfType<(int Index, IOperation? Item)>().ToArray();

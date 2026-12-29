@@ -44,12 +44,14 @@ internal sealed partial class PageState
     private PageState(PageState state)
     {
         completedTasks.UnionWith(state.completedTasks);
+        completedSlots.UnionWith(state.completedSlots);
         tuples = state.tuples;
         frames = new(state.frames);
         arrays = new(state.arrays);
         allocationContext = state.allocationContext;
         changedSlots = state.changedSlots;
         cursors = new(state.cursors);
+        owners = new(state.owners);
         restored.UnionWith(state.restored);
         bindings = new Dictionary<ISymbol, Origins>(state.bindings, SymbolEqualityComparer.Default);
         replaced = state.replaced;
@@ -73,13 +75,14 @@ internal sealed partial class PageState
     {
         pendingWork |= incoming.pendingWork;
         ReturnsCompletedTask &= incoming.ReturnsCompletedTask;
-        var completed = completedTasks.Count;
+        var completed = completedTasks.Count + completedSlots.Count;
+        completedSlots.IntersectWith(incoming.completedSlots);
         completedTasks.IntersectWith(incoming.completedTasks);
         var previous = replaced.Count;
         var valid = restored.Count;
         restored.IntersectWith(incoming.restored);
         replaced = replaced.Union(incoming.replaced);
-        var changed = completed != completedTasks.Count;
+        var changed = completed != completedTasks.Count + completedSlots.Count;
         changed |= !incoming.changedSlots.IsSubsetOf(changedSlots);
         changedSlots = changedSlots.Union(incoming.changedSlots);
         changed |= Merge(symbols, incoming.symbols);

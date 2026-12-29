@@ -35,7 +35,8 @@ internal sealed partial class PageCalls
 
         var fallback = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "defaultValue");
         var selected = caller.Element(fallback?.Value);
-        var hasSelection = call.TargetMethod.Name == nameof(Enumerable.LastOrDefault);
+        var hasSelection = call.TargetMethod.Name is nameof(Enumerable.FirstOrDefault) or nameof(Enumerable.LastOrDefault)
+            or nameof(Enumerable.SingleOrDefault);
         var values = new List<ImmutableHashSet<object>?>();
         var index = IndexArgument(call);
         if (index?.ConstantValue.Value is int and < 0)

@@ -143,20 +143,20 @@ internal sealed partial class PageState
         return result;
     }
 
-    private void WriteSlot(ISymbol symbol, Origins? value)
+    private void WriteSlot(ISymbol symbol, Origins? value, bool ready)
     {
         var targets = bindings.TryGetValue(symbol, out var references) ? references : Origins.Empty.Add(symbol);
-        WriteStorage(symbol, targets, value);
+        WriteStorage(symbol, targets, value, ready);
     }
 
-    private void WriteStorage(ISymbol symbol, Origins targets, Origins? value)
+    private void WriteStorage(ISymbol symbol, Origins targets, Origins? value, bool ready)
     {
         foreach (var alias in bindings.Where(pair => pair.Value.Overlaps(targets)))
         {
             symbols.Remove(alias.Key);
         }
 
-        WriteArray(targets, value);
+        WriteArray(targets, value, ready);
         foreach (var field in targets.OfType<IFieldReferenceOperation>())
         {
             Write(field, value);
@@ -217,7 +217,7 @@ internal sealed partial class PageState
             : value;
     }
 
-    private void Write(IOperation target, Origins? value, bool byReference = false)
+    private void Write(IOperation target, Origins? value, bool byReference = false, bool ready = false)
     {
         if (!byReference)
         {
@@ -227,7 +227,7 @@ internal sealed partial class PageState
         switch (target)
         {
             case IPropertyReferenceOperation { Property.IsIndexer: true } indexer:
-                WriteArray(Slots(Origin(indexer.Instance), Index(indexer)), value);
+                WriteArray(Slots(Origin(indexer.Instance), Index(indexer)), value, ready);
                 break;
             case IPropertyReferenceOperation property when Request(property) is { } request:
                 UpdateMember(request, value == Input);
@@ -237,16 +237,16 @@ internal sealed partial class PageState
                 Write(receiver, tuples.Set(Origin(receiver), PageTuple.Index(field.Field), value));
                 break;
             case IInvocationOperation call when returnedStorage.TryGetValue(call, out var storage):
-                WriteStorage(call.TargetMethod, storage, value);
+                WriteStorage(call.TargetMethod, storage, value, ready);
                 break;
             case IArrayElementReferenceOperation element:
-                WriteArray(ArraySlots(element), value);
+                WriteArray(ArraySlots(element), value, ready);
                 break;
             case ILocalReferenceOperation local:
-                WriteSlot(local.Local, value);
+                WriteSlot(local.Local, value, ready);
                 break;
             case IParameterReferenceOperation input:
-                WriteSlot(input.Parameter, value);
+                WriteSlot(input.Parameter, value, ready);
                 break;
         }
     }

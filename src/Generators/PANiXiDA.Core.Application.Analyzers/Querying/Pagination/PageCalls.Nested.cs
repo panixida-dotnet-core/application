@@ -17,6 +17,7 @@ internal sealed partial class PageCalls
 
         try
         {
+            state.OwnInnerCursor(step.Cursor, stage.Call);
             return AdvanceInner(call, step, stage, state, elements);
         }
         finally

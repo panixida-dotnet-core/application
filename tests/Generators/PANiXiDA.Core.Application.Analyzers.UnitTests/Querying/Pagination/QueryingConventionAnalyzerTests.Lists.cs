@@ -145,4 +145,33 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Sorting evaluates the comparison only for a range with at least two elements")]
+    [InlineData("values.Sort(reset);", 1)]
+    [InlineData("values.Sort((a, b) => { sortingParameters = SortingParameters.None; return a.CompareTo(b); });", 1)]
+    [InlineData("values.Sort();", 0)]
+    [InlineData("values.Sort(comparer);", 1)]
+    [InlineData("values.Sort(comparer: comparer, count: 2, index: 0);", 1)]
+    [InlineData("values.Sort(0, 1, comparer);", 0)]
+    [InlineData("values.Sort(offset, 2, comparer);", 1)]
+    [InlineData("values.Sort(1, count, comparer);", 0)]
+    [InlineData("values.RemoveAt(0); values.Sort(reset);", 0)]
+    public async Task Analyze_WhenSortingAList_AppliesCapturedWrites(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int offset, int count)
+                {
+                    var values = new[] { 1, 0 }.ToList();
+                    Comparison<int> reset = (a, b) => { sortingParameters = SortingParameters.None; return a.CompareTo(b); };
+                    var comparer = System.Collections.Generic.Comparer<int>.Create(reset);
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

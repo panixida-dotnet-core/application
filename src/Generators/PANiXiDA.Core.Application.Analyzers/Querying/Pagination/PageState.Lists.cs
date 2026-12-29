@@ -43,6 +43,11 @@ internal sealed partial class PageState
 
     private List<Origins?>? UpdatedItems(Allocation site, IInvocationOperation call, PageCalls calls, Origins?[] range)
     {
+        if (call.TargetMethod.Name == nameof(List<>.Sort))
+        {
+            calls.SortList(call, this, [.. ArrayItems(site)]);
+        }
+
         if (call.TargetMethod.Name is nameof(List<>.RemoveAll) or nameof(List<>.ForEach))
         {
             return calls.VisitList(call, this, [.. ArrayItems(site)]);
