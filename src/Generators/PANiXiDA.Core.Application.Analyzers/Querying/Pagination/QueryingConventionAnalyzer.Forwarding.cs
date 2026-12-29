@@ -1,0 +1,53 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
+
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+using PANiXiDA.Core.Application.Shared;
+
+namespace PANiXiDA.Core.Application.Analyzers.Querying;
+
+public sealed partial class QueryingConventionAnalyzer
+{
+    private static void AnalyzeForwarding(OperationAnalysisContext context, QueryingTypes types)
+    {
+        var argument = (IArgumentOperation)context.Operation;
+        if (argument.Parameter is not { ContainingSymbol: IMethodSymbol target } parameter
+            || !IsPageArgument(parameter.Type, types)
+            || !IsPageCall(target, types))
+        {
+            return;
+        }
+
+        var caller = argument.SemanticModel!.GetEnclosingSymbol(argument.Syntax.SpanStart, context.CancellationToken);
+        if (caller is not IMethodSymbol method || !method.Parameters.Any(input => Supplies(input.Type, parameter.Type, types)))
+        {
+            return;
+        }
+
+        var source = new PageInput(parameter.Type, types.Query, context.CancellationToken);
+        if (!source.IsForwarded(argument.Value))
+        {
+            context.ReportDiagnostic(Diagnostic.Create(QueryingRules.Forwarding, argument.Syntax.GetLocation(),
+                parameter.Type.Name, target.Name));
+        }
+    }
+
+    private static bool IsPageArgument(ITypeSymbol type, QueryingTypes types)
+    {
+        return ApplicationSymbolFacts.Same(type, types.Pagination) || ApplicationSymbolFacts.Same(type, types.Sorting);
+    }
+
+    private static bool IsPageCall(IMethodSymbol target, QueryingTypes types)
+    {
+        var result = target.MethodKind == MethodKind.Constructor ? target.ContainingType : target.ReturnType;
+        return (ApplicationSymbolFacts.Implements(result, types.Query) || types.PaginationPairs.IsPaginatedResult(result) == true)
+            && target.Parameters.Any(parameter => ApplicationSymbolFacts.Same(parameter.Type, types.Pagination));
+    }
+
+    private static bool Supplies(ITypeSymbol input, ITypeSymbol expected, QueryingTypes types)
+    {
+        return ApplicationSymbolFacts.Same(input, expected)
+            || ApplicationSymbolFacts.Implements(input, types.Query) && types.PaginationPairs.HasPaginationParameters(input);
+    }
+}

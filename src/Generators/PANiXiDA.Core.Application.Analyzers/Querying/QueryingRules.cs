@@ -23,6 +23,9 @@ internal static class QueryingRules
     private const string ReadRepositoryPaginationTitle = "Pair read repository pagination parameters and results";
     private const string ReadRepositoryPaginationMessage = "Read repository method '{0}' must pair a PaginationParameters parameter with a PaginationResult<T> result";
 
+    private const string ForwardingTitle = "Forward pagination and sorting inputs";
+    private const string ForwardingMessage = "Pass the incoming '{0}' to '{1}' instead of replacing it";
+
     internal static readonly DiagnosticDescriptor ParameterName = Create(
         ApplicationDiagnosticIds.QueryingParameterName, ParameterNameTitle, ParameterNameMessage);
     internal static readonly DiagnosticDescriptor PropertyName = Create(
@@ -38,8 +41,11 @@ internal static class QueryingRules
     internal static readonly DiagnosticDescriptor ReadRepositoryPagination = Create(
         ApplicationDiagnosticIds.ReadRepositoryPaginationPair, ReadRepositoryPaginationTitle, ReadRepositoryPaginationMessage);
 
+    internal static readonly DiagnosticDescriptor Forwarding = Create(
+        ApplicationDiagnosticIds.PageInputForwarding, ForwardingTitle, ForwardingMessage);
+
     internal static ImmutableArray<DiagnosticDescriptor> All { get; } =
-        [ParameterName, PropertyName, MethodSorting, QuerySorting, QueryPagination, HandlerPagination, ReadRepositoryPagination];
+        [ParameterName, PropertyName, MethodSorting, QuerySorting, QueryPagination, HandlerPagination, ReadRepositoryPagination, Forwarding];
 
     private static DiagnosticDescriptor Create(string id, string title, string message)
     {

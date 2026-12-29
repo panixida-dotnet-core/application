@@ -44,6 +44,7 @@ public sealed partial class QueryingConventionAnalyzer : DiagnosticAnalyzer
 
             var declarations = new QueryingTypes(assembly, compilation);
             start.RegisterSymbolAction(context => AnalyzeType(context, declarations), SymbolKind.NamedType);
+            start.RegisterOperationAction(context => AnalyzeForwarding(context, declarations), OperationKind.Argument);
         });
     }
 
@@ -114,7 +115,7 @@ public sealed partial class QueryingConventionAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        if (pagination is not null && !hasSorting)
+        if (pagination is not null && !hasSorting && IsPageContract(method, declarations, isReadRepository))
         {
             context.ReportDiagnostic(Diagnostic.Create(QueryingRules.MethodSorting, pagination.Locations[0], method.Name));
         }
@@ -123,6 +124,13 @@ public sealed partial class QueryingConventionAnalyzer : DiagnosticAnalyzer
         {
             AnalyzeReadRepositoryPagination(context, method, declarations.PaginationPairs, pagination is not null);
         }
+    }
+
+    private static bool IsPageContract(IMethodSymbol method, QueryingTypes declarations, bool isReadRepository)
+    {
+        return isReadRepository && IsReadOperation(method)
+            || declarations.PaginationPairs.IsPaginatedResult(method.ReturnType) == true
+            || ApplicationSymbolFacts.Implements(method.ReturnType, declarations.Query);
     }
 
     private static void AnalyzeQuery(SymbolAnalysisContext context, INamedTypeSymbol query, QueryingTypes declarations,

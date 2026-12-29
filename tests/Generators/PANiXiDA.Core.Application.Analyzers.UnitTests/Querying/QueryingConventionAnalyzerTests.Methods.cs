@@ -12,7 +12,7 @@ public sealed partial class QueryingConventionAnalyzerTests
             internal class Layer
             {
                 private static void Map(PaginationParameters page, SortingParameters order) { }
-                protected void Filter(PaginationParameters paginationParameters) { }
+                protected PaginationResult<int> Filter(PaginationParameters paginationParameters) => throw new NotSupportedException();
                 internal static string Endpoint(PaginationParameters paginationParameters, SortingParameters sortingParameters) => "ok";
                 public void Sort(SortingParameters sortingParameters) { }
             }
@@ -47,8 +47,8 @@ public sealed partial class QueryingConventionAnalyzerTests
                 internal static void ByReference(ref PaginationParameters page, in SortingParameters order) { }
                 internal static void Array(PaginationParameters[] page, SortingParameters[] order) { }
                 internal static void Generic<T>(T page) { }
-                internal static void MissingSorting(PaginationParameters paginationParameters, in SortingParameters order) { }
-                internal static void WrongAssembly(PaginationParameters paginationParameters, Example.SortingParameters order) { }
+                internal static PaginationResult<int> MissingSorting(PaginationParameters paginationParameters, in SortingParameters order) => throw new NotSupportedException();
+                internal static PaginationResult<int> WrongAssembly(PaginationParameters paginationParameters, Example.SortingParameters order) => throw new NotSupportedException();
             }
             """);
 
@@ -116,8 +116,7 @@ public sealed partial class QueryingConventionAnalyzerTests
             "Method parameter 'explicitPage' of type 'PaginationParameters' must be named 'paginationParameters'",
             "Method parameter 'nestedPage' of type 'PaginationParameters' must be named 'paginationParameters'"
         ]);
-        diagnostics.Count(diagnostic => diagnostic.Id == MethodSorting).ShouldBe(2);
-        diagnostics.Length.ShouldBe(6);
+        diagnostics.Length.ShouldBe(4);
     }
 
     [Fact(DisplayName = "Generated C# participates unless the emitted member is marked CompilerGenerated")]
@@ -126,7 +125,7 @@ public sealed partial class QueryingConventionAnalyzerTests
         var diagnostics = await AnalyzeAsync(QueryingUsings + """
             internal static class GeneratedMapper
             {
-                internal static void Map(PaginationParameters page) { }
+                internal static PaginationResult<int> Map(PaginationParameters page) => throw new NotSupportedException();
             }
             """, sourcePath: "Mapper.g.cs");
 

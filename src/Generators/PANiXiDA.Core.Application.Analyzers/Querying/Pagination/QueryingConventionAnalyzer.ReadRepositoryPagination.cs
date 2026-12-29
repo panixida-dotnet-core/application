@@ -7,11 +7,16 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying;
 
 public sealed partial class QueryingConventionAnalyzer
 {
+    private static bool IsReadOperation(IMethodSymbol method)
+    {
+        return !method.IsStatic && (method.DeclaredAccessibility == Accessibility.Public
+            || method is { DeclaredAccessibility: Accessibility.Private, MethodKind: MethodKind.ExplicitInterfaceImplementation });
+    }
+
     private static void AnalyzeReadRepositoryPagination(SymbolAnalysisContext context, IMethodSymbol method,
         PaginationContracts pagination, bool hasPagination)
     {
-        if (method.IsStatic || (method.DeclaredAccessibility != Accessibility.Public
-            && method is not { DeclaredAccessibility: Accessibility.Private, MethodKind: MethodKind.ExplicitInterfaceImplementation }))
+        if (!IsReadOperation(method))
         {
             return;
         }

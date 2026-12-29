@@ -1,0 +1,109 @@
+namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Querying;
+
+public sealed partial class QueryingConventionAnalyzerTests
+{
+    private const string PageSource = RepositoryUsings + """
+        using System.Linq;
+        using PANiXiDA.Core.Application.Messaging.Mediator.Handlers;
+
+        public sealed record PageQuery(PaginationParameters PaginationParameters, SortingParameters SortingParameters)
+            : IQuery<Result<PaginationResult<int>>>;
+
+        public interface IProducts : IReadRepository<int>
+        {
+            Task<PaginationResult<int>> Read(PaginationParameters paginationParameters, SortingParameters sortingParameters);
+        }
+
+        """;
+
+    [Fact(DisplayName = "Repository contracts, query factories and wrapped results require sorting while a slice of an ordered query does not")]
+    public async Task Analyze_WhenPagingIsSeparateFromSorting_ChecksOnlyPageContracts()
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + """
+            public interface IInvalid : IReadRepository<int>
+            {
+                Task<PaginationResult<int>> Read(PaginationParameters paginationParameters);
+                void Missing(PaginationParameters paginationParameters);
+            }
+            public abstract class Store : IReadRepository<int>
+            {
+                public abstract Task<bool> ExistsByIdAsync(int id, CancellationToken token);
+                public abstract Task<bool> AnyAsync(CancellationToken token);
+                protected virtual IQueryable<T> ApplyPagination<T>(IQueryable<T> query, PaginationParameters paginationParameters)
+                    => query.Skip(paginationParameters.Skip).Take(paginationParameters.Take);
+                protected abstract Task<Result<PaginationResult<int>>> Load(PaginationParameters paginationParameters);
+                internal abstract PageQuery Create(PaginationParameters paginationParameters);
+                private void Sort(SortingParameters sortingParameters) { }
+            }
+            """);
+
+        diagnostics.Count(item => item.Id == ReadRepositoryPagination).ShouldBe(1);
+        diagnostics.Count(item => item.Id == MethodSorting).ShouldBe(4);
+        diagnostics.ShouldNotContain(item => item.GetMessage().Contains("ApplyPagination"));
+    }
+
+    [Theory(DisplayName = "A handler forwards both inputs, including aliases and sorting transformations")]
+    [InlineData("query.PaginationParameters", "query.SortingParameters", 0)]
+    [InlineData("query.PaginationParameters", "First(query.SortingParameters)", 0)]
+    [InlineData("query.PaginationParameters", "query.SortingParameters.WithDefault(SortingParameters.None)", 0)]
+    [InlineData("query.PaginationParameters", "alias", 0)]
+    [InlineData("new PaginationParameters(1, 10)", "SortingParameters.None", 2)]
+    [InlineData("query.PaginationParameters", "SortingParameters.None", 1)]
+    [InlineData("query.PaginationParameters", "other.SortingParameters", 1)]
+    [InlineData("query.PaginationParameters", "replaced", 1)]
+    [InlineData("query.PaginationParameters", "empty", 1)]
+    [InlineData("query.PaginationParameters", "flag ? query.SortingParameters : SortingParameters.None", 1)]
+    [InlineData("query.PaginationParameters", "flag ? SortingParameters.None : query.SortingParameters", 1)]
+    public async Task Analyze_WhenCallingReadRepository_TracksArguments(string page, string sort, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public sealed class Handler(IProducts products, PageQuery other, bool flag)
+                : IQueryHandler<PageQuery, Result<PaginationResult<int>>>
+            {
+                public async Task<Result<PaginationResult<int>>> HandleAsync(PageQuery query, CancellationToken token)
+                {
+                    var alias = query.SortingParameters;
+                    var replaced = alias;
+                    replaced = SortingParameters.None;
+                    SortingParameters empty;
+                    empty = SortingParameters.None;
+                    var result = await products.Read(sortingParameters: {{sort}}, paginationParameters: {{page}});
+                    return Result.Success(result);
+                }
+
+                private static SortingParameters First(SortingParameters input) => input;
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Fact(DisplayName = "Page factories, query constructors and paging helpers forward the original typed parameters")]
+    public async Task Analyze_WhenPassingPageInputs_RejectsReplacementsAtEachBoundary()
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + """
+            public class Endpoints
+            {
+                private static PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                    => new(paginationParameters, sortingParameters);
+                private static PageQuery Lost(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                    => new(paginationParameters, SortingParameters.None);
+                private static PageQuery Endpoint(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                    => Map(paginationParameters, default!);
+                private static PageQuery Standalone() => Map(new PaginationParameters(1, 5), SortingParameters.None);
+                private static void Slice(PaginationParameters paginationParameters) { }
+                private static PaginationResult<int> Page(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                    => throw new NotSupportedException();
+                private static PaginationResult<int> Load(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    Slice(new PaginationParameters(1, 1));
+                    return Page(paginationParameters, SortingParameters.None);
+                }
+                private static void Sort(SortingParameters sortingParameters) => First(SortingParameters.None);
+                private static PageQuery First(SortingParameters sortingParameters) => throw new NotSupportedException();
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe([Forwarding, Forwarding, Forwarding]);
+    }
+}

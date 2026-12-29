@@ -18,6 +18,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     private const string QueryPagination = "PAPPLICATION029";
     private const string HandlerPagination = "PAPPLICATION030";
     private const string ReadRepositoryPagination = "PAPPLICATION031";
+    private const string Forwarding = "PAPPLICATION032";
 
     private const string QueryingUsings = """
         using System;
@@ -37,7 +38,7 @@ public sealed partial class QueryingConventionAnalyzerTests
         var rules = analyzer.SupportedDiagnostics;
 
         rules.Select(rule => rule.Id).ShouldBe(
-            [ParameterName, PropertyName, MethodSorting, QuerySorting, QueryPagination, HandlerPagination, ReadRepositoryPagination]);
+            [ParameterName, PropertyName, MethodSorting, QuerySorting, QueryPagination, HandlerPagination, ReadRepositoryPagination, Forwarding]);
         rules.ShouldAllBe(rule => rule.Category == "PApplication" && rule.DefaultSeverity == DiagnosticSeverity.Warning && rule.IsEnabledByDefault);
     }
 
@@ -82,7 +83,7 @@ public sealed partial class QueryingConventionAnalyzerTests
         var diagnostics = await AnalyzeAsync(QueryingUsings + """
             internal static class TestFixture
             {
-                private static void Map(PaginationParameters page) { }
+                private static PaginationResult<int> Map(PaginationParameters page) => throw new NotSupportedException();
             }
             """, config: $"build_property.{property} = {value}");
 
