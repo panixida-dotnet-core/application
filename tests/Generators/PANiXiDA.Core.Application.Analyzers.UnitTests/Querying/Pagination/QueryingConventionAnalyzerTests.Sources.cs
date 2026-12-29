@@ -71,6 +71,36 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.Count(item => item.Id == Forwarding).ShouldBe(count);
     }
 
+    [Fact(DisplayName = "Repeated constraints through two type parameters preserve query inputs")]
+    public async Task Analyze_WhenConstraintsShareAContract_TraversesEachConstraintOnce()
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + """
+            public interface IPaged : IQuery<Result<PaginationResult<int>>>
+            {
+                PaginationParameters PaginationParameters { get; }
+                SortingParameters SortingParameters { get; }
+            }
+            public class Mapper
+            {
+                public void Unrelated<T, TLeft, TRight>(T value)
+                    where T : TLeft, TRight
+                    where TLeft : IDisposable
+                    where TRight : IDisposable
+                {
+                    _ = new PageQuery(new PaginationParameters(1, 5), SortingParameters.None);
+                }
+
+                public PageQuery Map<T, TLeft, TRight>(T query)
+                    where T : TLeft, TRight
+                    where TLeft : IPaged
+                    where TRight : IPaged
+                    => new(query.PaginationParameters, SortingParameters.None);
+            }
+            """);
+
+        diagnostics.Count(item => item.Id == Forwarding).ShouldBe(1);
+    }
+
     [Theory(DisplayName = "Closures inherit the enclosing state at lambda creation and local function calls")]
     [InlineData("var sort = query.SortingParameters;", 0)]
     [InlineData("var sort = query.SortingParameters; sort = SortingParameters.None;", 2)]

@@ -134,7 +134,7 @@ public sealed partial class QueryingConventionAnalyzer : DiagnosticAnalyzer
     private static bool ReturnsPageOrQuery(ITypeSymbol type, QueryingTypes declarations)
     {
         var result = declarations.PaginationPairs.Unwrap(type);
-        return ApplicationSymbolFacts.Implements(result, declarations.Query)
+        return PageSources.IsQuery(result, declarations.Query)
             || declarations.PaginationPairs.IsPaginatedResult(result) == true;
     }
 

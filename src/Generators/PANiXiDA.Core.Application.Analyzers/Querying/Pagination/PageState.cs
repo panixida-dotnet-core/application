@@ -33,7 +33,7 @@ internal sealed class PageState
             {
                 symbols.Add(parameter, Input);
             }
-            else if (ApplicationSymbolFacts.Implements(parameter.Type, query))
+            else if (PageSources.IsQuery(parameter.Type, query))
             {
                 symbols.Add(parameter, Origins.Empty.Add(new object()));
             }
@@ -217,7 +217,7 @@ internal sealed class PageState
             return Origin(call.Instance);
         }
 
-        if (ApplicationSymbolFacts.Implements(contracts.Unwrap(call.TargetMethod.ReturnType), query))
+        if (PageSources.IsQuery(contracts.Unwrap(call.TargetMethod.ReturnType), query))
         {
             return NewQuery(call, call.Arguments.Any(item => SuppliesMember(item.Value)));
         }
@@ -228,7 +228,7 @@ internal sealed class PageState
     private bool SuppliesMember(IOperation value)
     {
         return Origin(value) is { } source && IsValid(source)
-            && (source == Input || ApplicationSymbolFacts.Implements(value.Type!, query));
+            && (source == Input || PageSources.IsQuery(value.Type!, query));
     }
 
     internal bool References(IOperation? value, IMethodSymbol method)
@@ -261,7 +261,7 @@ internal sealed class PageState
             IAwaitOperation awaited => Origin(awaited.Operation),
             IObjectCreationOperation creation when contracts.IsAwaitable(creation.Type!) && creation.Arguments.Length == 1
                 => Origin(creation.Arguments[0].Value),
-            IObjectCreationOperation creation when ApplicationSymbolFacts.Implements(creation.Type!, query)
+            IObjectCreationOperation creation when PageSources.IsQuery(creation.Type!, query)
                 => NewQuery(creation, creation.Arguments.Any(item => SuppliesMember(item.Value))),
             IPropertyReferenceOperation property when property.Property.Name == nameof(Task<>.Result)
                 && contracts.IsAwaitable(property.Property.ContainingType) => Origin(property.Instance),

@@ -48,6 +48,6 @@ public sealed partial class QueryingConventionAnalyzer
     private static bool Supplies(ITypeSymbol input, ITypeSymbol expected, QueryingTypes types)
     {
         return ApplicationSymbolFacts.Same(input, expected)
-            || ApplicationSymbolFacts.Implements(input, types.Query) && types.PaginationPairs.HasPaginationParameters(input);
+            || PageSources.IsQuery(input, types.Query) && PageSources.Contracts(input).Any(types.PaginationPairs.HasPaginationParameters);
     }
 }
