@@ -285,6 +285,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("Where(value => { sortingParameters = SortingParameters.None; return false; }).Any()", 1)]
     [InlineData("Where(value => false).Any(value => { sortingParameters = SortingParameters.None; return true; })", 0)]
     [InlineData("Select(value => { sortingParameters = SortingParameters.None; return value; }).ToArray()", 1)]
+    [InlineData("DistinctBy(value => { sortingParameters = SortingParameters.None; return value; }).ToArray()", 1)]
     [InlineData("Select(value => { sortingParameters = SortingParameters.None; return value; })", 0)]
     public async Task Analyze_WhenEvaluatingPipelineCallbacks_AppliesWritesInOrder(string pipeline, int count)
     {
