@@ -175,7 +175,7 @@ internal sealed class PageState
     private bool IsForwardedQuery(IObjectCreationOperation creation)
     {
         return ApplicationSymbolFacts.Implements(creation.Type!, query)
-            && creation.Arguments.Any(item => ApplicationSymbolFacts.Same(item.Parameter?.Type, expected) && IsInput(item.Value));
+            && creation.Arguments.Any(item => ApplicationSymbolFacts.Same(item.Value.Type, expected) && IsInput(item.Value));
     }
 
     private static Origins? Clone(Origins? source, WithExpressionSyntax copy)
