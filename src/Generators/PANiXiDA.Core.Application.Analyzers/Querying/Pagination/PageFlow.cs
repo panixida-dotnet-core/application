@@ -14,7 +14,7 @@ internal sealed class PageFlow(ControlFlowGraph graph, int start = 0)
 
     internal bool Traverse(PageState initial, Func<BasicBlock, PageState, bool> visit, PageState? caller = null, Action<PageState>? faulted = null)
     {
-        var entry = GetStep(graph.Blocks[start], null);
+        var entry = new Step(graph.Blocks[start], null, null);
         var pending = new Queue<Step>();
         entry.State = initial;
         pending.Enqueue(entry);
