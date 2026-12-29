@@ -86,17 +86,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
             var elements = new List<(PageIteration Step, ImmutableHashSet<object>? Value)>();
             foreach (var step in group)
             {
-                var result = step.Consumption switch
-                {
-                    _ when step.Block == PageIteration.Buffered => ReadBuffer(step, state.Copy(), elements),
-                    PageConsumption.Dispose when step.ArraySource is not null => state.Copy(),
-                    PageConsumption.Advance when step.ArraySource is not null && step.Buffer is null => AdvanceArray(step, state.Copy(), elements),
-                    PageConsumption.Advance when step.Buffer is not null => Buffer(step, state.Copy(), steps, elements),
-                    PageConsumption.Advance => Advance(call, step, state, elements),
-                    _ => Run(step.Method, step.Factory, state, step)
-                };
-
-                Collect(ref advanced, result);
+                Collect(ref advanced, MoveCursor(call, step, state, steps, elements));
             }
 
             state.Complete(call, advanced!);

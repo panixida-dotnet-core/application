@@ -155,16 +155,23 @@ internal sealed partial class PageCalls
 
         try
         {
+            var selector = state.Selectors(stage.Call).Skip(1).FirstOrDefault();
             Callback(stage.Predicate!, stage.Call, state, Restore(state, element));
             var nested = state.Nested(stage.Call).OrderBy(step => step.Order).ToArray();
             foreach (var item in Compose(nested, state))
             {
-                yield return item;
+                yield return selector is null ? item : Combine(stage, selector, state, element, item);
             }
         }
         finally
         {
             expanding.Remove(stage.Call);
         }
+    }
+
+    private Element Combine(Stage stage, object selector, PageState state, Element outer, Element inner)
+    {
+        var expression = Callback(selector, stage.Call, state, Restore(state, outer), inner);
+        return (expression, state.Element(expression));
     }
 }

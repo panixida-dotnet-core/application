@@ -79,9 +79,9 @@ internal sealed partial class PageState
         Set(symbols, terminal.TargetMethod, value);
     }
 
-    internal void BindElement(IMethodSymbol predicate, Origins? element)
+    internal void BindElement(IMethodSymbol predicate, Origins? element, int index = 0)
     {
-        Set(symbols, predicate.Parameters[0], element);
+        Set(symbols, predicate.Parameters[index], element);
     }
 
     internal void Complete(IInvocationOperation call, PageState result)

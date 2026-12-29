@@ -81,6 +81,10 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("sortingParameters = Outer().SelectMany(x => Inner(x)).ToArray()[0];", 0)]
     [InlineData("sortingParameters = Outer().SelectMany(x => Inner(x)).ToArray()[1];", 1)]
     [InlineData("_ = Outer().SelectMany(x => Inner(x));", 0)]
+    [InlineData("sortingParameters = Outer().SelectMany(x => Inner(x), (x, y) => y).First();", 0)]
+    [InlineData("sortingParameters = Outer().SelectMany(x => Inner(x), (x, y) => SortingParameters.None).First();", 1)]
+    [InlineData("var pending = Outer(); pending = Outer().SelectMany(x => pending); _ = pending.ToArray();", 0)]
+    [InlineData("System.Collections.Generic.IEnumerable<int> Loop() { for (int i = 0; i < 3; i++) yield return i; } _ = Loop().ToList();", 0)]
     public async Task Analyze_WhenFlatteningIterators_ComposesTheInnerStream(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""

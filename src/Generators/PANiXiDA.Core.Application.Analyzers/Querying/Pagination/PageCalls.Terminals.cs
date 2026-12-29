@@ -15,12 +15,17 @@ internal sealed partial class PageCalls
         var call = step.Cursor;
         var state = caller.Copy();
         var fallback = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "defaultValue");
-        state.Select(call, caller.Element(fallback?.Value));
+        var selected = caller.Element(fallback?.Value);
         var values = new List<ImmutableHashSet<object>?>();
         PageState? possible = null;
         foreach (var element in Compose(steps, state))
         {
-            var match = TestTerminal(step, state, Restore(state, element), element.Value);
+            var match = TestTerminal(step, state, Restore(state, element));
+            if (match != false)
+            {
+                selected = element.Value;
+            }
+
             values.Add(element.Value);
             if (step.ShortCircuit && match == true && !state.MaySkip)
             {
@@ -29,6 +34,7 @@ internal sealed partial class PageCalls
 
             if (step.ShortCircuit && (match is null || state.MaySkip))
             {
+                state.Select(call, selected);
                 Collect(ref possible, state.Copy());
             }
         }
@@ -37,12 +43,16 @@ internal sealed partial class PageCalls
         {
             state.Materialize(call, values);
         }
+        else
+        {
+            state.Select(call, selected);
+        }
 
         Collect(ref possible, state);
         caller.Complete(call, possible!);
     }
 
-    private bool? TestTerminal(PageIteration step, PageState state, IOperation? item, ImmutableHashSet<object>? selected)
+    private bool? TestTerminal(PageIteration step, PageState state, IOperation? item)
     {
         var matched = step.Predicate is null ? true : Matches(step.Predicate, step.Cursor, state, item);
         if (step.Cursor.TargetMethod.Name == nameof(Enumerable.ToDictionary))
@@ -51,11 +61,6 @@ internal sealed partial class PageCalls
             {
                 Callback(selector, step.Cursor, state, item);
             }
-        }
-
-        if (matched != false)
-        {
-            state.Select(step.Cursor, selected);
         }
 
         return step.Cursor.TargetMethod.Name == nameof(Enumerable.All) ? !matched : matched;
@@ -99,14 +104,14 @@ internal sealed partial class PageCalls
         return EvaluatePredicate(Callback(predicate, call, state, item), item);
     }
 
-    private IOperation? Callback(object callback, IInvocationOperation call, PageState state, IOperation? item)
+    private IOperation? Callback(object callback, IInvocationOperation call, PageState state, IOperation? item, Element? inner = null)
     {
         var value = state.Element(item);
         IOperation? expression = null;
         foreach (var (method, factory) in PageDelegates.InvocationList(callback))
         {
             var closure = state.OpenClosure(method, factory);
-            expression = InvokeCallback(method, call, closure, (item, value));
+            expression = InvokeCallback(method, call, closure, (item, value), inner);
             closure.CloseClosure(method, factory);
             state.Resume(closure);
         }
@@ -114,7 +119,7 @@ internal sealed partial class PageCalls
         return expression;
     }
 
-    private IOperation? InvokeCallback(IMethodSymbol predicate, IInvocationOperation call, PageState state, Element element)
+    private IOperation? InvokeCallback(IMethodSymbol predicate, IInvocationOperation call, PageState state, Element element, Element? inner)
     {
         EnsureIndex();
         if (!functions.TryGetValue(predicate, out var body))
@@ -124,6 +129,11 @@ internal sealed partial class PageCalls
 
         var initial = state.Capture();
         initial.BindElement(predicate, element.Value);
+        if (inner is { } second)
+        {
+            initial.BindElement(predicate, second.Value, 1);
+        }
+
         if (IsIterator(body))
         {
             initial.Defer(predicate, call);
@@ -142,7 +152,7 @@ internal sealed partial class PageCalls
         }
 
         var expression = returns[0]!;
-        return call.TargetMethod.Name == nameof(Enumerable.Select)
+        return call.TargetMethod.Name == nameof(Enumerable.Select) || inner.HasValue
             ? state.Projection(call, predicate, expression, element.Item)
             : expression;
     }

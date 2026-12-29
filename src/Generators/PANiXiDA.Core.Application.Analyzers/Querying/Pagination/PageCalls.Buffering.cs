@@ -9,6 +9,27 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageCalls
 {
+    private PageState MoveCursor(IInvocationOperation call, PageIteration step, PageState state, PageIteration[] steps,
+        List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
+    {
+        if (step.Block == PageIteration.Buffered)
+        {
+            return ReadBuffer(step, state.Copy(), elements);
+        }
+
+        if (step.Consumption == PageConsumption.Dispose)
+        {
+            return step.ArraySource is null ? Run(step.Method, step.Factory, state, step) : state.Copy();
+        }
+
+        if (step.Buffer is not null)
+        {
+            return Buffer(step, state.Copy(), steps, elements);
+        }
+
+        return step.ArraySource is null ? Advance(call, step, state, elements) : AdvanceArray(step, state.Copy(), elements);
+    }
+
     private PageState AdvanceArray(PageIteration step, PageState state, List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
     {
         EnsureIndex();
