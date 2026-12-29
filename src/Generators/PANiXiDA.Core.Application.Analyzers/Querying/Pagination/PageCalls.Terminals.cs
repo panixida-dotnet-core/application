@@ -97,7 +97,9 @@ internal sealed partial class PageCalls
             return EvaluatePredicate(expression, item);
         }
 
-        if (call.TargetMethod.Name == nameof(Enumerable.Select) && expression is not IParameterReferenceOperation)
+        if (call.TargetMethod.Name == nameof(Enumerable.Select)
+            && (expression is not IParameterReferenceOperation parameter
+                || !SymbolEqualityComparer.Default.Equals(parameter.Parameter.ContainingSymbol, predicate)))
         {
             item = expression;
         }
