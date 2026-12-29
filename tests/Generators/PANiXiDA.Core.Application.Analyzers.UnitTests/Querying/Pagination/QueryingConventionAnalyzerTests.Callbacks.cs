@@ -69,4 +69,71 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Each advance suspends at the next yield and preserves iterator locals")]
+    [InlineData("iterator.MoveNext();", 1)]
+    [InlineData("iterator.MoveNext(); iterator.MoveNext();", 0)]
+    [InlineData("iterator.MoveNext(); iterator.MoveNext(); iterator.MoveNext();", 1)]
+    [InlineData("iterator.MoveNext(); iterator.MoveNext(); iterator.MoveNext(); sortingParameters = saved; iterator.MoveNext();", 0)]
+    [InlineData("iterator.MoveNext(); var alias = iterator; alias.MoveNext();", 0)]
+    [InlineData("iterator.MoveNext(); var second = pending.GetEnumerator(); second.MoveNext();", 1)]
+    [InlineData("iterator.MoveNext(); var second = pending.GetEnumerator(); second.MoveNext(); iterator.MoveNext();", 0)]
+    [InlineData("iterator.MoveNext(); if (flag) iterator.MoveNext();", 1)]
+    public async Task Analyze_WhenAdvancingAnIterator_ResumesAfterEachYield(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var saved = sortingParameters;
+                    System.Collections.Generic.IEnumerable<int> Reset()
+                    {
+                        var original = sortingParameters;
+                        sortingParameters = SortingParameters.None;
+                        yield return 0;
+                        sortingParameters = original;
+                        yield return 1;
+                        sortingParameters = SortingParameters.None;
+                    }
+                    var pending = Reset();
+                    var iterator = pending.GetEnumerator();
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Iterator arguments retain their creation values while captured variables remain live")]
+    [InlineData("sortingParameters", "original", "_ = pending.ToArray();", 0)]
+    [InlineData("sortingParameters", "original", "pending.GetEnumerator().MoveNext();", 0)]
+    [InlineData("sortingParameters", "sortingParameters", "_ = pending.ToList();", 1)]
+    [InlineData("SortingParameters.None", "original", "sortingParameters = saved; _ = pending.ToArray();", 1)]
+    [InlineData("sortingParameters", "original", "var other = Restore(SortingParameters.None); _ = other.ToArray(); _ = pending.ToArray();", 0)]
+    public async Task Analyze_WhenEnumeratingAfterAssignment_SnapshotsArguments(string argument, string result, string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var saved = sortingParameters;
+                    System.Collections.Generic.IEnumerable<int> Restore(SortingParameters original)
+                    {
+                        sortingParameters = {{result}};
+                        yield return 0;
+                    }
+                    var pending = Restore({{argument}});
+                    sortingParameters = SortingParameters.None;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

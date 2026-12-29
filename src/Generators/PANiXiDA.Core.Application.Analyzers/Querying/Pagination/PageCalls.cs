@@ -14,10 +14,15 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
     {
         if (call.TargetMethod.MethodKind is not (MethodKind.LocalFunction or MethodKind.DelegateInvoke))
         {
-            foreach (var (function, factory) in state.Enumerated(call))
+            PageState? advanced = null;
+            foreach (var step in state.Enumerated(call))
             {
-                var current = Run(function, factory, state, true);
-                state.Complete(call, current);
+                Collect(ref advanced, Run(step.Method, step.Factory, state, step));
+            }
+
+            if (advanced is not null)
+            {
+                state.Complete(call, advanced);
             }
 
             return false;
@@ -32,14 +37,7 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
                 exit = Run(function, call, exit);
             }
 
-            if (result is null)
-            {
-                result = exit;
-            }
-            else
-            {
-                result.Merge(exit);
-            }
+            Collect(ref result, exit);
         }
 
         if (result is null)
@@ -56,7 +54,19 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
         return true;
     }
 
-    private PageState Run(IMethodSymbol function, IInvocationOperation call, PageState state, bool enumerating = false)
+    private static void Collect(ref PageState? result, PageState exit)
+    {
+        if (result is null)
+        {
+            result = exit;
+        }
+        else
+        {
+            result.Merge(exit);
+        }
+    }
+
+    private PageState Run(IMethodSymbol function, IInvocationOperation call, PageState state, PageIteration? step = null)
     {
         if (functions.Count == 0)
         {
@@ -78,21 +88,31 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
             return fallback;
         }
 
-        if (!enumerating && IsIterator(body))
+        var initial = step is null ? state.Enter(function, call) : state.ResumeIterator(step);
+        if (step is null && IsIterator(body))
         {
             active.Remove(function);
-            var deferred = state.Copy();
-            deferred.Defer(function, call);
-            return deferred;
+            initial.Defer(function, call);
+            return initial;
         }
 
         PageState? exit = null;
-        new PageFlow(body).Traverse(state.Enter(function, call), (block, current) =>
+        var offset = step?.Offset ?? 0;
+        new PageFlow(body, step?.Block ?? 0).Traverse(initial, (block, current) =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            foreach (var operation in PageInput.Operations(block))
+            var index = offset;
+            offset = 0;
+            foreach (var operation in PageInput.Operations(block).Skip(index))
             {
                 Track(operation, current);
+                index++;
+                if (step is { Advance: true } && operation.Kind == OperationKind.YieldReturn)
+                {
+                    current.Suspend(step, block, index);
+                    Collect(ref exit, current);
+                    return true;
+                }
             }
 
             if (block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.Return })
@@ -102,7 +122,12 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
 
             if (block.Kind == BasicBlockKind.Exit)
             {
-                exit = current;
+                if (step is { Advance: true })
+                {
+                    current.Suspend(step, block, 0);
+                }
+
+                Collect(ref exit, current);
             }
 
             return true;

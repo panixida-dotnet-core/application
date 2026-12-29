@@ -42,6 +42,7 @@ internal sealed partial class PageState
 
     private PageState(PageState state)
     {
+        frames = new(state.frames);
         restored.UnionWith(state.restored);
         bindings = new Dictionary<ISymbol, Origins>(state.bindings, SymbolEqualityComparer.Default);
         replaced = state.replaced;
@@ -69,6 +70,7 @@ internal sealed partial class PageState
         replaced = replaced.Union(incoming.replaced);
         var changed = Merge(symbols, incoming.symbols);
         changed |= Merge(bindings, incoming.bindings);
+        changed |= Merge(frames, incoming.frames);
         return Merge(captures, incoming.captures) || changed || replaced.Count != previous || restored.Count != valid;
     }
 
@@ -98,6 +100,10 @@ internal sealed partial class PageState
         {
             case IInvocationOperation { TargetMethod.Name: "TryGetValue" } call when contracts.IsResult(call.TargetMethod.ContainingType):
                 Deconstruct(call.Arguments[0].Value, Origin(call.Instance));
+                break;
+            case IInvocationOperation { TargetMethod.Name: nameof(System.Collections.IEnumerable.GetEnumerator) or "GetAsyncEnumerator" } cursor:
+                CreateCursor(cursor);
+                RecordException(this);
                 break;
             case IInvocationOperation invocation:
                 if (!calls.Apply(invocation, this))
@@ -182,11 +188,6 @@ internal sealed partial class PageState
         if (results.TryGetValue(call, out var resultValue))
         {
             return resultValue;
-        }
-
-        if (call.TargetMethod.Name is nameof(System.Collections.IEnumerable.GetEnumerator) or "GetAsyncEnumerator")
-        {
-            return Origin(call.Instance);
         }
 
         if (contracts.IsFromResult(call.TargetMethod) || contracts.IsSuccess(call.TargetMethod))

@@ -1,7 +1,9 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
-using Iterator = (Microsoft.CodeAnalysis.IMethodSymbol Method, Microsoft.CodeAnalysis.Operations.IInvocationOperation Call);
+using Iterator = (Microsoft.CodeAnalysis.IMethodSymbol Method, Microsoft.CodeAnalysis.Operations.IInvocationOperation Factory,
+    Microsoft.CodeAnalysis.Operations.IInvocationOperation Cursor);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
@@ -10,24 +12,86 @@ internal sealed partial class PageState
 {
     private static readonly HashSet<string> Materializers =
         [nameof(Enumerable.ToArray), nameof(Enumerable.ToList), nameof(Enumerable.Count), nameof(Enumerable.ToDictionary), nameof(Enumerable.Last)];
+    private readonly Dictionary<(IInvocationOperation Source, ISymbol Slot), Origins> frames = [];
+
+    internal bool Suspended { get; private set; }
 
     internal void Defer(IMethodSymbol method, IInvocationOperation call)
     {
-        symbols[call.TargetMethod] = Origins.Empty.Add(new Iterator(method, call));
+        symbols[call.TargetMethod] = Origins.Empty.Add(new Iterator(method, call, call));
+        SaveFrame(method, call, 0, 0);
     }
 
-    internal IEnumerable<Iterator> Enumerated(IInvocationOperation call)
+    internal void CreateCursor(IInvocationOperation call)
+    {
+        var instances = Origins.Empty;
+        foreach (var (method, factory, _) in Iterators(call.Instance))
+        {
+            instances = instances.Add(new Iterator(method, factory, call));
+            frames[(call, method)] = Origins.Empty.Add((0, 0));
+        }
+
+        results[call] = instances.IsEmpty ? null : instances;
+    }
+
+    internal IEnumerable<PageIteration> Enumerated(IInvocationOperation call)
     {
         var method = call.TargetMethod;
         if (method.Name is nameof(System.Collections.IEnumerator.MoveNext) or "MoveNextAsync")
         {
-            return Iterators(call.Instance);
+            foreach (var (function, factory, cursor) in Iterators(call.Instance))
+            {
+                foreach (var (block, offset) in frames[(cursor, function)].OfType<(int, int)>())
+                {
+                    yield return new PageIteration(function, factory, cursor, block, offset, true);
+                }
+            }
         }
-
-        return Materializers.Contains(method.Name) && method.ContainingType.ToDisplayString() == typeof(Enumerable).FullName
-            ? Iterators(call.Arguments[0].Value)
-            : [];
+        else if (Materializers.Contains(method.Name) && method.ContainingType.ToDisplayString() == typeof(Enumerable).FullName)
+        {
+            foreach (var (function, factory, cursor) in Iterators(call.Arguments[0].Value))
+            {
+                yield return new PageIteration(function, factory, cursor, 0, 0, false);
+            }
+        }
     }
 
     private IEnumerable<Iterator> Iterators(IOperation? source) => (Origin(source) ?? Origins.Empty).OfType<Iterator>();
+
+    internal PageState ResumeIterator(PageIteration step)
+    {
+        var state = Capture();
+        var source = step.Block == 0 ? step.Factory : step.Cursor;
+        foreach (var slot in symbols.Keys.Where(item => SymbolEqualityComparer.Default.Equals(item.ContainingSymbol, step.Method)))
+        {
+            state.symbols.Remove(slot);
+        }
+
+        foreach (var pair in frames.Where(item => item.Key.Source == source && item.Key.Slot is not IMethodSymbol))
+        {
+            state.symbols[pair.Key.Slot] = pair.Value;
+        }
+
+        return state;
+    }
+
+    internal void Suspend(PageIteration step, BasicBlock block, int offset)
+    {
+        Suspended = true;
+        SaveFrame(step.Method, step.Cursor, block.Ordinal, offset);
+    }
+
+    private void SaveFrame(IMethodSymbol method, IInvocationOperation source, int block, int offset)
+    {
+        foreach (var key in frames.Keys.Where(item => item.Source == source).ToArray())
+        {
+            frames.Remove(key);
+        }
+
+        frames[(source, method)] = Origins.Empty.Add((block, offset));
+        foreach (var pair in symbols.Where(item => SymbolEqualityComparer.Default.Equals(item.Key.ContainingSymbol, method)))
+        {
+            frames[(source, pair.Key)] = pair.Value;
+        }
+    }
 }

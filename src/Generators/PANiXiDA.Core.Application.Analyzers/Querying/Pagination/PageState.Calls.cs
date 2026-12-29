@@ -70,6 +70,12 @@ internal sealed partial class PageState
 
     private void Resume(PageState result)
     {
+        frames.Clear();
+        foreach (var pair in result.frames)
+        {
+            frames.Add(pair.Key, pair.Value);
+        }
+
         symbols.Clear();
         foreach (var pair in result.symbols)
         {

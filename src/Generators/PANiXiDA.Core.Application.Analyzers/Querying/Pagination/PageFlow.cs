@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis.FlowAnalysis;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
-internal sealed class PageFlow(ControlFlowGraph graph)
+internal sealed class PageFlow(ControlFlowGraph graph, int start = 0)
 {
     private readonly Dictionary<(BasicBlock Block, Step? Continuation, (Step Source, ControlFlowRegion Handler)? Filter), Step> steps = [];
     private readonly ILookup<int, ControlFlowBranch> outgoing = graph.Blocks.Where(block => block.IsReachable)
@@ -14,7 +14,7 @@ internal sealed class PageFlow(ControlFlowGraph graph)
 
     internal bool Traverse(PageState initial, Func<BasicBlock, PageState, bool> visit, PageState? caller = null)
     {
-        var entry = GetStep(graph.Blocks[0], null);
+        var entry = GetStep(graph.Blocks[start], null);
         var pending = new Queue<Step>();
         entry.State = initial;
         pending.Enqueue(entry);
@@ -26,6 +26,11 @@ internal sealed class PageFlow(ControlFlowGraph graph)
             if (!visit(current.Block, state))
             {
                 return false;
+            }
+
+            if (state.Suspended)
+            {
+                continue;
             }
 
             if (current.Block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow })
