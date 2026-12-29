@@ -31,6 +31,8 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("try { Work(); } catch { sortingParameters = SortingParameters.None; }", 1)]
     [InlineData("try { Work(); } catch (Exception) when (Reject(ref sortingParameters)) { return null!; } catch { return new PageQuery(paginationParameters, sortingParameters); }", 1)]
     [InlineData("try { Work(); } catch (Exception) when (flag) { return null!; } catch { return new PageQuery(paginationParameters, sortingParameters); }", 0)]
+    [InlineData("var saved = sortingParameters; try { try { sortingParameters = SortingParameters.None; Work(); } finally { sortingParameters = saved; } } catch (Exception) when (flag && Accept(new PageQuery(paginationParameters, sortingParameters))) { return new PageQuery(paginationParameters, sortingParameters); }", 1)]
+    [InlineData("try { try { Work(); } finally { sortingParameters = SortingParameters.None; } } catch (Exception) when (Accept(new PageQuery(paginationParameters, sortingParameters))) { return new PageQuery(paginationParameters, sortingParameters); }", 2)]
     [InlineData("var original = sortingParameters; try { sortingParameters = SortingParameters.None; Work(); sortingParameters = original; } catch { return new PageQuery(paginationParameters, sortingParameters); }", 1)]
     [InlineData("try { Work(); sortingParameters = SortingParameters.None; return null!; } catch { return new PageQuery(paginationParameters, sortingParameters); }", 0)]
     [InlineData("try { Work(); } catch { return new PageQuery(paginationParameters, sortingParameters); } finally { Work(); }", 0)]
@@ -50,6 +52,7 @@ public sealed partial class QueryingConventionAnalyzerTests
             {
                 private bool flag;
                 private static void Work() { }
+                private static bool Accept(PageQuery query) => true;
                 private static bool Reject(ref SortingParameters sortingParameters)
                 {
                     sortingParameters = SortingParameters.None;

@@ -13,7 +13,7 @@ public sealed partial class QueryingConventionAnalyzer
     {
         var argument = (IArgumentOperation)context.Operation;
         if (argument.Parameter is not { ContainingSymbol: IMethodSymbol target } parameter
-            || !IsPageArgument(parameter.Type, types)
+            || parameter.RefKind == RefKind.Out || !IsPageArgument(parameter.Type, types)
             || !IsPageCall(target, types))
         {
             return;
@@ -42,7 +42,7 @@ public sealed partial class QueryingConventionAnalyzer
     {
         var result = target.MethodKind == MethodKind.Constructor ? target.ContainingType : target.ReturnType;
         return ReturnsPageOrQuery(result, types)
-            && target.Parameters.Any(parameter => ApplicationSymbolFacts.Same(parameter.Type, types.Pagination));
+            && target.Parameters.Any(parameter => parameter.RefKind != RefKind.Out && ApplicationSymbolFacts.Same(parameter.Type, types.Pagination));
     }
 
     private static bool Supplies(ITypeSymbol input, ITypeSymbol expected, QueryingTypes types)

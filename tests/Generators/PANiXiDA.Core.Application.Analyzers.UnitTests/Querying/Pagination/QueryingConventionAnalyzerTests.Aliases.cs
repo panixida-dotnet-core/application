@@ -20,6 +20,9 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("ref var copy = ref query; copy.SortingParameters = SortingParameters.None;", "query", 1)]
     [InlineData("var copy = default(StructQuery);", "copy", 2)]
     [InlineData("var copy = (query, 1); copy.Item1.SortingParameters = SortingParameters.None;", "query", 0)]
+    [InlineData("var values = (query, 1); var copy = values; copy.Item1.SortingParameters = SortingParameters.None;", "values.Item1", 0)]
+    [InlineData("var values = (query, 1); var copy = values; copy.Item1.SortingParameters = SortingParameters.None;", "copy.Item1", 1)]
+    [InlineData("var values = ((query, 1), 2); var copy = values; copy.Item1.Item1.SortingParameters = SortingParameters.None;", "values.Item1.Item1", 0)]
     public async Task Analyze_WhenCopyingAStructQuery_RespectsValueSemantics(string update, string result, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
@@ -40,6 +43,7 @@ public sealed partial class QueryingConventionAnalyzerTests
 
     [Theory(DisplayName = "Runtime task wrappers preserve the identity of a mutable query")]
     [InlineData("await Task.FromResult(query)", 1)]
+    [InlineData("((query, 1), 2).Item1.Item1", 1)]
     [InlineData("await ValueTask.FromResult(query)", 1)]
     [InlineData("await new ValueTask<Mutable>(query)", 1)]
     [InlineData("await Task.FromResult(query).ConfigureAwait(false)", 1)]

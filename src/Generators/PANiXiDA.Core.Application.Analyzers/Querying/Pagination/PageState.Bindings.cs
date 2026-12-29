@@ -162,6 +162,12 @@ internal sealed partial class PageState
 
     private Origins? CopyValue(ITypeSymbol? type, object target, Origins? value)
     {
+        if (type is INamedTypeSymbol { IsTupleType: true } tuple && value is not null)
+        {
+            return PageTuple.Create(tuple.TupleElements.Select((field, index) =>
+                CopyValue(field.Type, (target, index), PageTuple.Get(value, index))));
+        }
+
         return type is { IsValueType: true } && PageSources.IsQuery(type, query)
             ? NewQuery(target, value is not null && IsValid(value))
             : value;

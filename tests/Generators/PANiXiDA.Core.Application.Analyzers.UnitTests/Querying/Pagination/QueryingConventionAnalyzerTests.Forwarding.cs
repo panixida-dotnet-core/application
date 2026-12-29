@@ -145,6 +145,28 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
 
+    [Theory(DisplayName = "Additional out parameters are destinations, never incoming values")]
+    [InlineData("sortingParameters", 0)]
+    [InlineData("SortingParameters.None", 1)]
+    public async Task Analyze_WhenAQueryFactoryHasOutputs_ChecksOnlyTheInputs(string sort, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public abstract class Mapper
+            {
+                public abstract PageQuery Create(PaginationParameters paginationParameters, SortingParameters sortingParameters,
+                    out SortingParameters effective);
+                public abstract PageQuery Read(out PaginationParameters page, SortingParameters sortingParameters);
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    _ = Read(out _, SortingParameters.None);
+                    return Create(paginationParameters, {{sort}}, out var effective);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
     [Fact(DisplayName = "Page factories, query constructors and paging helpers forward the original typed parameters")]
     public async Task Analyze_WhenPassingPageInputs_RejectsReplacementsAtEachBoundary()
     {

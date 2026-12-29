@@ -18,11 +18,13 @@ internal sealed class PageInput(IArgumentOperation argument, PaginationContracts
         if (!method.IsStatic && method.MethodKind is MethodKind.LocalFunction or MethodKind.AnonymousFunction
             && method.ContainingSymbol is IMethodSymbol outer)
         {
-            return method.Parameters.Concat(Parameters(outer));
+            return method.Parameters.Where(IsInput).Concat(Parameters(outer));
         }
 
-        return method.Parameters;
+        return method.Parameters.Where(IsInput);
     }
+
+    private static bool IsInput(IParameterSymbol parameter) => parameter.RefKind != RefKind.Out;
 
     private (ControlFlowGraph Body, PageState State) FindBody(ControlFlowGraph graph, IMethodSymbol method, PageState initial)
     {
