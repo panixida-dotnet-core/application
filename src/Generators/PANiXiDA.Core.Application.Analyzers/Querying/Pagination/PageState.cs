@@ -131,7 +131,7 @@ internal sealed partial class PageState
                 }
 
                 break;
-            case IObjectCreationOperation creation when IsList((INamedTypeSymbol)creation.Type):
+            case IObjectCreationOperation creation when IsList(creation.Type!):
                 results[creation] = Allocate(creation, creation.Arguments.SelectMany(argument => Items(argument.Value, calls)));
                 RecordException(this);
                 break;

@@ -7,7 +7,7 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageState
 {
-    private static bool IsList(INamedTypeSymbol type)
+    private static bool IsList(ITypeSymbol type)
     {
         return (type.MetadataName == typeof(List<>).Name || type.MetadataName == typeof(IList<>).Name
             || type.MetadataName == typeof(ICollection<>).Name) && type.ContainingNamespace.ToDisplayString() == typeof(List<>).Namespace;
