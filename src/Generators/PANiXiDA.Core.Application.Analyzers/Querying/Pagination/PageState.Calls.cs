@@ -44,6 +44,14 @@ internal sealed partial class PageState
         return [call.TargetMethod];
     }
 
+    internal void InvalidateArguments(IInvocationOperation call)
+    {
+        foreach (var argument in call.Arguments.Where(item => item.Parameter?.RefKind is RefKind.Ref or RefKind.Out))
+        {
+            Deconstruct(argument.Value, null);
+        }
+    }
+
     internal PageState Enter(IMethodSymbol function, IInvocationOperation call)
     {
         var state = Capture();
@@ -51,7 +59,10 @@ internal sealed partial class PageState
         foreach (var argument in call.Arguments)
         {
             var parameter = function.Parameters[argument.Parameter!.Ordinal];
-            Set(state.symbols, parameter, state.CopyValue(parameter.Type, parameter, Origin(argument.Value)));
+            if (parameter.RefKind == RefKind.None || !state.BindStorage(parameter, argument.Value))
+            {
+                Set(state.symbols, parameter, state.CopyValue(parameter.Type, parameter, Origin(argument.Value)));
+            }
         }
 
         return state;

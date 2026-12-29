@@ -69,29 +69,37 @@ internal sealed partial class PageState
     {
         return operation switch
         {
+            IDeclarationExpressionOperation declaration => Slot(declaration.Expression),
             ILocalReferenceOperation local => local.Local,
             IParameterReferenceOperation input => input.Parameter,
             _ => null
         };
     }
 
-    private bool BindReference(ISimpleAssignmentOperation assignment)
+    private bool BindStorage(ISymbol target, IOperation value)
     {
-        if (Slot(assignment.Target) is not { } target)
+        if (Slot(value) is { } source)
         {
-            return false;
+            bindings[target] = bindings.TryGetValue(source, out var resolved)
+                ? resolved : Origins.Empty.Add(source);
         }
-
-        if (Slot(assignment.Value) is not { } source)
+        else if (value is IFieldReferenceOperation { Field.ContainingType.IsTupleType: true })
+        {
+            bindings[target] = Origins.Empty.Add(value);
+        }
+        else
         {
             bindings.Remove(target);
             return false;
         }
 
         symbols.Remove(target);
-        bindings[target] = bindings.TryGetValue(source, out var resolved)
-            ? resolved : Origins.Empty.Add(source);
         return true;
+    }
+
+    private bool BindReference(ISimpleAssignmentOperation assignment)
+    {
+        return Slot(assignment.Target) is { } target && BindStorage(target, assignment.Value);
     }
 
     private Origins? ReadSlot(ISymbol symbol)
@@ -107,9 +115,10 @@ internal sealed partial class PageState
         }
 
         var result = Origins.Empty;
-        foreach (var storage in references.OfType<ISymbol>())
+        foreach (var storage in references)
         {
-            if (!symbols.TryGetValue(storage, out var value))
+            var value = storage is ISymbol symbolStorage ? ReadSlot(symbolStorage) : Origin((IFieldReferenceOperation)storage);
+            if (value is null)
             {
                 return null;
             }
@@ -126,6 +135,11 @@ internal sealed partial class PageState
         foreach (var alias in bindings.Where(pair => pair.Value.Overlaps(targets)))
         {
             symbols.Remove(alias.Key);
+        }
+
+        foreach (var field in targets.OfType<IFieldReferenceOperation>())
+        {
+            Write(field, value);
         }
 
         foreach (var storage in targets.OfType<ISymbol>())

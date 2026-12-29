@@ -59,8 +59,9 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
 
         if (!functions.TryGetValue(function, out var body) || !active.Add(function))
         {
-            state.RecordException(state);
             var fallback = state.Copy();
+            fallback.InvalidateArguments(call);
+            state.RecordException(fallback);
             fallback.Return(call, call);
             return fallback;
         }

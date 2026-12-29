@@ -99,13 +99,16 @@ internal sealed partial class PageState
             case IInvocationOperation { TargetMethod.Name: "TryGetValue" } call when contracts.IsResult(call.TargetMethod.ContainingType):
                 Deconstruct(call.Arguments[0].Value, Origin(call.Instance));
                 break;
-            case IInvocationOperation or IObjectCreationOperation or IPropertyReferenceOperation or IAwaitOperation
-                or IArrayElementReferenceOperation or IThrowOperation:
-                if (operation is not IInvocationOperation invocation || !calls.Apply(invocation, this))
+            case IInvocationOperation invocation:
+                if (!calls.Apply(invocation, this))
                 {
+                    InvalidateArguments(invocation);
                     RecordException(this);
                 }
 
+                break;
+            case IObjectCreationOperation or IPropertyReferenceOperation or IAwaitOperation or IArrayElementReferenceOperation or IThrowOperation:
+                RecordException(this);
                 break;
             case IFlowCaptureOperation capture:
                 Set(captures, capture.Id, CopyValue(capture.Value, Origin(capture.Value)));
@@ -121,7 +124,7 @@ internal sealed partial class PageState
             case IDeconstructionAssignmentOperation assignment:
                 Deconstruct(assignment.Target, Origin(assignment.Value));
                 break;
-            case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
+            case IArgumentOperation { Parent: not IInvocationOperation, Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
                 Write(argument.Value, null);
                 break;
         }

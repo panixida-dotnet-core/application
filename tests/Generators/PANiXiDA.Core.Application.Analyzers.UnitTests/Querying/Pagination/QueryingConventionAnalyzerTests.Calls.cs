@@ -146,4 +146,44 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Ref and out arguments in analyzed functions refer to the caller's storage")]
+    [InlineData("Restore(out sortingParameters);", "sortingParameters", 0)]
+    [InlineData("Restore(out var copy);", "copy", 0)]
+    [InlineData("Restore(out _);", "sortingParameters", 0)]
+    [InlineData("void Drop(out SortingParameters value) => value = SortingParameters.None; Drop(out sortingParameters);", "sortingParameters", 1)]
+    [InlineData("void Keep(ref SortingParameters value) => value = value.WithDefault(SortingParameters.None); Keep(ref sortingParameters);", "sortingParameters", 0)]
+    [InlineData("sortingParameters = SortingParameters.None; void Set(ref SortingParameters value) => value = saved; Set(ref sortingParameters);", "sortingParameters", 0)]
+    [InlineData("void Copy(ref SortingParameters value) => Restore(out value); Copy(ref sortingParameters);", "sortingParameters", 0)]
+    [InlineData("ref var alias = ref sortingParameters; Reset(ref alias);", "sortingParameters", 1)]
+    [InlineData("var pair = (paginationParameters, sortingParameters); Reset(ref pair.Item2);", "pair.Item2", 1)]
+    [InlineData("var pair = (paginationParameters, sortingParameters); void Keep(ref SortingParameters value) => value = value.WithDefault(SortingParameters.None); Keep(ref pair.Item2);", "pair.Item2", 0)]
+    [InlineData("Change callback = Reset; callback(ref sortingParameters);", "sortingParameters", 1)]
+    [InlineData("Change callback = (ref SortingParameters value) => value = saved; callback(ref sortingParameters);", "sortingParameters", 0)]
+    [InlineData("Change callback = External; callback(ref sortingParameters);", "sortingParameters", 1)]
+    [InlineData("var other = new Other(out sortingParameters);", "sortingParameters", 1)]
+    public async Task Analyze_WhenCallingByReference_PropagatesInputWrites(string statement, string sort, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                delegate void Change(ref SortingParameters value);
+                static void External(ref SortingParameters value) => value = SortingParameters.None;
+                class Other
+                {
+                    public Other(out SortingParameters value) => value = SortingParameters.None;
+                }
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var saved = sortingParameters;
+                    void Restore(out SortingParameters value) => value = saved;
+                    void Reset(ref SortingParameters value) => value = SortingParameters.None;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, {{sort}});
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
