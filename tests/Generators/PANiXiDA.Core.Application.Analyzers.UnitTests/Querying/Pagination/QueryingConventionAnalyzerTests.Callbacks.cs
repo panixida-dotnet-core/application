@@ -46,6 +46,10 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("var iterator = Reset().GetEnumerator(); iterator.MoveNext();", 1)]
     [InlineData("var pending = Reset(); foreach (var value in pending) { }", 1)]
     [InlineData("var pending = Reset(); _ = pending.ToArray();", 1)]
+    [InlineData("_ = Enumerable.Empty<int>().Concat(Reset()).ToArray();", 1)]
+    [InlineData("_ = Reset().Concat(Enumerable.Empty<int>()).ToArray();", 1)]
+    [InlineData("_ = Reset().Any();", 1)]
+    [InlineData("_ = Reset().First();", 1)]
     [InlineData("_ = Reset().Select(value => value).ToArray();", 1)]
     [InlineData("var pending = Reset().Where(value => value > 0).OrderBy(value => value); _ = pending.ToList();", 1)]
     [InlineData("var pending = Reset().Select(value => value); foreach (var item in pending) { }", 1)]
@@ -136,6 +140,48 @@ public sealed partial class QueryingConventionAnalyzerTests
                     }
                     var pending = Restore({{argument}});
                     sortingParameters = SortingParameters.None;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Short LINQ terminals stop at the first yield and concatenation respects source order")]
+    [InlineData("_ = Change().First();", 1)]
+    [InlineData("_ = Change().Any();", 1)]
+    [InlineData("_ = Change().FirstOrDefault();", 1)]
+    [InlineData("_ = Change().ToList();", 0)]
+    [InlineData("_ = Change().Concat(Reset()).ToArray();", 1)]
+    [InlineData("_ = Reset().Concat(Change()).ToArray();", 0)]
+    [InlineData("_ = Restore().Concat(Reset()).First();", 0)]
+    [InlineData("_ = None().Concat(Reset()).Any();", 1)]
+    [InlineData("_ = Change().Concat(Reset());", 0)]
+    [InlineData("_ = FinalizeOnDispose().First();", 1)]
+    public async Task Analyze_WhenEnumeratingAPipeline_RespectsTerminalAndSourceOrder(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var saved = sortingParameters;
+                    System.Collections.Generic.IEnumerable<int> Change()
+                    {
+                        sortingParameters = SortingParameters.None;
+                        yield return 0;
+                        sortingParameters = saved;
+                    }
+                    System.Collections.Generic.IEnumerable<int> Reset() { sortingParameters = SortingParameters.None; yield return 0; }
+                    System.Collections.Generic.IEnumerable<int> Restore() { sortingParameters = saved; yield return 0; }
+                    System.Collections.Generic.IEnumerable<int> None() { yield break; }
+                    System.Collections.Generic.IEnumerable<int> FinalizeOnDispose()
+                    {
+                        try { yield return 0; }
+                        finally { sortingParameters = SortingParameters.None; }
+                    }
                     {{statement}}
                     return new PageQuery(paginationParameters, sortingParameters);
                 }

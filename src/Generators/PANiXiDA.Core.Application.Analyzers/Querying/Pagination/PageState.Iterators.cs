@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
 using Iterator = (Microsoft.CodeAnalysis.IMethodSymbol Method, Microsoft.CodeAnalysis.Operations.IInvocationOperation Factory,
-    Microsoft.CodeAnalysis.Operations.IInvocationOperation Cursor);
+    Microsoft.CodeAnalysis.Operations.IInvocationOperation Cursor, int Order);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
@@ -15,6 +15,9 @@ internal sealed partial class PageState
         return method.IsExtensionMethod && method.ContainingType.ToDisplayString() == typeof(Enumerable).FullName
             && method.ReturnType.TypeKind == TypeKind.Interface && method.ReturnType.AllInterfaces.Any(type => type.SpecialType == SpecialType.System_Collections_IEnumerable);
     }
+
+    private static readonly HashSet<string> ShortTerminals =
+        [nameof(Enumerable.First), nameof(Enumerable.FirstOrDefault), nameof(Enumerable.Any)];
 
     private static readonly HashSet<string> Materializers =
         [nameof(Enumerable.ToArray), nameof(Enumerable.ToList), nameof(Enumerable.Count), nameof(Enumerable.ToDictionary), nameof(Enumerable.Last)];
@@ -50,20 +53,22 @@ internal sealed partial class PageState
         return changed;
     }
 
+    internal BasicBlock? Yielded { get; private set; }
+
     internal bool Suspended { get; private set; }
 
     internal void Defer(IMethodSymbol method, IInvocationOperation call)
     {
-        symbols[call.TargetMethod] = Origins.Empty.Add(new Iterator(method, call, call));
+        symbols[call.TargetMethod] = Origins.Empty.Add(new Iterator(method, call, call, 0));
         SaveFrame(method, call, 0, 0);
     }
 
     internal void CreateCursor(IInvocationOperation call)
     {
         var instances = Origins.Empty;
-        foreach (var (method, factory, _) in Iterators(call.Instance))
+        foreach (var (method, factory, _, order) in Iterators(call.Instance))
         {
-            instances = instances.Add(new Iterator(method, factory, call));
+            instances = instances.Add(new Iterator(method, factory, call, order));
             frames[(call, method)] = Origins.Empty.Add((0, 0));
         }
 
@@ -76,7 +81,7 @@ internal sealed partial class PageState
         var disposing = method.Name is nameof(IDisposable.Dispose) or "DisposeAsync";
         if (disposing || method.Name is nameof(System.Collections.IEnumerator.MoveNext) or "MoveNextAsync")
         {
-            foreach (var (function, factory, cursor) in Iterators(call.Instance))
+            foreach (var (function, factory, cursor, _) in Iterators(call.Instance))
             {
                 foreach (var (block, offset) in frames[(cursor, function)].OfType<(int, int)>())
                 {
@@ -84,13 +89,49 @@ internal sealed partial class PageState
                 }
             }
         }
-        else if (Materializers.Contains(method.Name) && method.ContainingType.ToDisplayString() == typeof(Enumerable).FullName)
+        else if (method.ContainingType.ToDisplayString() == typeof(Enumerable).FullName)
         {
-            foreach (var (function, factory, cursor) in Iterators(call.Arguments[0].Value))
+            foreach (var step in EnumerateSource(call))
             {
-                yield return new PageIteration(function, factory, cursor, 0, 0, false);
+                yield return step;
             }
         }
+    }
+
+    private IEnumerable<PageIteration> EnumerateSource(IInvocationOperation call)
+    {
+        var name = call.TargetMethod.Name;
+        var first = ShortTerminals.Contains(name);
+        if (!first && !Materializers.Contains(name))
+        {
+            yield break;
+        }
+
+        foreach (var (function, factory, _, order) in Iterators(call.Arguments[0].Value))
+        {
+            yield return new PageIteration(function, factory, call, 0, 0, first, order: order, terminal: first);
+        }
+    }
+
+    private Origins? Pipeline(IInvocationOperation call)
+    {
+        var origins = Origins.Empty;
+        var seen = new HashSet<IInvocationOperation>();
+        var order = 0;
+        foreach (var argument in call.Arguments)
+        {
+            foreach (var group in Iterators(argument.Value).GroupBy(source => source.Order).OrderBy(items => items.Key))
+            {
+                foreach (var source in group.Where(item => seen.Add(item.Factory)))
+                {
+                    origins = origins.Add(source with { Order = order });
+                }
+
+                order++;
+            }
+        }
+
+        return origins.IsEmpty ? null : origins;
     }
 
     private IEnumerable<Iterator> Iterators(IOperation? source) => (Origin(source) ?? Origins.Empty).OfType<Iterator>();
@@ -119,6 +160,7 @@ internal sealed partial class PageState
     internal void Suspend(PageIteration step, BasicBlock block, int offset)
     {
         Suspended = true;
+        Yielded = block.Kind == BasicBlockKind.Exit ? null : block;
         SaveFrame(step.Method, step.Cursor, block.Ordinal, offset);
     }
 

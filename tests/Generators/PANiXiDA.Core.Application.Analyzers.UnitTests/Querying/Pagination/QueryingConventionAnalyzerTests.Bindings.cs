@@ -191,4 +191,28 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Extended property patterns follow the receiver of each selected member")]
+    [InlineData("SortingParameters: var sort", 0)]
+    [InlineData("Other.SortingParameters: var sort", 1)]
+    [InlineData("Other: { SortingParameters: var sort }", 1)]
+    public async Task Analyze_WhenAPatternReadsANestedQuery_ResolvesEachReceiver(string pattern, int count)
+    {
+        var diagnostics = await AnalyzeAsync(MutableSource + $$"""
+            public class Request : Mutable
+            {
+                public Mutable Other { get; } = new Mutable();
+            }
+            public class Mapper
+            {
+                public PageQuery Map(Request query)
+                {
+                    if (query is { {{pattern}} }) return new PageQuery(query.PaginationParameters, sort);
+                    return null!;
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

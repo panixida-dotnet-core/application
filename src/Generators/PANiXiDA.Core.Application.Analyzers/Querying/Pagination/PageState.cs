@@ -124,7 +124,11 @@ internal sealed partial class PageState
 
                 RecordException(this);
                 break;
-            case IPropertyReferenceOperation or IAwaitOperation or IArrayElementReferenceOperation or IThrowOperation:
+            case IAwaitOperation awaited:
+                calls.Await(awaited, this);
+                RecordException(this);
+                break;
+            case IPropertyReferenceOperation or IArrayElementReferenceOperation or IThrowOperation:
                 RecordException(this);
                 break;
             case IFlowCaptureOperation capture:
@@ -211,10 +215,14 @@ internal sealed partial class PageState
 
         if (IsDeferredOperator(call.TargetMethod))
         {
-            return Origin(call.Arguments[0].Value);
+            return Pipeline(call);
         }
 
-        var bound = receiver is not null && IsValid(receiver);
+        return ForwardedResult(call, receiver is not null && IsValid(receiver));
+    }
+
+    private Origins? ForwardedResult(IInvocationOperation call, bool bound)
+    {
         var result = contracts.Unwrap(call.TargetMethod.ReturnType);
         if (PageSources.IsQuery(result, query))
         {
@@ -282,7 +290,7 @@ internal sealed partial class PageState
             IParameterReferenceOperation input => ReadSlot(input.Parameter),
             IFlowCaptureReferenceOperation capture => captures.TryGetValue(capture.Id, out var origin) ? origin : null,
             IConversionOperation conversion => StoreValue(conversion.Operand),
-            IAwaitOperation awaited => Origin(awaited.Operation),
+            IAwaitOperation awaited => results.TryGetValue(awaited, out var awaitedResult) ? awaitedResult : Origin(awaited.Operation),
             IObjectCreationOperation creation when results.TryGetValue(creation, out var created) => created,
             IObjectCreationOperation creation when contracts.IsAwaitable(creation.Type!) && creation.Arguments.Length == 1
                 => StoreValue(creation.Arguments[0].Value),

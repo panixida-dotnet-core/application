@@ -47,7 +47,7 @@ internal sealed partial class PageState
     {
         foreach (var property in pattern.PropertySubpatterns)
         {
-            Bind(property.Pattern, ReadMember(property.Member, value));
+            Bind(property.Pattern, PatternMember(property.Member, value));
         }
 
         for (var index = 0; index < pattern.DeconstructionSubpatterns.Length; index++)
@@ -58,6 +58,16 @@ internal sealed partial class PageState
                 : MatchedMember(element.InputType, value);
             Bind(element, origin);
         }
+    }
+
+    private Origins? PatternMember(IOperation member, Origins? source)
+    {
+        if (member is IPropertyReferenceOperation { Instance: IPropertyReferenceOperation receiver })
+        {
+            source = PatternMember(receiver, source);
+        }
+
+        return ReadMember(member, source);
     }
 
     private Origins? MatchedMember(ITypeSymbol? type, Origins? value)

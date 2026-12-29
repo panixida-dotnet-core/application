@@ -4,9 +4,9 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageCalls
 {
-    private PageState DisposeIterator(ControlFlowGraph body, PageState state, PageIteration step)
+    private PageState DisposeIterator(ControlFlowGraph body, PageState state, PageIteration step, BasicBlock? suspended = null)
     {
-        for (var region = body.Blocks[step.Block].EnclosingRegion; region is not null; region = region.EnclosingRegion)
+        for (var region = (suspended ?? body.Blocks[step.Block]).EnclosingRegion; region is not null; region = region.EnclosingRegion)
         {
             if (region.Kind == ControlFlowRegionKind.TryAndFinally)
             {
@@ -24,9 +24,9 @@ internal sealed partial class PageCalls
         new PageFlow(body, finalizer.FirstBlockOrdinal).Traverse(state, (block, current) =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            foreach (var operation in PageInput.Operations(block))
+            foreach (var operation in PageInput.Operations(block).SelectMany(EvaluationOrder))
             {
-                Track(operation, current);
+                current.Track(operation, this);
             }
 
             if (block.Ordinal == finalizer.LastBlockOrdinal)
