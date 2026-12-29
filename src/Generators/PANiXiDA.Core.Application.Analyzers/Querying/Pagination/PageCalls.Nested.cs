@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis.Operations;
 
-using Current = (PANiXiDA.Core.Application.Analyzers.Querying.Pagination.PageIteration Step, System.Collections.Immutable.ImmutableHashSet<object>? Value);
+using Current = (PANiXiDA.Core.Application.Analyzers.Querying.Pagination.PageIteration Step, Microsoft.CodeAnalysis.IOperation? Item,
+    System.Collections.Immutable.ImmutableHashSet<object>? Value);
 using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
 using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int? Count, object? Previous);
 
@@ -54,13 +55,13 @@ internal sealed partial class PageCalls
                 continue;
             }
 
-            var element = selector is null ? selected : Combine(stage, selector, state, (stage.Call, outer), selected);
+            var element = ProjectInner(selector, stage, state, (stage.Call, outer), selected);
             var item = Restore(state, element);
             var accepted = Filter(remaining, state, ref item, counts, out var exhausted);
             state.SaveCounts(step, counts);
             if (accepted != false)
             {
-                elements.Add((step, state.Element(item)));
+                elements.Add((step, item, state.Element(item)));
                 return state;
             }
 
@@ -75,6 +76,11 @@ internal sealed partial class PageCalls
                 return state;
             }
         }
+    }
+
+    private Element ProjectInner(object? selector, Stage stage, PageState state, Element outer, Element selected)
+    {
+        return selector is null ? selected : Combine(stage, selector, state, outer, selected);
     }
 
     private void DisposeInner(IInvocationOperation call, PageIteration step, Stage stage, PageState state)
@@ -109,7 +115,7 @@ internal sealed partial class PageCalls
             state.Resume(next);
             if (elements.Count > 0)
             {
-                return (next.Yielded?.Value ?? step.Cursor, elements[0].Value);
+                return (elements[0].Item, elements[0].Value);
             }
         }
 

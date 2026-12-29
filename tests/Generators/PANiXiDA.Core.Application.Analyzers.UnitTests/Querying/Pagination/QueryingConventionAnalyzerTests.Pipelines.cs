@@ -207,4 +207,31 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Buffered sequences preserve optional downstream callback effects")]
+    [InlineData("optional.Reverse().Select(x => { sortingParameters = saved; return x; }).ToArray();", 1)]
+    [InlineData("optional.OrderBy(x => x).Select(x => { sortingParameters = saved; return x; }).ToArray();", 1)]
+    [InlineData("optional.Order().Reverse().Select(x => { sortingParameters = saved; return x; }).ToArray();", 1)]
+    [InlineData("optional.Reverse().Select(x => { sortingParameters = saved; return x; }).GetEnumerator().MoveNext();", 1)]
+    [InlineData("optional.GroupBy(x => x).Select(x => { sortingParameters = saved; return x; }).ToArray();", 1)]
+    [InlineData("optional.Concat(optional).GroupBy(x => x).Select(x => { sortingParameters = saved; return x; }).ToArray();", 1)]
+    [InlineData("optional.Concat(new[] { 1 }).OrderBy(x => x).Select(x => { sortingParameters = saved; return x; }).ToArray();", 0)]
+    public async Task Analyze_WhenReplayingFilteredInputs_KeepsTheSkippedPath(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var saved = sortingParameters;
+                    sortingParameters = SortingParameters.None;
+                    var optional = new[] { 0 }.Where(_ => flag);
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

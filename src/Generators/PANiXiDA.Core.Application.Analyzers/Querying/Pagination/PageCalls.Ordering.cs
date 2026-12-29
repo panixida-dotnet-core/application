@@ -9,14 +9,16 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageCalls
 {
-    private IEnumerable<Element> Order(Stage stage, IEnumerable<Stage> secondary, PageState state, List<Element> elements)
+    private IEnumerable<(Element Item, bool Optional)> Order(Stage stage, IEnumerable<Stage> secondary, PageState state,
+        List<(Element Item, bool Optional)> buffer)
     {
         if (stage.Call.TargetMethod.Name == nameof(Enumerable.Reverse))
         {
-            elements.Reverse();
-            return elements;
+            buffer.Reverse();
+            return buffer;
         }
 
+        var elements = buffer.Select(item => item.Item).ToList();
         Group[] groups = [([.. Enumerable.Range(0, elements.Count)], false)];
         foreach (var level in secondary.Prepend(stage))
         {
@@ -27,7 +29,7 @@ internal sealed partial class PageCalls
             groups = [.. groups.SelectMany(group => Partition(group, descending ^ reverse, keys))];
         }
 
-        return groups.SelectMany(group => Results(group, elements, stage));
+        return groups.SelectMany(group => Results(group, buffer, stage));
     }
 
     private bool? ReverseComparison(IInvocationOperation call, PageState state, List<Element> elements)
@@ -104,7 +106,7 @@ internal sealed partial class PageCalls
         return ordered.Select(bucket => (bucket.ToArray(), false));
     }
 
-    private static IEnumerable<Element> Results(Group group, List<Element> elements, Stage stage)
+    private static IEnumerable<(Element Item, bool Optional)> Results(Group group, List<(Element Item, bool Optional)> elements, Stage stage)
     {
         var items = group.Indices.Select(index => elements[index]);
         if (!group.Uncertain)
@@ -112,8 +114,9 @@ internal sealed partial class PageCalls
             return items;
         }
 
-        var value = PageState.MergeValues(items.Select(element => element.Value));
-        return Enumerable.Repeat<Element>((stage.Call, value), group.Indices.Length);
+        var value = PageState.MergeValues(items.Select(element => element.Item.Value));
+        var optional = items.Any(element => element.Optional);
+        return Enumerable.Repeat<(Element, bool)>(((stage.Call, value), optional), group.Indices.Length);
     }
 
     private static IOperation? SelectorKey(object selector, IOperation? expression, IOperation? element)

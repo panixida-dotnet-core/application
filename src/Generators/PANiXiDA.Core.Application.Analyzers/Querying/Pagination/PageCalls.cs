@@ -89,7 +89,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
         foreach (var group in steps.GroupBy(step => step.Order))
         {
             PageState? advanced = null;
-            var elements = new List<(PageIteration Step, ImmutableHashSet<object>? Value)>();
+            var elements = new List<(PageIteration Step, IOperation? Item, ImmutableHashSet<object>? Value)>();
             foreach (var step in group)
             {
                 Collect(ref advanced, MoveCursor(call, step, state, steps, elements));
@@ -241,7 +241,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
                 : Run(step.Method, step.Factory, state, step);
             if (step.Consumption == PageConsumption.Resume)
             {
-                result.SetCurrent([(step, result.Element(result.Yielded?.Value))]);
+                result.SetCurrent([(step, result.Yielded?.Value, result.Element(result.Yielded?.Value))]);
             }
             else if (step.Consumption != PageConsumption.ResumeDispose)
             {

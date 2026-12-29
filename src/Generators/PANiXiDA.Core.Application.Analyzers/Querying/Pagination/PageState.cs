@@ -128,7 +128,7 @@ internal sealed partial class PageState
                 when CreateCursor(cursor):
                 RecordException(this);
                 break;
-            case IInvocationOperation mutation when UpdateList(mutation, calls):
+            case IInvocationOperation mutation when UpdateArray(mutation) || UpdateList(mutation, calls):
                 RecordException(this);
                 break;
             case IInvocationOperation invocation:

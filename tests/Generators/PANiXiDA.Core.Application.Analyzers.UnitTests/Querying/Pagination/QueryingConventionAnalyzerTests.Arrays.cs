@@ -318,4 +318,39 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Array mutations update tracked storage through aliases and ranges")]
+    [InlineData("Array.Fill(values, SortingParameters.None);", 1)]
+    [InlineData("Array.Fill(alias, SortingParameters.None, 1, 1);", 0)]
+    [InlineData("Array.Fill(alias, SortingParameters.None, 0, 1);", 1)]
+    [InlineData("Array.Fill(alias, SortingParameters.None, offset, 1);", 1)]
+    [InlineData("Array.Fill(alias, SortingParameters.None, 0, count);", 1)]
+    [InlineData("Array.Clear(alias);", 1)]
+    [InlineData("Array.Clear(alias, 1, 1);", 0)]
+    [InlineData("Array.Clear(alias, 0, 1);", 1)]
+    [InlineData("Array.Clear(alias); Array.Fill(values, sortingParameters);", 0)]
+    [InlineData("Array.Reverse(alias);", 1)]
+    [InlineData("Array.Reverse(alias, 0, 1);", 0)]
+    [InlineData("Array.Copy(alias, 1, values, 0, 1);", 1)]
+    [InlineData("Array.Copy(new[] { SortingParameters.None }, alias, 1);", 1)]
+    [InlineData("Array.Copy(values, 0, values, 1, 1);", 0)]
+    [InlineData("Array.Copy(values, offset, alias, 0, 1);", 1)]
+    [InlineData("Array.Copy(values, 0, alias, offset, 1);", 1)]
+    public async Task Analyze_WhenCallingArrayMutators_UpdatesElementOrigins(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int offset, int count)
+                {
+                    var values = new[] { sortingParameters, SortingParameters.None };
+                    var alias = values;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, values[0]);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

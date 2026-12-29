@@ -61,4 +61,29 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Captured keys share a group and unresolved keys may coincide")]
+    [InlineData("_ => key", 0)]
+    [InlineData("_ => local", 0)]
+    [InlineData("x => key", 0)]
+    [InlineData("x => x", 1)]
+    [InlineData("selector", 1)]
+    [InlineData("x => x.GetHashCode()", 1)]
+    public async Task Analyze_WhenGroupingByACapturedKey_RespectsKnownIdentity(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int key, Func<int, int> selector)
+                {
+                    var local = key;
+                    _ = new[] { 0, 1 }.GroupBy({{statement}}).Skip(1)
+                        .Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

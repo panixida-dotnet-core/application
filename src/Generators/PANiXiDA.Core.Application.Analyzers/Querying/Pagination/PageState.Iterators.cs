@@ -144,7 +144,7 @@ internal sealed partial class PageState
         return result;
     }
 
-    internal void SetCurrent(IEnumerable<(PageIteration Step, Origins? Value)> elements)
+    internal void SetCurrent(IEnumerable<(PageIteration Step, IOperation? Item, Origins? Value)> elements)
     {
         foreach (var group in elements.GroupBy(element => (Identity(element.Step.Cursor), element.Step.Cursor.TargetMethod.ReturnType)))
         {

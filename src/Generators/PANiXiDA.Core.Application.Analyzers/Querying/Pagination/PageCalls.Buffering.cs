@@ -11,7 +11,7 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 internal sealed partial class PageCalls
 {
     private PageState MoveCursor(IInvocationOperation call, PageIteration step, PageState state, PageIteration[] steps,
-        List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
+        List<(PageIteration Step, IOperation? Item, ImmutableHashSet<object>? Value)> elements)
     {
         var flatten = step.Stages.Reverse().TakeWhile(stage => !PageIteration.Buffers(stage.Call))
             .FirstOrDefault(stage => stage.Call.TargetMethod.Name == nameof(Enumerable.SelectMany));
@@ -49,14 +49,14 @@ internal sealed partial class PageCalls
             && counts.TryGetValue((stage.Call, null), out var previous) && previous >= stage.Count);
     }
 
-    private PageState AdvanceArray(PageIteration step, PageState state, List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
+    private PageState AdvanceArray(PageIteration step, PageState state, List<(PageIteration Step, IOperation? Item, ImmutableHashSet<object>? Value)> elements)
     {
         EnsureIndex();
-        state.Buffer(step, [.. state.ArrayItems(step.ArraySource!.Value)], []);
+        state.Buffer(step, [.. state.ArrayItems(step.ArraySource!.Value).Select(item => (item, false))], []);
         return ReadBuffer(step, state, elements);
     }
 
-    private PageState ReadBuffer(PageIteration step, PageState state, List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
+    private PageState ReadBuffer(PageIteration step, PageState state, List<(PageIteration Step, IOperation? Item, ImmutableHashSet<object>? Value)> elements)
     {
         var stages = step.Stages.Reverse().TakeWhile(stage => !PageIteration.Buffers(stage.Call)).Reverse().ToArray();
         var counts = state.CursorCounts(step);
@@ -64,8 +64,14 @@ internal sealed partial class PageCalls
         while (state.ReadBuffer(step, offset, out var element))
         {
             offset++;
+            var skipped = state.MaySkip ? state.Copy() : null;
             var item = Restore(state, element);
             var accepted = Filter(stages, state, ref item, counts, out var exhausted);
+            if (skipped is not null)
+            {
+                state.Merge(skipped);
+            }
+
             if (exhausted)
             {
                 state.ReadBuffer(step, int.MaxValue, out _);
@@ -73,7 +79,7 @@ internal sealed partial class PageCalls
 
             if (accepted != false)
             {
-                elements.Add((step, state.Element(item)));
+                elements.Add((step, item, state.Element(item)));
                 break;
             }
 
@@ -97,7 +103,7 @@ internal sealed partial class PageCalls
         return element.Item;
     }
 
-    private PageState Advance(IInvocationOperation call, PageIteration step, PageState state, List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
+    private PageState Advance(IInvocationOperation call, PageIteration step, PageState state, List<(PageIteration Step, IOperation? Item, ImmutableHashSet<object>? Value)> elements)
     {
         var visited = new HashSet<(int Block, int Offset)>();
         var current = step;
@@ -121,7 +127,7 @@ internal sealed partial class PageCalls
             state.SaveCounts(step, counts);
             if (accepted != false || !visited.Add((yielded.Block.Ordinal, yielded.Offset)))
             {
-                elements.Add((step, state.Element(item)));
+                elements.Add((step, item, state.Element(item)));
                 return state;
             }
 
@@ -300,7 +306,7 @@ internal sealed partial class PageCalls
         return rejected is null ? true : null;
     }
 
-    private PageState Buffer(PageIteration step, PageState state, PageIteration[] steps, List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
+    private PageState Buffer(PageIteration step, PageState state, PageIteration[] steps, List<(PageIteration Step, IOperation? Item, ImmutableHashSet<object>? Value)> elements)
     {
         if (state.Exhausted(step))
         {
@@ -309,7 +315,7 @@ internal sealed partial class PageCalls
 
         var inputs = steps.Where(input => input.Buffer == step.Buffer).ToArray();
         var last = step.Stages.Last(stage => PageIteration.Buffers(stage.Call));
-        state.Buffer(step, [.. Compose(inputs, state, last.Call)], inputs);
+        state.Buffer(step, [.. Compose(inputs, state, last.Call).Select(item => (item, state.MaySkip))], inputs);
         return ReadBuffer(step, state, elements);
     }
 }

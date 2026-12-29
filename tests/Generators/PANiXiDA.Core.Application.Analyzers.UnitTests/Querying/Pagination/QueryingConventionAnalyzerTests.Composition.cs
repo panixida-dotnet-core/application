@@ -770,4 +770,26 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Array-backed SelectMany enumerators expose the actual inner expression")]
+    [InlineData("x => x != 1", 0)]
+    [InlineData("x => x == 1", 1)]
+    [InlineData("x => x == 0", 0)]
+    public async Task Analyze_WhenFilteringFlattenedElements_RetainsLiteralValues(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var e = new[] { 0 }.SelectMany(_ => new[] { 1 }).Where({{statement}})
+                        .Select(x => { sortingParameters = SortingParameters.None; return x; }).GetEnumerator();
+                    e.MoveNext();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

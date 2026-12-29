@@ -162,9 +162,13 @@ internal sealed partial class PageCalls
 
     private IEnumerable<Element> Ordered(Stage stage, IEnumerable<Stage> secondary, PageState state, IEnumerable<Element> source)
     {
-        foreach (var item in Order(stage, secondary, state, [.. source]))
+        var buffered = source.Select(item => (item, state.MaySkip)).ToList();
+        foreach (var (item, optional) in Order(stage, secondary, state, buffered))
         {
-            yield return item;
+            foreach (var replayed in Replay(state, item, optional))
+            {
+                yield return replayed;
+            }
         }
     }
 
@@ -176,20 +180,9 @@ internal sealed partial class PageCalls
             var accepted = Filter([stage], state, ref item, counts, out var exhausted);
             if (accepted != false)
             {
-                var optional = state.MaySkip;
-                var skipped = accepted is null ? state.Copy() : null;
-                state.MaySkip |= accepted is null;
-                try
+                foreach (var value in Replay(state, (item, state.Element(item)), accepted is null))
                 {
-                    yield return (item, state.Element(item));
-                }
-                finally
-                {
-                    if (skipped is not null)
-                    {
-                        state.Merge(skipped);
-                        state.MaySkip = optional;
-                    }
+                    yield return value;
                 }
             }
 
@@ -197,6 +190,28 @@ internal sealed partial class PageCalls
             {
                 yield break;
             }
+        }
+    }
+
+    private static IEnumerable<Element> Replay(PageState state, Element element, bool optional)
+    {
+        if (!optional)
+        {
+            yield return element;
+            yield break;
+        }
+
+        var prior = state.MaySkip;
+        var skipped = state.Copy();
+        state.MaySkip = true;
+        try
+        {
+            yield return element;
+        }
+        finally
+        {
+            state.Merge(skipped);
+            state.MaySkip = prior;
         }
     }
 

@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
 using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
@@ -15,23 +16,26 @@ internal sealed partial class PageCalls
         var groups = CollectGroups(stage, state, source);
         for (var index = 0; index < groups.Count; index++)
         {
-            var (key, values) = groups[index];
+            var (key, values, optional) = groups[index];
             var group = state.Group(call, index, key.Value, values);
-            if (result is null)
+            foreach (var item in Replay(state, (call, group), optional))
             {
-                yield return (call, group);
-            }
-            else
-            {
-                var projection = Callback(result, call, state, Restore(state, key), (call, group));
-                yield return (projection, state.Element(call));
+                if (result is null)
+                {
+                    yield return item;
+                }
+                else
+                {
+                    var projection = Callback(result, call, state, Restore(state, key), item);
+                    yield return (projection, state.Element(call));
+                }
             }
         }
     }
 
-    private List<(Element Key, List<Origins?> Values)> CollectGroups(Stage stage, PageState state, IEnumerable<Element> source)
+    private List<(Element Key, List<Origins?> Values, bool Optional)> CollectGroups(Stage stage, PageState state, IEnumerable<Element> source)
     {
-        var groups = new List<(Element Key, List<Origins?> Values)>();
+        var groups = new List<(Element Key, List<Origins?> Values, bool Optional)>();
         var indices = new Dictionary<object, int>();
         var call = stage.Call;
         var selector = GroupSelector(call, state, "elementSelector");
@@ -40,13 +44,18 @@ internal sealed partial class PageCalls
             var item = Restore(state, element);
             var expression = Callback(stage.Predicate!, call, state, item);
             var key = SelectorKey(stage.Predicate!, expression, item);
-            var identity = key?.ConstantValue is { HasValue: true } literal
-                ? DistinctKey(call, literal.Value, state) ?? call : new object();
+            var identity = GroupIdentity(key, call, state);
+            var optional = state.MaySkip || identity is null && groups.Count > 0;
+            identity ??= new object();
             if (!indices.TryGetValue(identity, out var index))
             {
                 index = groups.Count;
                 indices.Add(identity, index);
-                groups.Add(((key, state.Element(call)), []));
+                groups.Add(((key, state.Element(call)), [], optional));
+            }
+            else if (!optional)
+            {
+                groups[index] = (groups[index].Key, groups[index].Values, false);
             }
 
             if (selector is not null)
@@ -58,6 +67,21 @@ internal sealed partial class PageCalls
         }
 
         return groups;
+    }
+
+    private static object? GroupIdentity(IOperation? key, IInvocationOperation call, PageState state)
+    {
+        if (key?.ConstantValue is { HasValue: true } literal)
+        {
+            return DistinctKey(call, literal.Value, state) ?? call;
+        }
+
+        return key switch
+        {
+            IParameterReferenceOperation parameter => parameter.Parameter,
+            ILocalReferenceOperation local => local.Local,
+            _ => null
+        };
     }
 
     private static object? GroupSelector(IInvocationOperation call, PageState state, string name)

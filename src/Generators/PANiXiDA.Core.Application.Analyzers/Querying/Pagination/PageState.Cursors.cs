@@ -43,12 +43,12 @@ internal sealed partial class PageState
         cursors[(Identity(step.Cursor), StageCounters)] = Origins.Empty.Union(counts.Cast<object>());
     }
 
-    internal void Buffer(PageIteration step, IReadOnlyList<Element> elements, IEnumerable<PageIteration> consumed)
+    internal void Buffer(PageIteration step, IReadOnlyList<(Element Item, bool Optional)> elements, IEnumerable<PageIteration> consumed)
     {
         Allocation allocation = step.Buffer is null ? step.ArraySource!.Value : (step.Cursor, allocationContext);
         if (step.Buffer is not null)
         {
-            arrays[allocation] = tuples.Create(elements.Select(element => element.Value));
+            arrays[allocation] = tuples.Create(elements.Select(element => element.Item.Value));
         }
 
         foreach (var input in consumed)
@@ -56,7 +56,7 @@ internal sealed partial class PageState
             cursors[(Identity(input.Cursor), input.Order)] = Origins.Empty;
         }
 
-        var items = elements.Select((element, index) => (object)(index, element.Item));
+        var items = elements.Select((element, index) => (object)(index, element.Item.Item, element.Optional));
         cursors[(Identity(step.Cursor), step.Order)] = Origins.Empty.Union(items).Add(allocation).Add((PageIteration.Buffered, 0)).Add(elements.Count);
     }
 
@@ -67,7 +67,7 @@ internal sealed partial class PageState
         var key = (Identity(step.Cursor), step.Order);
         var frame = cursors[key];
         var count = frame.OfType<int>().Min();
-        var items = frame.OfType<(int Index, IOperation? Item)>().ToArray();
+        var items = frame.OfType<(int Index, IOperation? Item, bool Optional)>().ToArray();
         var next = frame.Except(frame.OfType<(int, int)>().Cast<object>());
         element = default;
         if (offset >= count || step.Consumption == PageConsumption.Dispose)
@@ -77,9 +77,10 @@ internal sealed partial class PageState
         }
 
         var allocations = frame.OfType<Allocation>().ToArray();
-        var original = items.First(pair => pair.Index == offset).Item;
+        var original = items.First(pair => pair.Index == offset);
+        MaySkip = original.Optional;
         var value = MergeValues(allocations.Select(allocation => tuples.Get(arrays[allocation], offset)));
-        element = (CurrentItem(allocations[0], offset, original), value);
+        element = (CurrentItem(allocations[0], offset, original.Item), value);
         cursors[key] = next.Add((PageIteration.Buffered, offset + 1));
         return true;
     }
