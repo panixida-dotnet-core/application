@@ -4,7 +4,7 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed class PageFlow(ControlFlowGraph graph)
 {
-    private readonly Dictionary<(BasicBlock Block, Step? Continuation, Step? ThrowSite), Step> steps = [];
+    private readonly Dictionary<(BasicBlock Block, Step? Continuation, (Step Source, ControlFlowRegion Handler)? Filter), Step> steps = [];
     private readonly ILookup<int, ControlFlowBranch> outgoing = graph.Blocks.Where(block => block.IsReachable)
         .SelectMany(block => block.Predecessors).ToLookup(edge => edge.Source.Ordinal);
     private readonly ILookup<int, ControlFlowRegion> handlers = Handlers(graph.Root)
@@ -44,12 +44,12 @@ internal sealed class PageFlow(ControlFlowGraph graph)
         return true;
     }
 
-    private Step GetStep(BasicBlock block, Step? continuation, Step? throwSite = null)
+    private Step GetStep(BasicBlock block, Step? continuation, (Step Source, ControlFlowRegion Handler)? filter = null)
     {
-        var key = (block, continuation, throwSite);
+        var key = (block, continuation, filter);
         if (!steps.TryGetValue(key, out var step))
         {
-            step = new Step(block, continuation, throwSite);
+            step = new Step(block, continuation, filter);
             steps.Add(key, step);
         }
 
@@ -67,8 +67,8 @@ internal sealed class PageFlow(ControlFlowGraph graph)
 
         foreach (var branch in outgoing[block.Ordinal])
         {
-            var target = current.ThrowSite is { } source
-                ? LeaveFilter(source, current.Block, branch.Destination!)
+            var target = current.Filter is { } filter
+                ? LeaveFilter(filter, branch.Destination!)
                 : GetStep(branch.Destination!, current.Continuation);
             foreach (var region in branch.FinallyRegions.Reverse())
             {
@@ -80,26 +80,20 @@ internal sealed class PageFlow(ControlFlowGraph graph)
 
         foreach (var handler in handlers[block.Ordinal])
         {
-            var source = current.ThrowSite ?? current;
+            var source = current.Filter?.Source ?? current;
             var destination = graph.Blocks[handler.FirstBlockOrdinal];
             var target = handler.Kind == ControlFlowRegionKind.FilterAndHandler
-                ? GetStep(destination, null, source)
+                ? GetStep(destination, null, (source, handler))
                 : EnterHandler(source, handler, destination);
-            yield return (target, current.ThrowSite is null ? state.Exceptional ?? state : state);
+            yield return (target, current.Filter is null ? state.Exceptional ?? state : state);
         }
     }
 
-    private Step LeaveFilter(Step source, BasicBlock current, BasicBlock destination)
+    private Step LeaveFilter((Step Source, ControlFlowRegion Handler) filter, BasicBlock destination)
     {
-        var filter = current.EnclosingRegion;
-        while (filter.Kind != ControlFlowRegionKind.Filter)
-        {
-            filter = filter.EnclosingRegion!;
-        }
-
-        return destination.Ordinal <= filter.LastBlockOrdinal
-            ? GetStep(destination, null, source)
-            : EnterHandler(source, filter.EnclosingRegion!, destination);
+        return destination.Ordinal <= filter.Handler.NestedRegions[0].LastBlockOrdinal
+            ? GetStep(destination, null, filter)
+            : EnterHandler(filter.Source, filter.Handler, destination);
     }
 
     private Step EnterHandler(Step current, ControlFlowRegion handler, BasicBlock destination)
@@ -161,11 +155,11 @@ internal sealed class PageFlow(ControlFlowGraph graph)
         return Enumerable.Range(region.FirstBlockOrdinal, region.LastBlockOrdinal - region.FirstBlockOrdinal + 1);
     }
 
-    private sealed class Step(BasicBlock block, Step? continuation, Step? throwSite)
+    private sealed class Step(BasicBlock block, Step? continuation, (Step Source, ControlFlowRegion Handler)? filter)
     {
         internal BasicBlock Block { get; } = block;
         internal Step? Continuation { get; } = continuation;
-        internal Step? ThrowSite { get; } = throwSite;
+        internal (Step Source, ControlFlowRegion Handler)? Filter { get; } = filter;
         internal PageState? State { get; set; }
     }
 }

@@ -15,16 +15,15 @@ internal sealed class PageInput(IArgumentOperation argument, PaginationContracts
 
     internal static IEnumerable<IParameterSymbol> Parameters(IMethodSymbol method)
     {
+        var inputs = method.Parameters.Where(parameter => parameter.RefKind != RefKind.Out);
         if (!method.IsStatic && method.MethodKind is MethodKind.LocalFunction or MethodKind.AnonymousFunction
             && method.ContainingSymbol is IMethodSymbol outer)
         {
-            return method.Parameters.Where(IsInput).Concat(Parameters(outer));
+            return inputs.Concat(Parameters(outer));
         }
 
-        return method.Parameters.Where(IsInput);
+        return inputs;
     }
-
-    private static bool IsInput(IParameterSymbol parameter) => parameter.RefKind != RefKind.Out;
 
     private (ControlFlowGraph Body, PageState State) FindBody(ControlFlowGraph graph, IMethodSymbol method, PageState initial)
     {
