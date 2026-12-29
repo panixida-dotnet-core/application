@@ -249,4 +249,33 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Indexed list mutations consider every possible position after a filter")]
+    [InlineData("values.RemoveAt(0); values.Add(SortingParameters.None);", 1)]
+    [InlineData("values.RemoveAt(0); values.Add(sortingParameters);", 0)]
+    [InlineData("values.RemoveRange(0, 1); values.Add(SortingParameters.None);", 1)]
+    [InlineData("values.RemoveRange(0, 1); values.Add(sortingParameters);", 0)]
+    [InlineData("values.RemoveRange(index, 1);", 1)]
+    [InlineData("values.RemoveRange(0, index);", 1)]
+    [InlineData("values.RemoveRange(4, 1);", 1)]
+    [InlineData("values.RemoveRange(1, 2);", 1)]
+    [InlineData("values.Insert(0, sortingParameters);", 0)]
+    [InlineData("values.InsertRange(0, new[] { sortingParameters });", 0)]
+    [InlineData("values.Insert(1, sortingParameters);", 1)]
+    public async Task Analyze_WhenRemovingFromAFilteredList_KeepsPossibleRuntimePositions(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag, int index)
+                {
+                    var values = new[] { SortingParameters.None }.Where(_ => flag).Concat(new[] { sortingParameters }).ToList();
+                    {{statement}}
+                    return new PageQuery(paginationParameters, values[0]);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

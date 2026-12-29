@@ -159,6 +159,18 @@ internal sealed partial class PageCalls
 
     internal static object? DistinctKey(IInvocationOperation call, object? value, PageState state)
     {
+        var identity = ComparisonKey(call, value);
+        if (identity != UnknownKey)
+        {
+            return identity;
+        }
+
+        state.MaySkip = true;
+        return value;
+    }
+
+    private static object? ComparisonKey(IInvocationOperation call, object? value)
+    {
         var comparer = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "comparer")?.Value;
         if (comparer is null || comparer.ConstantValue is { HasValue: true, Value: null })
         {
@@ -176,8 +188,7 @@ internal sealed partial class PageCalls
             return property.Property.Name.EndsWith("IgnoreCase", StringComparison.Ordinal) ? text.ToUpperInvariant() : text;
         }
 
-        state.MaySkip = true;
-        return value;
+        return UnknownKey;
     }
 
     private static bool? Include(PageSet operand, IInvocationOperation call, IOperation? item, PageState state, Positions counts)

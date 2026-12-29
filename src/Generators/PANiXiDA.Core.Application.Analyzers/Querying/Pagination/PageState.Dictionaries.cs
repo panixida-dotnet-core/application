@@ -9,6 +9,8 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageState
 {
+    private static readonly object Removed = new();
+    private const string TryAdd = "TryAdd";
     private const string GetValueOrDefault = "GetValueOrDefault";
 
     internal void StoreDictionary(IInvocationOperation call, List<(Origins? Value, bool Optional)> entries, List<object> keys)
@@ -16,20 +18,95 @@ internal sealed partial class PageState
         Select(call, AllocateStorage(call, SequenceValues(entries).Union(keys)));
     }
 
+    private bool MutateDictionary(IInvocationOperation call)
+    {
+        if (call.TargetMethod.Name is not (nameof(Dictionary<,>.Clear) or nameof(Dictionary<,>.Remove)
+            or nameof(Dictionary<,>.Add) or TryAdd or nameof(Dictionary<,>.TryGetValue)))
+        {
+            return false;
+        }
+
+        var source = Origin(call.Instance);
+        var sites = DictionarySites(source);
+        if (sites.Length == 0)
+        {
+            return false;
+        }
+
+        var arguments = call.Arguments.OrderBy(argument => argument.Parameter!.Ordinal).ToArray();
+        foreach (var output in arguments.Where(Writable))
+        {
+            Deconstruct(output.Value, DictionaryValue(source, arguments[0].Value, null));
+        }
+
+        foreach (var site in sites)
+        {
+            var previous = arrays[site];
+            var updated = MutatedEntries(site, call.TargetMethod.Name, arguments);
+            arrays[site] = sites.Length == 1 ? updated : previous.Union(updated);
+        }
+
+        return true;
+    }
+
+    private Origins MutatedEntries(Allocation site, string method, IArgumentOperation[] arguments)
+    {
+        var previous = arrays[site];
+        var call = (IInvocationOperation)site.Site;
+        switch (method)
+        {
+            case nameof(Dictionary<,>.Clear):
+                return RemoveEntries(previous, null, true);
+            case nameof(Dictionary<,>.Remove):
+                return RemoveEntries(previous, Identity(call, arguments[0].Value), false);
+            case nameof(Dictionary<,>.Add) or TryAdd when arguments.Length == 2:
+                var key = arguments[0].Value;
+                var value = Origin(arguments[1].Value);
+                return WriteEntry(previous, call, Identity(call, key), method == TryAdd ? FindEntry(site, key, value) : value);
+            default:
+                return previous;
+        }
+    }
+
+    private Allocation[] DictionarySites(Origins? source)
+    {
+        return Allocations(source).Where(site => site.Site is IInvocationOperation { TargetMethod.Name: nameof(Enumerable.ToDictionary) }).ToArray();
+    }
+
+    private object? Identity(IInvocationOperation call, IOperation key)
+    {
+        return key.ConstantValue.HasValue ? PageCalls.DistinctKey(call, key.ConstantValue.Value, this) : null;
+    }
+
     private bool UpdateDictionary(IPropertyReferenceOperation indexer, Origins? source, Origins? value)
     {
-        var sites = Allocations(source).Where(site => site.Site is IInvocationOperation { TargetMethod.Name: nameof(Enumerable.ToDictionary) }).ToArray();
+        var sites = DictionarySites(source);
         foreach (var site in sites)
         {
             var call = (IInvocationOperation)site.Site;
-            var key = indexer.Arguments[0].Value;
-            var identity = key.ConstantValue.HasValue ? PageCalls.DistinctKey(call, key.ConstantValue.Value, this) : null;
             var previous = arrays[site];
-            var updated = WriteEntry(previous, call, identity, value);
+            var updated = WriteEntry(previous, call, Identity(call, indexer.Arguments[0].Value), value);
             arrays[site] = sites.Length == 1 ? updated : previous.Union(updated);
         }
 
         return sites.Length != 0;
+    }
+
+    private Origins RemoveEntries(Origins previous, object? key, bool clear)
+    {
+        var entries = previous.OfType<Entry>().ToArray();
+        var contents = previous.Except(entries.Cast<object>());
+        foreach (var entry in entries)
+        {
+            var removed = clear || Equals(key, entry.Key) && key is not null;
+            if (removed)
+            {
+                contents = tuples.Set(contents, entry.Position, Origins.Empty.Add(Removed));
+            }
+        }
+
+        return contents.Union(entries.Select(entry => (object)new Entry(entry.Call, entry.Position, entry.Key,
+            clear || key is null || entry.Optional || Equals(key, entry.Key))));
     }
 
     private Origins WriteEntry(Origins previous, IInvocationOperation call, object? key, Origins? value)
@@ -66,17 +143,28 @@ internal sealed partial class PageState
         var contents = arrays[site];
         var candidates = new List<Origins?>();
         var found = false;
+        var optional = false;
         foreach (var entry in contents.OfType<Entry>())
         {
             var identity = PageCalls.DistinctKey(entry.Call, key.ConstantValue.Value, this);
             if (entry.Key is null || Equals(identity, entry.Key))
             {
-                candidates.Add(tuples.Get(contents, entry.Position));
-                found |= entry.Key is not null && !entry.Optional;
+                if (tuples.Get(contents, entry.Position) is not { } value)
+                {
+                    return null;
+                }
+
+                if (!value.Contains(Removed) || value.Count != 1)
+                {
+                    candidates.Add(value.Remove(Removed));
+                }
+
+                found |= entry.Key is not null;
+                optional |= entry.Key is not null && entry.Optional;
             }
         }
 
-        if (!found)
+        if (!found || optional)
         {
             candidates.Add(fallback);
         }

@@ -133,7 +133,7 @@ internal sealed partial class PageState
                 ConsumeBatch(batch, calls);
                 RecordException(this);
                 break;
-            case IInvocationOperation mutation when UpdateArray(mutation) || UpdateList(mutation, calls):
+            case IInvocationOperation mutation when UpdateArray(mutation) || MutateDictionary(mutation) || UpdateList(mutation, calls):
                 RecordException(this);
                 break;
             case IInvocationOperation invocation:

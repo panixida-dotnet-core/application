@@ -55,6 +55,11 @@ internal sealed partial class PageState
         }
 
         var values = StoredValues(arrays[site]).ToList();
+        if (call.TargetMethod.Name is nameof(List<>.RemoveAt) or nameof(List<>.RemoveRange) or nameof(List<>.Insert) or nameof(List<>.InsertRange))
+        {
+            NormalizePositions(arrays[site], values);
+        }
+
         var length = values.Count;
         if (!Mutate(values, call, range))
         {
@@ -68,6 +73,21 @@ internal sealed partial class PageState
 
         changedSlots = changedSlots.Add((site, (int?)null)).Add((site, call));
         return values;
+    }
+
+    private void NormalizePositions(Origins contents, List<Stored> values)
+    {
+        var first = values.FindIndex(item => item.Optional);
+        if (first < 0)
+        {
+            return;
+        }
+
+        var minimum = values.Count(item => !item.Optional);
+        for (var index = first; index < values.Count; index++)
+        {
+            values[index] = (ReadPosition(contents, index), index >= minimum);
+        }
     }
 
     private static void SummarizeGrowth(List<Stored> values, int length)
@@ -118,6 +138,10 @@ internal sealed partial class PageState
                 break;
             case nameof(List<>.RemoveAt) when arguments[0].ConstantValue.Value is int position && (uint)position < values.Count:
                 values.RemoveAt(position);
+                break;
+            case nameof(List<>.RemoveRange) when arguments[0].ConstantValue.Value is int start && arguments[1].ConstantValue.Value is int count
+                && (uint)start <= values.Count && (uint)count <= values.Count - start:
+                values.RemoveRange(start, count);
                 break;
             case nameof(List<>.Remove):
             case nameof(List<>.RemoveRange):

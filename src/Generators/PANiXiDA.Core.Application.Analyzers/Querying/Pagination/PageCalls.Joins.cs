@@ -66,7 +66,7 @@ internal sealed partial class PageCalls
     {
         var expression = Callback(selector, call, state, Restore(state, input));
         var key = SelectorKey(selector, expression, input.Item);
-        return key?.ConstantValue is { HasValue: true } literal ? DistinctKey(call, literal.Value, state) : UnknownKey;
+        return key?.ConstantValue is { HasValue: true } literal ? ComparisonKey(call, literal.Value) : UnknownKey;
     }
 
     private static IEnumerable<(Element Item, bool Optional)> MatchingItems(List<(object Key, Element Item, bool Optional)> inner, object? key)
