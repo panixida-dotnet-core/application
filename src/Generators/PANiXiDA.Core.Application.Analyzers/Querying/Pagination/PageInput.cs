@@ -8,38 +8,8 @@ internal sealed class PageInput(IArgumentOperation argument, CancellationToken c
 {
     internal bool IsForwarded(ControlFlowGraph graph, IMethodSymbol caller, INamedTypeSymbol? query)
     {
-        var body = FindBody(graph, caller);
-        var states = new PageState?[body.Blocks.Length];
-        var pending = new Queue<BasicBlock>();
-        var successors = PageFlow.Successors(body);
-        states[0] = new PageState(caller, argument.Parameter!.Type, query);
-        pending.Enqueue(body.Blocks[0]);
-
-        while (pending.Count > 0)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var block = pending.Dequeue();
-            var state = states[block.Ordinal]!.Copy();
-            if (!CheckBlock(block, state))
-            {
-                return false;
-            }
-
-            foreach (var next in successors[block.Ordinal])
-            {
-                if (states[next.Ordinal] is not { } existing)
-                {
-                    states[next.Ordinal] = state.Copy();
-                    pending.Enqueue(next);
-                }
-                else if (existing.Merge(state))
-                {
-                    pending.Enqueue(next);
-                }
-            }
-        }
-
-        return true;
+        var flow = new PageFlow(FindBody(graph, caller));
+        return flow.Traverse(new PageState(caller, argument.Parameter!.Type, query), CheckBlock);
     }
 
     private ControlFlowGraph FindBody(ControlFlowGraph graph, IMethodSymbol method)
@@ -63,6 +33,7 @@ internal sealed class PageInput(IArgumentOperation argument, CancellationToken c
 
     private bool CheckBlock(BasicBlock block, PageState state)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         return Operations(block).All(operation => Check(operation, state));
     }
 

@@ -30,6 +30,9 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("try { Work(); } catch { return new PageQuery(paginationParameters, SortingParameters.None); }", 1)]
     [InlineData("try { Work(); } catch { sortingParameters = SortingParameters.None; }", 1)]
     [InlineData("try { Work(); } finally { sortingParameters = SortingParameters.None; }", 1)]
+    [InlineData("try { if (flag) { sortingParameters = SortingParameters.None; return null!; } } finally { Work(); }", 0)]
+    [InlineData("try { Work(); } finally { if (flag) sortingParameters = SortingParameters.None; }", 1)]
+    [InlineData("try { try { Work(); } finally { Work(); } } finally { sortingParameters = SortingParameters.None; }", 1)]
     [InlineData("try { Work(); } finally { _ = new PageQuery(paginationParameters, SortingParameters.None); }", 1)]
     [InlineData("try { Work(); } finally { sortingParameters = sortingParameters.WithDefault(SortingParameters.None); }", 0)]
     [InlineData("try { Work(); } catch { return new PageQuery(paginationParameters, sortingParameters); }", 0)]
@@ -38,6 +41,7 @@ public sealed partial class QueryingConventionAnalyzerTests
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
             public class Mapper
             {
+                private bool flag;
                 private static void Work() { }
                 public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
                 {
@@ -136,6 +140,25 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Count(item => item.Id == MethodSorting).ShouldBe(1);
         diagnostics.Count(item => item.Id == Forwarding).ShouldBe(1);
+    }
+
+    [Theory(DisplayName = "Awaited transformations preserve only their incoming inputs")]
+    [InlineData("sortingParameters", 0)]
+    [InlineData("SortingParameters.None", 1)]
+    public async Task Analyze_WhenAwaitingPageInputs_ChecksAwaitedValues(string sort, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public async Task<PageQuery> Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var page = await Task.FromResult(paginationParameters);
+                    return new PageQuery(page, await Task.FromResult({{sort}}));
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
 
     [Fact(DisplayName = "Both omitted optional page inputs belong to the same invocation")]

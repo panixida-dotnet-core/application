@@ -2,29 +2,87 @@ using Microsoft.CodeAnalysis.FlowAnalysis;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
-internal static class PageFlow
+internal sealed class PageFlow(ControlFlowGraph graph)
 {
-    internal static ILookup<int, BasicBlock> Successors(ControlFlowGraph graph)
-    {
-        var edges = graph.Blocks.SelectMany(block => block.Predecessors).SelectMany(ThroughFinally);
-        return edges.Concat(Handlers(graph.Root))
-            .Where(edge => graph.Blocks[edge.To].IsReachable)
-            .ToLookup(edge => edge.From, edge => graph.Blocks[edge.To]);
-    }
+    private readonly Dictionary<(BasicBlock Block, Step? Continuation), Step> steps = [];
+    private readonly ILookup<int, ControlFlowBranch> outgoing = graph.Blocks.Where(block => block.IsReachable)
+        .SelectMany(block => block.Predecessors).ToLookup(edge => edge.Source.Ordinal);
+    private readonly ILookup<int, ControlFlowRegion> handlers = Handlers(graph.Root)
+        .Where(edge => graph.Blocks[edge.Handler.FirstBlockOrdinal].IsReachable)
+        .ToLookup(edge => edge.From, edge => edge.Handler);
 
-    private static IEnumerable<(int From, int To)> ThroughFinally(ControlFlowBranch branch)
+    internal bool Traverse(PageState initial, Func<BasicBlock, PageState, bool> visit)
     {
-        var source = branch.Source.Ordinal;
-        foreach (var region in branch.FinallyRegions)
+        var entry = GetStep(graph.Blocks[0], null);
+        var pending = new Queue<Step>();
+        entry.State = initial;
+        pending.Enqueue(entry);
+
+        while (pending.Count > 0)
         {
-            yield return (source, region.FirstBlockOrdinal);
-            source = region.LastBlockOrdinal;
+            var current = pending.Dequeue();
+            var state = current.State!.Copy();
+            if (!visit(current.Block, state))
+            {
+                return false;
+            }
+
+            foreach (var next in Successors(current))
+            {
+                if (next.State is null)
+                {
+                    next.State = state.Copy();
+                    pending.Enqueue(next);
+                }
+                else if (next.State.Merge(state))
+                {
+                    pending.Enqueue(next);
+                }
+            }
         }
 
-        yield return (source, branch.Destination!.Ordinal);
+        return true;
     }
 
-    private static IEnumerable<(int From, int To)> Handlers(ControlFlowRegion region)
+    private Step GetStep(BasicBlock block, Step? continuation)
+    {
+        var key = (block, continuation);
+        if (!steps.TryGetValue(key, out var step))
+        {
+            step = new Step(block, continuation);
+            steps.Add(key, step);
+        }
+
+        return step;
+    }
+
+    private IEnumerable<Step> Successors(Step current)
+    {
+        var block = current.Block;
+        if (current.Continuation is { } resume && block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.StructuredExceptionHandling })
+        {
+            yield return resume;
+        }
+
+        foreach (var branch in outgoing[block.Ordinal])
+        {
+            var target = GetStep(branch.Destination!, current.Continuation);
+            foreach (var region in branch.FinallyRegions.Reverse())
+            {
+                target = GetStep(graph.Blocks[region.FirstBlockOrdinal], target);
+            }
+
+            yield return target;
+        }
+
+        foreach (var handler in handlers[block.Ordinal])
+        {
+            var continuation = handler.Kind == ControlFlowRegionKind.Finally ? null : current.Continuation;
+            yield return GetStep(graph.Blocks[handler.FirstBlockOrdinal], continuation);
+        }
+    }
+
+    private static IEnumerable<(int From, ControlFlowRegion Handler)> Handlers(ControlFlowRegion region)
     {
         foreach (var nested in region.NestedRegions)
         {
@@ -41,9 +99,16 @@ internal static class PageFlow
             {
                 for (var block = body.FirstBlockOrdinal; block <= body.LastBlockOrdinal; block++)
                 {
-                    yield return (block, handler.FirstBlockOrdinal);
+                    yield return (block, handler);
                 }
             }
         }
+    }
+
+    private sealed class Step(BasicBlock block, Step? continuation)
+    {
+        internal BasicBlock Block { get; } = block;
+        internal Step? Continuation { get; } = continuation;
+        internal PageState? State { get; set; }
     }
 }

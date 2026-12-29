@@ -178,6 +178,7 @@ internal sealed class PageState
             IParameterReferenceOperation input => symbols.TryGetValue(input.Parameter, out var origin) ? origin : null,
             IFlowCaptureReferenceOperation capture => captures.TryGetValue(capture.Id, out var origin) ? origin : null,
             IConversionOperation conversion => Origin(conversion.Operand),
+            IAwaitOperation awaited => Origin(awaited.Operation),
             IPropertyReferenceOperation property when Request(property) is not null => Input,
             IInvocationOperation { Syntax: WithExpressionSyntax copy } clone => Clone(Origin(clone.Instance), copy),
             IInvocationOperation call when IsInput(call.Instance) || call.Arguments.Any(argument => IsInput(argument.Value)) => Input,
