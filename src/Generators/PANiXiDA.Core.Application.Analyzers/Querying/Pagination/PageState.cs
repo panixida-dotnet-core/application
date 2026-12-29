@@ -96,6 +96,9 @@ internal sealed partial class PageState
     {
         switch (operation)
         {
+            case IInvocationOperation { TargetMethod.Name: "TryGetValue" } call when contracts.IsResult(call.TargetMethod.ContainingType):
+                Deconstruct(call.Arguments[0].Value, Origin(call.Instance));
+                break;
             case IInvocationOperation or IObjectCreationOperation or IPropertyReferenceOperation or IAwaitOperation
                 or IArrayElementReferenceOperation or IThrowOperation:
                 if (Exceptional is null)
@@ -174,7 +177,7 @@ internal sealed partial class PageState
 
     private Origins? Invoke(IInvocationOperation call)
     {
-        if (contracts.IsFromResult(call.TargetMethod))
+        if (contracts.IsFromResult(call.TargetMethod) || contracts.IsSuccess(call.TargetMethod))
         {
             return Origin(call.Arguments[0].Value);
         }
@@ -232,6 +235,8 @@ internal sealed partial class PageState
                 => Origin(creation.Arguments[0].Value),
             IObjectCreationOperation creation when PageSources.IsQuery(creation.Type!, query)
                 => NewQuery(creation, creation.Arguments.Any(item => SuppliesMember(item.Value))),
+            IPropertyReferenceOperation property when property.Property.Name is "Value" or "ValueOrDefault"
+                && contracts.IsResult(property.Property.ContainingType) => Origin(property.Instance),
             IPropertyReferenceOperation property when property.Property.Name == nameof(Task<>.Result)
                 && contracts.IsAwaitable(property.Property.ContainingType) => Origin(property.Instance),
             IPropertyReferenceOperation property when Request(property) is { } request && IsValid(request) => Input,

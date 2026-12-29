@@ -32,6 +32,35 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
 
+    [Theory(DisplayName = "Conditional ref assignment only restores the selected location")]
+    [InlineData("sort = saved;", "sortingParameters", 1)]
+    [InlineData("sort = saved;", "sort", 0)]
+    [InlineData("sort = saved; other = SortingParameters.None;", "sort", 1)]
+    [InlineData("sort = SortingParameters.None;", "other", 1)]
+    public async Task Analyze_WhenRefCanHaveMultipleTargets_PreservesPossibleReplacements(string change, string result, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper(bool flag)
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var saved = sortingParameters;
+                    var other = sortingParameters;
+                    sortingParameters = SortingParameters.None;
+                    ref var sort = ref sortingParameters;
+                    if (flag)
+                    {
+                        sort = ref other;
+                    }
+                    {{change}}
+                    return new PageQuery(paginationParameters, {{result}});
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
     [Theory(DisplayName = "Pattern variables retain query identity and individual paging members")]
     [InlineData("query", "{ SortingParameters: var sort }", "query.PaginationParameters, sort", 0)]
     [InlineData("query", "{ SortingParameters: var sort }", "query.PaginationParameters, SortingParameters.None", 1)]

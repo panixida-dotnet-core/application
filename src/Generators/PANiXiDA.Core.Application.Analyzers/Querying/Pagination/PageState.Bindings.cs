@@ -55,6 +55,7 @@ internal sealed partial class PageState
             return false;
         }
 
+        symbols.Remove(target);
         bindings[target] = bindings.TryGetValue(source, out var resolved)
             ? resolved : Origins.Empty.Add(source);
         return true;
@@ -62,9 +63,14 @@ internal sealed partial class PageState
 
     private Origins? ReadSlot(ISymbol symbol)
     {
+        if (symbols.TryGetValue(symbol, out var known))
+        {
+            return known;
+        }
+
         if (!bindings.TryGetValue(symbol, out var references))
         {
-            return symbols.TryGetValue(symbol, out var value) ? value : null;
+            return null;
         }
 
         var result = Origins.Empty;
@@ -83,14 +89,25 @@ internal sealed partial class PageState
 
     private void WriteSlot(ISymbol symbol, Origins? value)
     {
-        if (bindings.TryGetValue(symbol, out var references))
+        var targets = bindings.TryGetValue(symbol, out var references) ? references : Origins.Empty.Add(symbol);
+        foreach (var alias in bindings.Where(pair => pair.Value.Overlaps(targets)))
         {
-            foreach (var storage in references.OfType<ISymbol>())
+            symbols.Remove(alias.Key);
+        }
+
+        foreach (var storage in targets.OfType<ISymbol>())
+        {
+            if (targets.Count == 1 || value is null)
             {
                 Set(symbols, storage, value);
             }
+            else if (symbols.TryGetValue(storage, out var existing))
+            {
+                symbols[storage] = existing.Union(value);
+            }
         }
-        else
+
+        if (targets.Count > 1)
         {
             Set(symbols, symbol, value);
         }
