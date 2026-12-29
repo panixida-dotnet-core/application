@@ -38,4 +38,23 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "An array supplied by the caller has no known input provenance")]
+    [InlineData("values[0] = SortingParameters.None;", 1)]
+    [InlineData("values = [sortingParameters];", 0)]
+    public async Task Analyze_WhenReadingAnExternalArray_RequiresKnownElements(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, SortingParameters[] values)
+                {
+                    {{statement}}
+                    return new PageQuery(paginationParameters, values[0]);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

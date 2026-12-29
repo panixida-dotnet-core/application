@@ -72,4 +72,36 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "A rejected prefix disposes the iterator, including a pending finally block")]
+    [InlineData("_ = Values().TakeWhile(value => false).ToArray();", 1)]
+    [InlineData("var e = Values().TakeWhile(value => false).GetEnumerator(); e.MoveNext();", 1)]
+    [InlineData("_ = Values().Where(external).ToList();", 1)]
+    [InlineData("_ = Values().Any(external);", 1)]
+    public async Task Analyze_WhenEndingAPrefix_RunsCleanup(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, Func<int, bool> external)
+                {
+                    System.Collections.Generic.IEnumerable<int> Values()
+                    {
+                        try
+                        {
+                            yield return 0;
+                        }
+                        finally
+                        {
+                            sortingParameters = SortingParameters.None;
+                        }
+                    }
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
