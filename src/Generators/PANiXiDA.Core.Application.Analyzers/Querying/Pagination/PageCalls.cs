@@ -61,15 +61,26 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
         {
             PageState? advanced = null;
             var found = false;
+            var elements = new List<(PageIteration Step, ImmutableHashSet<object>? Value)>();
             foreach (var step in group)
             {
                 var result = step.Consumption == PageConsumption.First
                     ? Consume(step, state, counts, ref found)
                     : Run(step.Method, step.Factory, state, step);
+                if (step.Consumption == PageConsumption.Advance && result.Yielded is { } yielded)
+                {
+                    elements.Add((step, CurrentElement(step, result, yielded.Value)));
+                }
+
                 Collect(ref advanced, result);
             }
 
             state.Complete(call, advanced!);
+            foreach (var (step, value) in elements)
+            {
+                state.SetCurrent(step, value);
+            }
+
             if (found)
             {
                 break;

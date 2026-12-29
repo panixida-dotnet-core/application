@@ -81,6 +81,29 @@ internal sealed partial class PageState
         return true;
     }
 
+    private static bool HasCursor(Origins? source) => (source ?? Origins.Empty).OfType<Iterator>().Any();
+
+    private Origins? Current(Origins source)
+    {
+        var result = Origins.Empty;
+        foreach (var cursor in source.OfType<Iterator>())
+        {
+            if (!frames.TryGetValue((cursor.Cursor, cursor.Method.ReturnType), out var element))
+            {
+                return null;
+            }
+
+            result = result.Union(element);
+        }
+
+        return result;
+    }
+
+    internal void SetCurrent(PageIteration step, Origins? value)
+    {
+        Set(frames, (step.Cursor, step.Method.ReturnType), value);
+    }
+
     internal IEnumerable<PageIteration> Enumerated(IInvocationOperation call)
     {
         var method = call.TargetMethod;

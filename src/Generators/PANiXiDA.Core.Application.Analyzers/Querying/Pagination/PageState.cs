@@ -275,6 +275,8 @@ internal sealed partial class PageState
     {
         return member switch
         {
+            IPropertyReferenceOperation { Property.Name: nameof(System.Collections.IEnumerator.Current) } when HasCursor(source)
+                => Current(source!),
             IPropertyReferenceOperation property when property.Property.Name is "Value" or "ValueOrDefault"
                 && contracts.IsResult(property.Property.ContainingType) => source,
             IPropertyReferenceOperation property when property.Property.Name == nameof(Task<>.Result)

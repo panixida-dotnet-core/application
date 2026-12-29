@@ -28,9 +28,14 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal bool Advance => Consumption is PageConsumption.Advance or PageConsumption.First;
     internal IEnumerable<Stage> Stages => Walk(pipeline).Reverse();
 
+    internal static bool Buffers(IInvocationOperation call)
+    {
+        return call.TargetMethod.Name is nameof(Enumerable.Reverse) or nameof(Enumerable.OrderBy) or nameof(Enumerable.OrderByDescending);
+    }
+
     internal static object? Append(object? previous, IInvocationOperation call, IMethodSymbol? predicate, int count)
     {
-        if (predicate is null && count == int.MaxValue || Walk(previous).Any(stage => stage.Call == call))
+        if (predicate is null && count == int.MaxValue && !Buffers(call) || Walk(previous).Any(stage => stage.Call == call))
         {
             return previous;
         }

@@ -2,6 +2,8 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
+using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
+
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageCalls
@@ -11,6 +13,7 @@ internal sealed partial class PageCalls
         var visited = new HashSet<(int Block, int Offset)>();
         PageState? exit = null;
         var current = step;
+        var buffer = new List<Element>();
         while (true)
         {
             state = Run(current.Method, current.Factory, state, current);
@@ -20,7 +23,7 @@ internal sealed partial class PageCalls
                 break;
             }
 
-            var match = SelectElement(step, state, item.Value, counts);
+            var match = SelectElement(step, state, item.Value, counts, buffer);
             var stop = match == true || !visited.Add((item.Block.Ordinal, item.Offset));
             if (stop || match is null)
             {
@@ -37,15 +40,26 @@ internal sealed partial class PageCalls
             current = new PageIteration(step.Method, step.Factory, step.Cursor, (item.Block.Ordinal, item.Offset), PageConsumption.Advance);
         }
 
+        if (buffer.Count > 0)
+        {
+            Flush(step, exit!, buffer, counts, ref found);
+        }
+
         return exit!;
     }
 
-    private bool? SelectElement(PageIteration step, PageState state, IOperation? item, Dictionary<IInvocationOperation, int> counts)
+    private bool? SelectElement(PageIteration step, PageState state, IOperation? item, Dictionary<IInvocationOperation, int> counts, List<Element> buffer)
     {
         var known = true;
         var exhausted = false;
         foreach (var (call, predicate, count, _) in step.Stages)
         {
+            if (PageIteration.Buffers(call))
+            {
+                buffer.Add((item, state.Element(item)));
+                return exhausted;
+            }
+
             if (predicate is null)
             {
                 counts.TryGetValue(call, out var previous);
@@ -63,13 +77,12 @@ internal sealed partial class PageCalls
             known &= result.HasValue;
         }
 
-        var match = SelectResult(step, state, item);
+        var match = TestTerminal(step, state, item, state.Element(item));
         return Stop(exhausted, step.ShortCircuit, known, match);
     }
 
-    private bool? SelectResult(PageIteration step, PageState state, IOperation? item)
+    private bool? TestTerminal(PageIteration step, PageState state, IOperation? item, System.Collections.Immutable.ImmutableHashSet<object>? selected)
     {
-        var selected = state.Element(item);
         var matched = step.Predicate is null ? true : Matches(step.Predicate, step.Cursor, state, item);
         if (matched != false)
         {
