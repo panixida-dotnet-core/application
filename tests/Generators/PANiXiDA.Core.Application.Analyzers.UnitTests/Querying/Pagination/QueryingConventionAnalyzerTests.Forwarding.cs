@@ -49,6 +49,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("query.PaginationParameters", "alias", 0)]
     [InlineData("request.PaginationParameters", "request.SortingParameters", 0)]
     [InlineData("query.PaginationParameters", "changed.SortingParameters", 1)]
+    [InlineData("query.PaginationParameters", "IncomingFromCache().SortingParameters", 1)]
     [InlineData("query.PaginationParameters", "((PageQuery)request).SortingParameters", 0)]
     [InlineData("new PaginationParameters(1, 10)", "SortingParameters.None", 2)]
     [InlineData("query.PaginationParameters", "SortingParameters.None", 1)]
@@ -77,6 +78,7 @@ public sealed partial class QueryingConventionAnalyzerTests
                     return Result.Success(result);
                 }
 
+                private PageQuery IncomingFromCache() => other;
                 private static SortingParameters First(SortingParameters sortingParameters) => sortingParameters;
             }
             """);
@@ -87,6 +89,8 @@ public sealed partial class QueryingConventionAnalyzerTests
     [Theory(DisplayName = "Overwriting the original query or a paging input breaks forwarding")]
     [InlineData("query = other;", "query.PaginationParameters", "query.SortingParameters", 2)]
     [InlineData("sortingParameters = SortingParameters.None;", "paginationParameters", "sortingParameters", 1)]
+    [InlineData("sortingParameters = sortingParameters.WithDefault(SortingParameters.None);", "paginationParameters", "sortingParameters", 0)]
+    [InlineData("SortingParameters sort; sort = sortingParameters;", "paginationParameters", "sort", 0)]
     [InlineData("Replace(ref sortingParameters);", "paginationParameters", "sortingParameters", 1)]
     [InlineData("Reset(out paginationParameters);", "paginationParameters", "sortingParameters", 1)]
     [InlineData("(sortingParameters, _) = (SortingParameters.None, 1);", "paginationParameters", "sortingParameters", 1)]
@@ -104,6 +108,34 @@ public sealed partial class QueryingConventionAnalyzerTests
 
                 private static void Replace(ref SortingParameters sortingParameters) => sortingParameters = SortingParameters.None;
                 private static void Reset(out PaginationParameters paginationParameters) => paginationParameters = new(1, 10);
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Only an overwrite of the forwarded member invalidates a mutable request and its aliases")]
+    [InlineData("query.Search = query.Search.Trim();", 0)]
+    [InlineData("request.SortingParameters = SortingParameters.None;", 1)]
+    [InlineData("query.SortingParameters = query.SortingParameters.WithDefault(SortingParameters.None);", 0)]
+    [InlineData("query.PaginationParameters = new(1, 10);", 1)]
+    public async Task Analyze_WhenQueryMembersAreAssigned_TracksOnlyTheMatchingInput(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mutable : IQuery<Result<PaginationResult<int>>>
+            {
+                public string Search { get; set; } = "";
+                public PaginationParameters PaginationParameters { get; set; } = new(1, 10);
+                public SortingParameters SortingParameters { get; set; } = SortingParameters.None;
+            }
+            public class Mapper
+            {
+                public PageQuery Map(Mutable query)
+                {
+                    var request = query;
+                    {{statement}}
+                    return new PageQuery(query.PaginationParameters, request.SortingParameters);
+                }
             }
             """);
 
