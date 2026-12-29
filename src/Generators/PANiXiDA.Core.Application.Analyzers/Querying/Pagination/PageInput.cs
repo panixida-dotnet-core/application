@@ -8,8 +8,9 @@ internal sealed class PageInput(IArgumentOperation argument, CancellationToken c
 {
     internal bool IsForwarded(ControlFlowGraph graph, IMethodSymbol caller, INamedTypeSymbol? query)
     {
-        var flow = new PageFlow(FindBody(graph, caller));
-        return flow.Traverse(new PageState(Parameters(caller), argument.Parameter!.Type, query), CheckBlock);
+        var initial = new PageState(Parameters(caller), argument.Parameter!.Type, query);
+        var (body, state) = FindBody(graph, caller, initial);
+        return new PageFlow(body).Traverse(state, CheckBlock);
     }
 
     internal static IEnumerable<IParameterSymbol> Parameters(IMethodSymbol method)
@@ -23,23 +24,24 @@ internal sealed class PageInput(IArgumentOperation argument, CancellationToken c
         return method.Parameters;
     }
 
-    private ControlFlowGraph FindBody(ControlFlowGraph graph, IMethodSymbol method)
+    private (ControlFlowGraph Body, PageState State) FindBody(ControlFlowGraph graph, IMethodSymbol method, PageState initial)
     {
         if (method.MethodKind is not (MethodKind.AnonymousFunction or MethodKind.LocalFunction))
         {
-            return graph;
+            return (graph, initial);
         }
 
-        var parent = method.ContainingSymbol is IMethodSymbol outer ? FindBody(graph, outer) : graph;
+        var (parent, state) = method.ContainingSymbol is IMethodSymbol outer ? FindBody(graph, outer, initial) : (graph, initial);
+        var closure = new PageCapture(method, cancellationToken).AtReferences(parent, state);
         if (method.MethodKind == MethodKind.LocalFunction)
         {
-            return parent.GetLocalFunctionControlFlowGraph(method, cancellationToken);
+            return (parent.GetLocalFunctionControlFlowGraph(method, cancellationToken), closure);
         }
 
         var lambda = parent.Blocks.SelectMany(Operations).SelectMany(operation => operation.DescendantsAndSelf())
             .OfType<IFlowAnonymousFunctionOperation>()
             .First(item => SymbolEqualityComparer.Default.Equals(item.Symbol, method));
-        return parent.GetAnonymousFunctionControlFlowGraph(lambda, cancellationToken);
+        return (parent.GetAnonymousFunctionControlFlowGraph(lambda, cancellationToken), closure);
     }
 
     private bool CheckBlock(BasicBlock block, PageState state)
@@ -65,7 +67,7 @@ internal sealed class PageInput(IArgumentOperation argument, CancellationToken c
         return true;
     }
 
-    private static IEnumerable<IOperation> Operations(BasicBlock block)
+    internal static IEnumerable<IOperation> Operations(BasicBlock block)
     {
         return block.BranchValue is { } branch ? block.Operations.Add(branch) : block.Operations;
     }

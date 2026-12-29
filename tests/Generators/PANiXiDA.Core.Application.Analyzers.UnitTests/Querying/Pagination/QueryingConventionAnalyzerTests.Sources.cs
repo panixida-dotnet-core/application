@@ -21,6 +21,30 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
 
+    [Theory(DisplayName = "Closures inherit the enclosing state at lambda creation and local function calls")]
+    [InlineData("var sort = query.SortingParameters;", 0)]
+    [InlineData("var sort = query.SortingParameters; sort = SortingParameters.None;", 2)]
+    [InlineData("var sort = SortingParameters.None;", 2)]
+    public async Task Analyze_WhenAFunctionCapturesAnAlias_UsesTheEnclosingState(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Handler(IProducts products)
+            {
+                public Task<PaginationResult<int>> Handle(PageQuery query)
+                {
+                    var request = query;
+                    {{statement}}
+                    Task<PaginationResult<int>> Local() => products.Read(request.PaginationParameters, sort);
+                    Func<Task<PaginationResult<int>>> callback = Local;
+                    _ = Local();
+                    return Task.Run(() => products.Read(request.PaginationParameters, sort));
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
     [Theory(DisplayName = "Closures must forward outer query inputs unless the function is static")]
     [InlineData("query.SortingParameters", 0)]
     [InlineData("SortingParameters.None", 2)]

@@ -78,9 +78,34 @@ internal sealed class PageFlow(ControlFlowGraph graph)
 
         foreach (var handler in handlers[block.Ordinal])
         {
-            var continuation = handler.Kind == ControlFlowRegionKind.Finally ? null : current.Continuation;
-            yield return (GetStep(graph.Blocks[handler.FirstBlockOrdinal], continuation), state.Exceptional ?? state);
+            yield return (EnterHandler(current, handler), state.Exceptional ?? state);
         }
+    }
+
+    private Step EnterHandler(Step current, ControlFlowRegion handler)
+    {
+        var finalizers = new Stack<ControlFlowRegion>();
+        var continuation = handler.Kind == ControlFlowRegionKind.Finally ? null : current.Continuation;
+        for (var region = current.Block.EnclosingRegion; region != handler.EnclosingRegion; region = region.EnclosingRegion!)
+        {
+            if (region.Kind == ControlFlowRegionKind.Finally)
+            {
+                continuation = null;
+            }
+            else if (region.Kind == ControlFlowRegionKind.Try && region.EnclosingRegion!.Kind == ControlFlowRegionKind.TryAndFinally
+                && region.EnclosingRegion != handler.EnclosingRegion)
+            {
+                finalizers.Push(region.EnclosingRegion.NestedRegions[1]);
+            }
+        }
+
+        var target = GetStep(graph.Blocks[handler.FirstBlockOrdinal], continuation);
+        foreach (var finalizer in finalizers)
+        {
+            target = GetStep(graph.Blocks[finalizer.FirstBlockOrdinal], target);
+        }
+
+        return target;
     }
 
     private static IEnumerable<(int From, ControlFlowRegion Handler)> Handlers(ControlFlowRegion region)

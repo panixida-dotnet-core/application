@@ -32,6 +32,8 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("var original = sortingParameters; try { sortingParameters = SortingParameters.None; Work(); sortingParameters = original; } catch { return new PageQuery(paginationParameters, sortingParameters); }", 1)]
     [InlineData("try { Work(); sortingParameters = SortingParameters.None; return null!; } catch { return new PageQuery(paginationParameters, sortingParameters); }", 0)]
     [InlineData("try { Work(); } catch { return new PageQuery(paginationParameters, sortingParameters); } finally { Work(); }", 0)]
+    [InlineData("var saved = sortingParameters; try { try { sortingParameters = SortingParameters.None; Work(); } finally { sortingParameters = saved; } } catch { return new PageQuery(paginationParameters, sortingParameters); }", 0)]
+    [InlineData("try { try { Work(); } finally { sortingParameters = SortingParameters.None; } } catch { return new PageQuery(paginationParameters, sortingParameters); }", 2)]
     [InlineData("try { Work(); } finally { sortingParameters = SortingParameters.None; }", 1)]
     [InlineData("try { if (flag) { sortingParameters = SortingParameters.None; return null!; } } finally { Work(); }", 0)]
     [InlineData("try { Work(); } finally { if (flag) sortingParameters = SortingParameters.None; }", 1)]

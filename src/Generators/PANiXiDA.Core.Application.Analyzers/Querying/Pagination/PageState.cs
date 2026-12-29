@@ -46,6 +46,13 @@ internal sealed class PageState
 
     internal PageState Copy() => new(this);
 
+    internal PageState Capture()
+    {
+        var closure = Copy();
+        closure.captures.Clear();
+        return closure;
+    }
+
     internal bool Merge(PageState incoming)
     {
         var changed = Merge(symbols, incoming.symbols);
