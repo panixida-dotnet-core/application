@@ -25,6 +25,8 @@ public sealed partial class QueryingConventionAnalyzerTests
 
     [Theory(DisplayName = "Each delegate returned by a local factory retains its own captured variables")]
     [InlineData("sortingParameters", "SortingParameters.None", "", "first()", 0)]
+    [InlineData("sortingParameters", "SortingParameters.None", "Func<SortingParameters> Relay(Func<SortingParameters> callback) => callback;", "Relay(first)()", 0)]
+    [InlineData("SortingParameters.None", "sortingParameters", "Func<SortingParameters> Relay(Func<SortingParameters> callback) => callback;", "Relay(first)()", 1)]
     [InlineData("SortingParameters.None", "sortingParameters", "", "first()", 1)]
     [InlineData("sortingParameters", "SortingParameters.None", "_ = first();", "second()", 1)]
     [InlineData("sortingParameters", "sortingParameters", "_ = first();", "first()", 1)]

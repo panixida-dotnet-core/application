@@ -7,6 +7,7 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageState
 {
+    private static readonly Func<IArgumentOperation, bool> Writable = item => item.Parameter?.RefKind is RefKind.Ref or RefKind.Out;
     private readonly Dictionary<IOperation, Origins?> results = [];
 
     internal void RecordException(PageState state)
@@ -65,8 +66,6 @@ internal sealed partial class PageState
 
         return [[(call.TargetMethod, null)]];
     }
-
-    private static bool Writable(IArgumentOperation item) => item.Parameter?.RefKind is RefKind.Ref or RefKind.Out;
 
     internal void InvalidateArguments(IEnumerable<IArgumentOperation> arguments)
     {
