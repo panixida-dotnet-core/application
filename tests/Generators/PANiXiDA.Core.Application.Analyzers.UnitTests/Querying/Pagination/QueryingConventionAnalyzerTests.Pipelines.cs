@@ -307,4 +307,29 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Deferred operations on external inputs preserve empty and nonempty cases")]
+    [InlineData("values.Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
+    [InlineData("sortingParameters = SortingParameters.None; values.Select(x => { sortingParameters = saved; return x; }).ToArray();", 1)]
+    [InlineData("values.Take(0).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 0)]
+    [InlineData("values.Where(_ => false).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 0)]
+    [InlineData("values.Skip(1).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
+    [InlineData("_ = values.Select(x => { sortingParameters = SortingParameters.None; return x; });", 0)]
+    [InlineData("external.Select(x => { sortingParameters = SortingParameters.None; return x; }).FirstOrDefault();", 1)]
+    public async Task Analyze_WhenConsumingAnUnknownSequence_ConsidersPossibleCallbacks(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int[] values, System.Collections.Generic.IEnumerable<int> external)
+                {
+                    var saved = sortingParameters;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

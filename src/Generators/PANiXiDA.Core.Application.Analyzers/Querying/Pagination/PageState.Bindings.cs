@@ -242,7 +242,12 @@ internal sealed partial class PageState
 
                 break;
             case IPropertyReferenceOperation { Property.IsIndexer: true } indexer:
-                WriteArray(Slots(Origin(indexer.Instance), Index(indexer)), value, ready);
+                var source = Origin(indexer.Instance);
+                if (!UpdateDictionary(indexer, source, value))
+                {
+                    WriteArray(Slots(source, Index(indexer)), value, ready);
+                }
+
                 break;
             case IPropertyReferenceOperation property when Request(property) is { } request:
                 UpdateMember(request, value == Input);

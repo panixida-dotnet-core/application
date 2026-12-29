@@ -269,7 +269,7 @@ internal sealed partial class PageState
         var limit = PageIteration.Bound(call);
         if (limit <= 0 && call.TargetMethod.Name == nameof(Enumerable.Take))
         {
-            return null;
+            return Allocate(call, []);
         }
 
         var predicate = Predicate(call);
@@ -315,29 +315,19 @@ internal sealed partial class PageState
         }
 
         var sources = Sources(argument.Value, call).ToArray();
-        if (sources.Length != 0 || !PageIteration.Combines(call))
+        if (sources.Length != 0 || argument.Parameter.Ordinal != 0 && !PageIteration.Combines(call))
         {
             return sources;
         }
 
-        if (EmptySource(argument.Value))
-        {
-            return PageIteration.Pairs(call) ? [UnknownSource(call, argument.Value, true)] : [];
-        }
-
         return [UnknownSource(call, argument.Value, true), UnknownSource(call, argument.Value, false)];
-    }
-
-    private static bool EmptySource(IOperation value)
-    {
-        return value is IInvocationOperation call && call.TargetMethod.Name == nameof(Enumerable.Take) && PageIteration.Bound(call) <= 0;
     }
 
     private Iterator UnknownSource(IInvocationOperation call, IOperation argument, bool empty)
     {
         object context = (allocationContext, empty);
         var site = (argument, context);
-        arrays[site] = tuples.Create(empty ? [] : [null]);
+        arrays[site] = tuples.Create(empty ? [] : [null, null]);
         return new Iterator(call.TargetMethod, call, call, 0, site);
     }
 

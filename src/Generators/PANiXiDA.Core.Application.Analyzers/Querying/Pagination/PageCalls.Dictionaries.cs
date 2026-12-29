@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
@@ -15,7 +16,7 @@ internal sealed partial class PageCalls
         foreach (var element in Compose(steps, state))
         {
             var item = Restore(state, element);
-            var key = item;
+            IOperation? key;
             var value = element.Value;
             if (selectors.Length == 0)
             {

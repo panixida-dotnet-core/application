@@ -435,4 +435,28 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Unseeded Aggregate skips its callback when the first candidate was absent")]
+    [InlineData("prefix.Concat(new[] { 1 })", 1)]
+    [InlineData("prefix.Concat(new[] { 1, 2 })", 0)]
+    [InlineData("new[] { 0, 1 }", 0)]
+    [InlineData("prefix.Append(1)", 1)]
+    public async Task Analyze_WhenReducingAnOptionalPrefix_PreservesSkippedWrites(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var saved = sortingParameters;
+                    sortingParameters = SortingParameters.None;
+                    var prefix = new[] { 0 }.Where(_ => flag);
+                    _ = {{statement}}.Aggregate((x,y) => { sortingParameters = saved; return x; });
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

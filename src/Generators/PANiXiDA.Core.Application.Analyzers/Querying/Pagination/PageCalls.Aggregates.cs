@@ -26,11 +26,13 @@ internal sealed partial class PageCalls
                 continue;
             }
 
+            var skipped = mayBeEmpty ? state.Copy() : null;
             state.RecordValue(call, accumulated);
             Callback(selectors[0], call, state, call, element);
             var next = state.Element(call);
-            if (mayBeEmpty)
+            if (skipped is not null)
             {
+                state.Merge(skipped);
                 next = PageState.MergeValues([element.Value, next]);
             }
 

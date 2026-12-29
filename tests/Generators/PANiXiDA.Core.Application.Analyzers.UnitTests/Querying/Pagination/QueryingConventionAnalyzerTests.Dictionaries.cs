@@ -37,4 +37,32 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Dictionary writes update the selected key and preserve unrelated entries")]
+    [InlineData("byId[42] = sortingParameters; sortingParameters = byId.GetValueOrDefault(42)!;", 0)]
+    [InlineData("byId[42] = SortingParameters.None; sortingParameters = byId.GetValueOrDefault(42)!;", 1)]
+    [InlineData("byId[42] = SortingParameters.None; sortingParameters = byId[17];", 0)]
+    [InlineData("byId[0] = SortingParameters.None; sortingParameters = byId[42];", 0)]
+    [InlineData("byId[0] = sortingParameters; sortingParameters = byId.GetValueOrDefault(0)!;", 0)]
+    [InlineData("byId[0] = SortingParameters.None; sortingParameters = byId[0];", 1)]
+    [InlineData("byId[key] = SortingParameters.None; sortingParameters = byId[17];", 1)]
+    [InlineData("byId[key] = sortingParameters; sortingParameters = byId[42];", 0)]
+    [InlineData("var other = new[] { 42 }.ToDictionary(x => x, x => sortingParameters); var alias = flag ? other : byId; alias[42] = SortingParameters.None; sortingParameters = byId[42];", 1)]
+    [InlineData("var map = new[] { \"A\" }.ToDictionary(x => x, x => SortingParameters.None, StringComparer.OrdinalIgnoreCase); map[\"a\"] = sortingParameters; sortingParameters = map[\"A\"];", 0)]
+    public async Task Analyze_WhenChangingDictionaryEntries_UsesKeysInsteadOfPositions(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync("using System.Collections.Generic;\n" + PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int key, bool flag)
+                {
+                    var byId = new[] { 42, 17 }.ToDictionary(x => x, x => sortingParameters);
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
