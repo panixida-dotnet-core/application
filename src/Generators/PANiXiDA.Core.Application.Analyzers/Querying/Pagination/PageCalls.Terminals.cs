@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -9,7 +10,8 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 internal sealed partial class PageCalls
 {
     private PageState ConsumeSources(PageIteration step, PageState state, Dictionary<IInvocationOperation, int> counts,
-        Dictionary<IInvocationOperation, List<Element>> buffers, PageIteration[] steps, ref bool found)
+        Dictionary<IInvocationOperation, List<Element>> buffers, PageIteration[] steps,
+        List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements, ref bool found)
     {
         var site = step.Buffer;
         if (site is null)
@@ -24,9 +26,13 @@ internal sealed partial class PageCalls
         }
 
         var result = Consume(step, state, counts, buffer, ref found);
-        if (buffer.Count > 0 && !steps.Any(next => next.Order > step.Order && next.Buffer == site))
+        if (!steps.Any(next => next.Order > step.Order && next.Buffer == site))
         {
             Flush(step, result, buffer, counts, ref found);
+            if (step.Consumption == PageConsumption.Advance)
+            {
+                return ReadBuffer(step, result, elements);
+            }
         }
 
         return result;
@@ -99,7 +105,7 @@ internal sealed partial class PageCalls
         return Stop(exhausted, step.ShortCircuit, known, match);
     }
 
-    private bool? TestTerminal(PageIteration step, PageState state, IOperation? item, System.Collections.Immutable.ImmutableHashSet<object>? selected)
+    private bool? TestTerminal(PageIteration step, PageState state, IOperation? item, ImmutableHashSet<object>? selected)
     {
         var matched = step.Predicate is null ? true : Matches(step.Predicate, step.Cursor, state, item);
         if (matched != false)

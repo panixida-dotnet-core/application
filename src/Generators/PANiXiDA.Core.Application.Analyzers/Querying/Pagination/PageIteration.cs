@@ -8,6 +8,7 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 internal enum PageConsumption
 {
     Complete,
+    Cached,
     Advance,
     First,
     Dispose
@@ -16,6 +17,7 @@ internal enum PageConsumption
 internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation factory, IInvocationOperation cursor,
     (int Block, int Offset) position, PageConsumption consumption, (int Order, bool ShortCircuit, IMethodSymbol? Predicate)? terminal = null, object? pipeline = null)
 {
+    internal const int Buffered = -1;
     internal IMethodSymbol Method { get; } = method;
     internal IInvocationOperation Factory { get; } = factory;
     internal IInvocationOperation Cursor { get; } = cursor;

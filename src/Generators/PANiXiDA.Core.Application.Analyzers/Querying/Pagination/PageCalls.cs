@@ -70,7 +70,9 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
             {
                 var result = step.Consumption switch
                 {
-                    PageConsumption.First => ConsumeSources(step, state, counts, buffers, steps, ref found),
+                    _ when step.Block == PageIteration.Buffered => ReadBuffer(step, state.Copy(), elements),
+                    PageConsumption.First => ConsumeSources(step, state, counts, buffers, steps, elements, ref found),
+                    PageConsumption.Advance when step.Buffer is not null => ConsumeSources(step, state, counts, buffers, steps, elements, ref found),
                     PageConsumption.Advance => Advance(step, state, elements),
                     _ => Run(step.Method, step.Factory, state, step)
                 };
@@ -81,7 +83,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
             state.Complete(call, advanced!);
             state.SetCurrent(elements);
 
-            if (found)
+            if (found || elements.Count > 0)
             {
                 break;
             }
@@ -210,10 +212,20 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
 
     internal void Await(IOperation operation, IOperation? task, PageState state)
     {
-        foreach (var step in state.Pending(operation, task))
+        PageState? completed = null;
+        var outcomes = new List<(PageIteration Step, ImmutableHashSet<object>? Value)>();
+        foreach (var step in state.Pending(task))
         {
-            var result = Run(step.Method, step.Factory, state, step);
-            state.FinishAwait(operation, step, result);
+            var result = step.Consumption == PageConsumption.Cached
+                ? state.Copy()
+                : Run(step.Method, step.Factory, state, step);
+            outcomes.Add((step, result.AwaitResult(step)));
+            Collect(ref completed, result);
+        }
+
+        if (completed is not null)
+        {
+            state.FinishAwait(operation, completed, outcomes);
         }
     }
 

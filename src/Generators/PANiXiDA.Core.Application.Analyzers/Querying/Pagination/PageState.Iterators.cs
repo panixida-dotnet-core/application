@@ -103,10 +103,14 @@ internal sealed partial class PageState
     {
         foreach (var group in elements.GroupBy(element => (element.Step.Cursor, element.Step.Method.ReturnType)))
         {
-            var alternatives = group.Select(element => element.Value).ToArray();
-            var value = alternatives.Contains(null) ? null : Origins.Empty.Union(alternatives.SelectMany(item => item!));
-            Set(frames, group.Key, value);
+            Set(frames, group.Key, MergeValues(group.Select(element => element.Value)));
         }
+    }
+
+    private static Origins? MergeValues(IEnumerable<Origins?> values)
+    {
+        var alternatives = values.ToArray();
+        return alternatives.Contains(null) ? null : Origins.Empty.Union(alternatives.SelectMany(item => item!));
     }
 
     internal IEnumerable<PageIteration> Enumerated(IInvocationOperation call)
@@ -116,11 +120,11 @@ internal sealed partial class PageState
         if (disposing || method.Name is nameof(System.Collections.IEnumerator.MoveNext) or "MoveNextAsync")
         {
             var consumption = disposing ? PageConsumption.Dispose : PageConsumption.Advance;
-            foreach (var (function, factory, cursor, _, pipeline) in Iterators(call.Instance))
+            foreach (var (function, factory, cursor, order, pipeline) in Iterators(call.Instance))
             {
                 foreach (var (block, offset) in frames[(cursor, function)].OfType<(int, int)>())
                 {
-                    yield return new PageIteration(function, factory, cursor, (block, offset), consumption, pipeline: pipeline);
+                    yield return new PageIteration(function, factory, cursor, (block, offset), consumption, (order, true, null), pipeline);
                 }
             }
         }

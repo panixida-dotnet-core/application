@@ -208,4 +208,33 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Awaiting alternatives merges returned values and captured effects from the same entry state")]
+    [InlineData("Read(sortingParameters)", "Read(SortingParameters.None)", "result", 1)]
+    [InlineData("Read(SortingParameters.None)", "Read(sortingParameters)", "result", 1)]
+    [InlineData("Read(sortingParameters)", "Read(sortingParameters)", "result", 0)]
+    [InlineData("Read(sortingParameters)", "Read(SortingParameters.None)", "sortingParameters", 1)]
+    [InlineData("Read(SortingParameters.None)", "Read(sortingParameters)", "sortingParameters", 1)]
+    public async Task Analyze_WhenATaskHasMultipleOrigins_MergesIndependentOutcomes(string left, string right, string sort, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper(bool flag)
+            {
+                public async Task<PageQuery> Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    async Task<SortingParameters> Read(SortingParameters value)
+                    {
+                        await Task.Yield();
+                        sortingParameters = value;
+                        return value;
+                    }
+                    var pending = flag ? {{left}} : {{right}};
+                    var result = await pending;
+                    return new PageQuery(paginationParameters, {{sort}});
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

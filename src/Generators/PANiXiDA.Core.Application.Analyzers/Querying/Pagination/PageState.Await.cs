@@ -50,7 +50,7 @@ internal sealed partial class PageState
         };
     }
 
-    internal IEnumerable<PageIteration> Pending(IOperation awaited, IOperation? task)
+    internal IEnumerable<PageIteration> Pending(IOperation? task)
     {
         var value = Origin(task) ?? Origins.Empty;
         foreach (var (method, factory) in value.OfType<PendingCall>())
@@ -58,8 +58,7 @@ internal sealed partial class PageState
             var pending = frames[(factory, method)];
             if (pending.IsEmpty)
             {
-                frames.TryGetValue((factory, method.ReturnType), out var completed);
-                results[awaited] = completed;
+                yield return new PageIteration(method, factory, factory, (0, 0), PageConsumption.Cached);
             }
 
             foreach (var (block, offset) in pending.OfType<(int, int)>())
@@ -69,13 +68,28 @@ internal sealed partial class PageState
         }
     }
 
-    internal void FinishAwait(IOperation operation, PageIteration step, PageState result)
+    internal Origins? AwaitResult(PageIteration step)
     {
-        var returned = result.ReadSlot(step.Factory.TargetMethod);
-        results[operation] = returned;
-        Set(result.frames, (step.Factory, step.Method.ReturnType), returned);
-        result.symbols.Remove(step.Factory.TargetMethod);
-        result.frames[(step.Factory, step.Method)] = Origins.Empty;
+        if (step.Consumption == PageConsumption.Cached)
+        {
+            frames.TryGetValue((step.Factory, step.Method.ReturnType), out var completed);
+            return completed;
+        }
+
+        var value = ReadSlot(step.Factory.TargetMethod);
+        symbols.Remove(step.Factory.TargetMethod);
+        return value;
+    }
+
+    internal void FinishAwait(IOperation operation, PageState result, List<(PageIteration Step, Origins? Value)> outcomes)
+    {
+        foreach (var (step, value) in outcomes)
+        {
+            Set(result.frames, (step.Factory, step.Method.ReturnType), value);
+            result.frames[(step.Factory, step.Method)] = Origins.Empty;
+        }
+
+        results[operation] = MergeValues(outcomes.Select(outcome => outcome.Value));
         Resume(result);
     }
 }
