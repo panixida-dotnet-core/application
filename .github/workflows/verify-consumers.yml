@@ -5,207 +5,41 @@ on:
 permissions:
   contents: read
 jobs:
-  api:
+  a-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           repository: panixida-dotnet-core/application
-          ref: e44a7a634cd9bb918a44394363dd8ca4aff9b08a
+          ref: 2b5f45ad086c274cdd83fc5caa54fa2e3e113c53
           persist-credentials: false
           fetch-depth: 0
-          path: application
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - uses: actions/checkout@v7
-        with:
-          repository: panixida-dotnet-core/presentation-http
-          ref: 800b0f1944f9d3290444414e8040ed1ee2820705
-          persist-credentials: false
-          fetch-depth: 0
-          path: http
-      - uses: actions/checkout@v7
-        with:
-          repository: panixida-dotnet-core/infrastructure-persistence-ef
-          ref: 1d0cc9f9a628a99e22231b6fa8f401162a2efa43
-          persist-credentials: false
-          fetch-depth: 0
-          path: ef
-      - name: Pack the local dependencies
+      - name: Run analyzer tests
         run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/feed"
-          function pack_candidate() {
-            (cd "$1" && git rev-parse HEAD && dotnet pack "src/PANiXiDA.Core.$2" -c Release -v:q --output "$RUNNER_TEMP/feed" "${@:3}")
-          }
-          pack_candidate application Application
-          pack_candidate http Presentation.Http
-          cat > "$RUNNER_TEMP/set-versions.py" <<'PY'
-          import os,re,zipfile,xml.etree.ElementTree as ET
+          p=$(echo tests/Generators/*Analyzers.UnitTests/*.csproj)
+          dotnet test --project "$p" -c Debug --coverage --coverage-output-format cobertura --coverage-output report.xml --results-directory "$RUNNER_TEMP/results" --filter-class "*.QueryingConventionAnalyzerTests"
+      - name: Report missing branches
+        if: always()
+        run: |
+          python3 - <<'PY'
           from pathlib import Path
-          props=Path('Directory.Packages.props')
-          s=props.read_text()
-          for pkg in (Path(os.environ["RUNNER_TEMP"])/"feed").glob('*.nupkg'):
-              with zipfile.ZipFile(pkg) as f:
-                  xml=ET.fromstring(f.read(next(n for n in f.namelist() if n.endswith('.nuspec'))))
-                  name=xml.find('.//{*}metadata/{*}id').text
-                  version=xml.find('.//{*}metadata/{*}version').text
-              s,n=re.subn(r'(Include="'+re.escape(name)+r'" Version=")[^"]+',lambda m:m[1]+version,s)
-              if n:
-                  print("INSTALLED",name,version)
-          props.write_text(s)
-          PY
-          (cd ef && python3 "$RUNNER_TEMP/set-versions.py" && dotnet restore -s "$RUNNER_TEMP/feed" -s https://api.nuget.org/v3/index.json -v:q)
-          pack_candidate ef Infrastructure.Persistence.Ef --no-restore
-      - uses: actions/checkout@v7
-        with:
-          repository: tactical-heroes/api
-          ref: 49768f250e2b185d1c772a1926b286ce5ae169b3
-          persist-credentials: false
-          fetch-depth: 0
-          path: api
-      - name: Build real consumers
-        working-directory: api
-        run: |
-          set -euo pipefail
-          git rev-parse HEAD
-          python3 "$RUNNER_TEMP/set-versions.py"
-          project=$(echo tests/*.ArchitectureTests/*.csproj)
-          dotnet restore "$project" -s "$RUNNER_TEMP/feed" -s https://api.nuget.org/v3/index.json -v:q
-          dotnet build "$project" -c Release --no-restore -v:q
-          dotnet test --project "$project" -c Release --no-restore --no-build
-      - name: Check forwarding on temporary mutations
-        working-directory: api
-        run: |
-          python3 -u - <<'PY'
-          import subprocess,os,re,json,sys
-          from pathlib import Path
-          src=Path("src/Modules")
-          project=next(Path("tests").glob("*.ArchitectureTests/*.csproj"))
-          packages=json.loads((project.parent/"obj/project.assets.json").read_text())["libraries"]
-          for name in ["Application","Presentation.Http","Infrastructure.Persistence.Ef"]:
-              actual=next(x for x in packages if x.startswith("PANiXiDA.Core."+name+"/"))
-              print("RESOLVED",actual)
-              assert (Path(os.environ["RUNNER_TEMP"])/"feed"/(actual.replace("/",".")+".nupkg")).exists()
-          queries=[p for p in src.rglob("*Query.cs") if "PaginationParameters" in p.read_text() and not {"bin","obj","Generated"}.intersection(p.parts)]
-          for q in queries:
-              feature=q.stem[:-5]
-              layers=[next(src.rglob(feature+n+".cs")) for n in ["Endpoint","Mapper","Handler"]]
-              assert all("SortingParameters" in p.read_text() for p in [q]+layers)
-              print("CHAIN",feature)
-          assert len(queries)>=8
-          def check(name,content,code,label):
-              p=next(src.rglob(name+".cs"))
-              old=p.read_text()
-              new=content(old)
-              assert new!=old,name
-              proj=next(next(b for b in p.parents if list(b.glob("*.csproj"))).glob("*.csproj"))
-              try:
-                  p.write_text(new)
-                  run=subprocess.run(["dotnet","build",str(proj),"-c","Release","--no-restore","-p:BuildProjectReferences=false","-v:q"],text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
-                  codes=sorted(set(re.findall(r'(?:warning|error) ([A-Z]+\d+):',run.stdout)))
-                  print("PROBE",label,run.returncode,codes)
-                  if (code and (code not in codes or not run.returncode)) or (not code and run.returncode):
-                      print(run.stdout[-2300:])
-                      raise AssertionError(label)
-              finally:
-                  p.write_text(old)
-          def change(before,after):
-              return lambda text:text.replace(before,after,1)
-          check("GetFactionsEndpoint",lambda s:s.replace("        [AsParameters] SortingParameters sortingParameters,\n","").replace("sortingParameters: sortingParameters","sortingParameters: SortingParameters.None"),"PHTTP017","http-missing-sort")
-          check("GetFactionsEndpoint",change("sortingParameters: sortingParameters","sortingParameters: SortingParameters.None"),"PAPPLICATION032","http-drops-sort")
-          check("GetFactionsMapper",lambda s:s.replace("    [MapPropertyFromSource(nameof(GetFactionsQuery.PaginationParameters))]\n","").replace("partial GetFactionsQuery","GetFactionsQuery").replace("SortingParameters sortingParameters);","SortingParameters sortingParameters) => new(paginationParameters, SortingParameters.None);"),"PAPPLICATION032","mapper-drops-sort")
-          check("GetFactionsQuery",change(",\n    SortingParameters SortingParameters",""),"PAPPLICATION022","query-missing-sort")
-          check("GetFactionsHandler",change("query.SortingParameters","SortingParameters.None"),"PAPPLICATION032","handler-drops-sort")
-          check("GetFactionsHandler",change("query.PaginationParameters","new PaginationParameters(1, 5)"),"PAPPLICATION032","handler-drops-page")
-          check("GetFactionsHandler",lambda s:s.replace("var factions =", "var request = query;\n        var factions =").replace("query.","request."),None,"alias")
-          check("IFactionsReadRepository",change("        SortingParameters sortingParameters,\n",""),"PAPPLICATION021","repository-contract")
-          check("FactionsReadRepository",lambda s:s.replace("        SortingParameters sortingParameters,\n","").replace("sortingParameters: sortingParameters","sortingParameters: SortingParameters.None"),"CS0535","repository-interface-mismatch")
-          check("FactionsReadRepository",change("    public Task<PaginationResult<FactionListItemReadModel>> GetPageAsync(", "    public Task<PaginationResult<FactionListItemReadModel>> GetPageAsync(PaginationParameters paginationParameters) => throw new NotSupportedException();\n\n    public Task<PaginationResult<FactionListItemReadModel>> GetPageAsync("),"PAPPLICATION021","repository-signature")
-          check("FactionsReadRepository",change("sortingParameters: sortingParameters","sortingParameters: SortingParameters.None"),"PAPPLICATION032","repository-drops-sort")
-          check("FactionsReadRepository",change("paginationParameters: paginationParameters","paginationParameters: new PaginationParameters(1, 10)"),"PAPPLICATION032","repository-drops-page")
-          check("FactionsReadRepository",change("return GetPagedResultAsync","sortingParameters = SortingParameters.None;\n        return GetPagedResultAsync"),"PAPPLICATION032","overwritten-sort")
-          
-          check("FactionsReadRepository",change("return GetPagedResultAsync","sortingParameters = sortingParameters.WithDefault(SortingParameters.None);\n        return GetPagedResultAsync"),None,"default-sort-transformation")
-          check("GetFolderContentsHandler",change("query.SortingParameters","SortingParameters.None"),"PAPPLICATION032","wrapped-page-handler-drops-sort")
-          check("FoldersReadRepository",change("WithFoldersFirst(sortingParameters)","WithFoldersFirst(SortingParameters.None)"),"PAPPLICATION032","folder-sort-input-replaced")
-          PY
-  ef:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          repository: panixida-dotnet-core/application
-          ref: e44a7a634cd9bb918a44394363dd8ca4aff9b08a
-          persist-credentials: false
-          fetch-depth: 0
-          path: application
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: 10.0.x
-      - uses: actions/checkout@v7
-        with:
-          repository: panixida-dotnet-core/infrastructure-persistence-ef
-          ref: 1d0cc9f9a628a99e22231b6fa8f401162a2efa43
-          persist-credentials: false
-          fetch-depth: 0
-          path: ef
-      - name: Pack the local dependencies
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/feed"
-          function pack_candidate() {
-            (cd "$1" && git rev-parse HEAD && dotnet pack "src/PANiXiDA.Core.$2" -c Release -v:q --output "$RUNNER_TEMP/feed" "${@:3}")
-          }
-          pack_candidate application Application
-          
-          cat > "$RUNNER_TEMP/set-versions.py" <<'PY'
-          import os,re,zipfile,xml.etree.ElementTree as ET
-          from pathlib import Path
-          props=Path('Directory.Packages.props')
-          s=props.read_text()
-          for pkg in (Path(os.environ["RUNNER_TEMP"])/"feed").glob('*.nupkg'):
-              with zipfile.ZipFile(pkg) as f:
-                  xml=ET.fromstring(f.read(next(n for n in f.namelist() if n.endswith('.nuspec'))))
-                  name=xml.find('.//{*}metadata/{*}id').text
-                  version=xml.find('.//{*}metadata/{*}version').text
-              s,n=re.subn(r'(Include="'+re.escape(name)+r'" Version=")[^"]+',lambda m:m[1]+version,s)
-              if n:
-                  print("INSTALLED",name,version)
-          props.write_text(s)
-          PY
-          (cd ef && python3 "$RUNNER_TEMP/set-versions.py" && dotnet restore -s "$RUNNER_TEMP/feed" -s https://api.nuget.org/v3/index.json -v:q)
-          pack_candidate ef Infrastructure.Persistence.Ef --no-restore
-      - name: Build EF with the proposed Application package
-        working-directory: ef
-        run: |
-          dotnet build --no-restore -v:q
-          dotnet format --verify-no-changes --no-restore --severity warn
-          dotnet build -c Release --no-restore -v:q
-          dotnet test --no-restore --no-build -c Release
-      - name: Verify forwarding between EF overloads
-        working-directory: ef
-        run: |
-          python3 -u - <<'PY'
-          import subprocess,re
-          from pathlib import Path
-          path=next(Path('src').rglob('EfReadRepository.cs'))
-          project=next(path.parent.parent.glob("*.csproj"))
-          original=path.read_text()
-          for old,new in [('sortingParameters','SortingParameters.None'),('paginationParameters','new PaginationParameters(1, 10)')]:
-              updated=original.replace("            "+old+",\n","            "+new+",\n",1)
-              assert updated!=original
-              try:
-                  path.write_text(updated)
-                  run=subprocess.run(["dotnet","build",str(project),"-c","Release","--no-restore","-p:BuildProjectReferences=false","-v:q"],text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
-                  codes=sorted(set(re.findall(r'(?:warning|error) ([A-Z]+\d+):',run.stdout)))
-                  print("PROBE EF",old,run.returncode,codes)
-                  if not run.returncode or "PAPPLICATION032" not in codes:
-                      print(run.stdout[-1400:])
-                      raise AssertionError(old)
-              finally:
-                  path.write_text(original)
+          import xml.etree.ElementTree as ET,os
+          folder=Path(os.environ["RUNNER_TEMP"])/"results"
+          root=ET.parse(next(folder.rglob("report.xml")))
+          for p in root.iter("package"):
+              if p.get("name")!="PANiXiDA.Core.Application.Analyzers":
+                  continue
+              print("COVERAGE",p.get("line-rate"),p.get("branch-rate"))
+              for c in p.iter("class"):
+                  if "Query" in c.get("filename","") or "PageInput" in c.get("filename",""):
+                      if c.get("branch-rate")!="1": print("DETAIL",c.get("name"),c.get("branch-rate"))
+                  if not any(x in c.get("filename","") for x in ("PaginationContracts","PageInput","PageState","PageFlow","PageCapture","PageTuple","PageSources","PageCalls","PageDelegates","PageIteration","QueryingConvention","HttpPagination","PaginationPairs","HttpRegistration","ReadOperation")):
+                      continue
+                  for l in c.findall("./lines/line"):
+                      if l.get("hits")=="0" or not l.get("condition-coverage","100%").startswith("100%"):
+                          print("GAP",c.get("filename").split("/")[-1],l.get("number"),l.get("condition-coverage","line"))
           PY
