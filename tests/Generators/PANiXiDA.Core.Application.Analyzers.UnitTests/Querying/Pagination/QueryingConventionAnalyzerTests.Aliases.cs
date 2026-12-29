@@ -39,6 +39,29 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
 
+    [Theory(DisplayName = "A query factory inherits valid members of a supplied query")]
+    [InlineData("", "Copy(query)", 0)]
+    [InlineData("query.SortingParameters = SortingParameters.None;", "Copy(query)", 1)]
+    [InlineData("", "Load(() => query)", 2)]
+    public async Task Analyze_WhenAFactoryTakesAQuery_ChecksTheCurrentMembers(string update, string expression, int count)
+    {
+        var diagnostics = await AnalyzeAsync(MutableSource + $$"""
+            public abstract class Mapper
+            {
+                public abstract Mutable Copy(Mutable query);
+                public abstract Mutable Load(Func<Mutable> source);
+                public PageQuery Map(Mutable query)
+                {
+                    {{update}}
+                    var request = {{expression}};
+                    return new PageQuery(request.PaginationParameters, request.SortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
     [Theory(DisplayName = "Restoring a conditional receiver only proves that receiver valid")]
     [InlineData("first", "", 1)]
     [InlineData("request", "", 0)]
