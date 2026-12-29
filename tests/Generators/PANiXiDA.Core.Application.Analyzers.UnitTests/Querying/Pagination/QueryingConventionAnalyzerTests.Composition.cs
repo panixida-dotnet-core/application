@@ -329,6 +329,8 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("OrderBy(x => x, System.Collections.Generic.Comparer<int>.Create((a, b) => a.CompareTo(b)))", 1)]
     [InlineData("OrderBy(x => x, System.Collections.Generic.Comparer<int>.Create((a, b) => 0))", 1)]
     [InlineData("OrderBy(x => x, System.Collections.Generic.Comparer<int>.Create((a, b) => a.CompareTo(a)))", 1)]
+    [InlineData("OrderBy(x => x, System.Collections.Generic.Comparer<int>.Create((a, b) => b.CompareTo(b)))", 1)]
+    [InlineData("OrderBy(x => x, System.Collections.Generic.Comparer<int>.Create((a, b) => b.CompareTo(0)))", 1)]
     [InlineData("OrderBy(x => x, System.Collections.Generic.Comparer<int>.Create((a, b) => (0).CompareTo(a)))", 1)]
     [InlineData("OrderBy(x => x, System.Collections.Generic.Comparer<int>.Create((a, b) => a.CompareTo(1)))", 1)]
     [InlineData("OrderBy(x => x, System.Collections.Generic.Comparer<int>.Create((a, b) => a.GetHashCode()))", 1)]

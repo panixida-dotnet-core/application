@@ -68,13 +68,20 @@ internal sealed partial class PageCalls
 
         var comparison = calls[0];
         var instance = comparison.Instance as IParameterReferenceOperation;
-        var argument = comparison.Arguments[0].Value as IParameterReferenceOperation;
-        return (instance?.Parameter.Ordinal, argument?.Parameter.Ordinal) switch
+        var argument = comparison.Arguments.Select(value => value.Value).FirstOrDefault() as IParameterReferenceOperation;
+        var parameters = method.Parameters;
+        var symbols = SymbolEqualityComparer.Default;
+        if (symbols.Equals(instance?.Parameter, parameters[0]) && symbols.Equals(argument?.Parameter, parameters[1]))
         {
-            (0, 1) => false,
-            (1, 0) => true,
-            _ => null
-        };
+            return false;
+        }
+
+        if (symbols.Equals(instance?.Parameter, parameters[1]) && symbols.Equals(argument?.Parameter, parameters[0]))
+        {
+            return true;
+        }
+
+        return null;
     }
 
     private static IEnumerable<Group> Partition(Group group, bool? descending, Optional<object?>[] keys)
