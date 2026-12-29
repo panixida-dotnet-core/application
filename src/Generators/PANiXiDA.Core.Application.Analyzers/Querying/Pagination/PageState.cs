@@ -9,7 +9,7 @@ using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
-internal sealed class PageState
+internal sealed partial class PageState
 {
     private static readonly Origins Input = Origins.Empty;
     private readonly Dictionary<ISymbol, Origins> symbols = new(SymbolEqualityComparer.Default);
@@ -43,6 +43,7 @@ internal sealed class PageState
     private PageState(PageState state)
     {
         restored.UnionWith(state.restored);
+        bindings = new Dictionary<ISymbol, Origins>(state.bindings, SymbolEqualityComparer.Default);
         replaced = state.replaced;
         expected = state.expected;
         query = state.query;
@@ -67,6 +68,7 @@ internal sealed class PageState
         restored.IntersectWith(incoming.restored);
         replaced = replaced.Union(incoming.replaced);
         var changed = Merge(symbols, incoming.symbols);
+        changed |= Merge(bindings, incoming.bindings);
         return Merge(captures, incoming.captures) || changed || replaced.Count != previous || restored.Count != valid;
     }
 
@@ -109,6 +111,11 @@ internal sealed class PageState
             case IFlowCaptureOperation capture:
                 Set(captures, capture.Id, CopyValue(capture.Value, Origin(capture.Value)));
                 break;
+            case IIsPatternOperation test:
+                Bind(test.Pattern, Origin(test.Value));
+                break;
+            case ISimpleAssignmentOperation { IsRef: true } assignment when BindReference(assignment):
+                break;
             case ISimpleAssignmentOperation assignment:
                 Write(assignment.Target, Origin(assignment.Value), assignment.IsRef);
                 break;
@@ -117,57 +124,6 @@ internal sealed class PageState
                 break;
             case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
                 Write(argument.Value, null);
-                break;
-        }
-    }
-
-    private void Deconstruct(IOperation target, Origins? value)
-    {
-        if (target is IDeclarationExpressionOperation declaration)
-        {
-            Deconstruct(declaration.Expression, value);
-        }
-        else if (target is ITupleOperation tuple)
-        {
-            for (var index = 0; index < tuple.Elements.Length; index++)
-            {
-                Deconstruct(tuple.Elements[index], PageTuple.Get(value, index));
-            }
-        }
-        else
-        {
-            Write(target, value);
-        }
-    }
-
-    private Origins? CopyValue(IOperation target, Origins? value)
-    {
-        return target.Type is { IsValueType: true } type && PageSources.IsQuery(type, query)
-            ? NewQuery(target, value is not null && IsValid(value))
-            : value;
-    }
-
-    private void Write(IOperation target, Origins? value, bool byReference = false)
-    {
-        if (!byReference)
-        {
-            value = CopyValue(target, value);
-        }
-
-        switch (target)
-        {
-            case IPropertyReferenceOperation property when Request(property) is { } request:
-                UpdateMember(request, value == Input);
-                break;
-            case IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field:
-                var receiver = field.Instance!;
-                Write(receiver, PageTuple.Set(Origin(receiver), PageTuple.Index(field.Field), value));
-                break;
-            case ILocalReferenceOperation local:
-                Set(symbols, local.Local, value);
-                break;
-            case IParameterReferenceOperation input:
-                Set(symbols, input.Parameter, value);
                 break;
         }
     }
@@ -231,7 +187,8 @@ internal sealed class PageState
 
         if (PageSources.IsQuery(contracts.Unwrap(call.TargetMethod.ReturnType), query))
         {
-            return NewQuery(call, call.Arguments.Any(item => SuppliesMember(item.Value)));
+            return NewQuery(call, call.Instance is { } receiver && SuppliesMember(receiver)
+                || call.Arguments.Any(item => SuppliesMember(item.Value)));
         }
 
         return IsInput(call.Instance) || call.Arguments.Any(argument => IsInput(argument.Value)) ? Input : null;
@@ -266,8 +223,8 @@ internal sealed class PageState
             ITupleOperation tuple => PageTuple.Create(tuple.Elements.Select(element => CopyValue(element, Origin(element)))),
             IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field
                 => PageTuple.Get(Origin(field.Instance), PageTuple.Index(field.Field)),
-            ILocalReferenceOperation local => symbols.TryGetValue(local.Local, out var origin) ? origin : null,
-            IParameterReferenceOperation input => symbols.TryGetValue(input.Parameter, out var origin) ? origin : null,
+            ILocalReferenceOperation local => ReadSlot(local.Local),
+            IParameterReferenceOperation input => ReadSlot(input.Parameter),
             IFlowCaptureReferenceOperation capture => captures.TryGetValue(capture.Id, out var origin) ? origin : null,
             IConversionOperation conversion => Origin(conversion.Operand),
             IAwaitOperation awaited => Origin(awaited.Operation),

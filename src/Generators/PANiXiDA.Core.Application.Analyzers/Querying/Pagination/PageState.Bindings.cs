@@ -1,0 +1,143 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+
+using PANiXiDA.Core.Application.Shared;
+
+using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
+
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+
+internal sealed partial class PageState
+{
+    private readonly Dictionary<ISymbol, Origins> bindings = new(SymbolEqualityComparer.Default);
+
+    private void Bind(IPatternOperation pattern, Origins? value)
+    {
+        if (pattern is IDeclarationPatternOperation { DeclaredSymbol: { } local })
+        {
+            Set(symbols, local, value);
+        }
+        else if (pattern is IRecursivePatternOperation recursive)
+        {
+            if (recursive.DeclaredSymbol is { } receiver)
+            {
+                Set(symbols, receiver, value);
+            }
+
+            foreach (var property in recursive.PropertySubpatterns)
+            {
+                var forwarded = ApplicationSymbolFacts.Same(property.Member.Type, expected) && value is not null && IsValid(value);
+                Bind(property.Pattern, forwarded ? Input : null);
+            }
+        }
+    }
+
+    private static ISymbol? Slot(IOperation operation)
+    {
+        return operation switch
+        {
+            ILocalReferenceOperation local => local.Local,
+            IParameterReferenceOperation input => input.Parameter,
+            _ => null
+        };
+    }
+
+    private bool BindReference(ISimpleAssignmentOperation assignment)
+    {
+        if (Slot(assignment.Value) is not { } source)
+        {
+            return false;
+        }
+
+        bindings[Slot(assignment.Target)!] = bindings.TryGetValue(source, out var resolved)
+            ? resolved : Origins.Empty.Add(source);
+        return true;
+    }
+
+    private Origins? ReadSlot(ISymbol symbol)
+    {
+        if (!bindings.TryGetValue(symbol, out var references))
+        {
+            return symbols.TryGetValue(symbol, out var value) ? value : null;
+        }
+
+        var result = Origins.Empty;
+        foreach (var storage in references.OfType<ISymbol>())
+        {
+            if (!symbols.TryGetValue(storage, out var value))
+            {
+                return null;
+            }
+
+            result = result.Union(value);
+        }
+
+        return result;
+    }
+
+    private void WriteSlot(ISymbol symbol, Origins? value)
+    {
+        if (bindings.TryGetValue(symbol, out var references))
+        {
+            foreach (var storage in references.OfType<ISymbol>())
+            {
+                Set(symbols, storage, value);
+            }
+        }
+        else
+        {
+            Set(symbols, symbol, value);
+        }
+    }
+
+    private void Deconstruct(IOperation target, Origins? value)
+    {
+        if (target is IDeclarationExpressionOperation declaration)
+        {
+            Deconstruct(declaration.Expression, value);
+        }
+        else if (target is ITupleOperation tuple)
+        {
+            for (var index = 0; index < tuple.Elements.Length; index++)
+            {
+                Deconstruct(tuple.Elements[index], PageTuple.Get(value, index));
+            }
+        }
+        else
+        {
+            Write(target, value);
+        }
+    }
+
+    private Origins? CopyValue(IOperation target, Origins? value)
+    {
+        return target.Type is { IsValueType: true } type && PageSources.IsQuery(type, query)
+            ? NewQuery(target, value is not null && IsValid(value))
+            : value;
+    }
+
+    private void Write(IOperation target, Origins? value, bool byReference = false)
+    {
+        if (!byReference)
+        {
+            value = CopyValue(target, value);
+        }
+
+        switch (target)
+        {
+            case IPropertyReferenceOperation property when Request(property) is { } request:
+                UpdateMember(request, value == Input);
+                break;
+            case IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field:
+                var receiver = field.Instance!;
+                Write(receiver, PageTuple.Set(Origin(receiver), PageTuple.Index(field.Field), value));
+                break;
+            case ILocalReferenceOperation local:
+                WriteSlot(local.Local, value);
+                break;
+            case IParameterReferenceOperation input:
+                WriteSlot(input.Parameter, value);
+                break;
+        }
+    }
+}

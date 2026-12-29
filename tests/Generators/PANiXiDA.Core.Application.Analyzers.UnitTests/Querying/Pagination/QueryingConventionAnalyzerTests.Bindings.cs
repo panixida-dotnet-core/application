@@ -1,0 +1,81 @@
+namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Querying;
+
+public sealed partial class QueryingConventionAnalyzerTests
+{
+    [Theory(DisplayName = "Ref locals read and update the referenced storage")]
+    [InlineData("ref var sort = ref sortingParameters; sort = SortingParameters.None;", "sortingParameters", 1)]
+    [InlineData("ref var sort = ref sortingParameters; sortingParameters = SortingParameters.None;", "sort", 1)]
+    [InlineData("ref var sort = ref sortingParameters; ref var next = ref sort; next = SortingParameters.None;", "sortingParameters", 1)]
+    [InlineData("ref var sort = ref sortingParameters; sort = sort.WithDefault(SortingParameters.None);", "sort", 0)]
+    [InlineData("var copy = sortingParameters; ref var sort = ref copy; sort = SortingParameters.None;", "copy", 1)]
+    [InlineData("var copy = sortingParameters; ref var sort = ref copy; sort = ref sortingParameters; sort = SortingParameters.None;", "copy", 0)]
+    [InlineData("var values = new[] { SortingParameters.None }; ref var sort = ref values[0];", "sort", 1)]
+    public async Task Analyze_WhenRefLocalsAreUpdated_TracksStorage(string statement, string sort, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    {{statement}}
+                    return new PageQuery(paginationParameters, {{sort}});
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Pattern variables retain query identity and individual paging members")]
+    [InlineData("query", "{ SortingParameters: var sort }", "query.PaginationParameters, sort", 0)]
+    [InlineData("query", "{ SortingParameters: var sort }", "query.PaginationParameters, SortingParameters.None", 1)]
+    [InlineData("query", "{ PaginationParameters: var page, SortingParameters: var sort }", "page, sort", 0)]
+    [InlineData("query", "not null", "query.PaginationParameters, query.SortingParameters", 0)]
+    [InlineData("query", "{ } request", "request.PaginationParameters, request.SortingParameters", 0)]
+    [InlineData("other", "{ SortingParameters: var sort }", "query.PaginationParameters, sort", 1)]
+    public async Task Analyze_WhenPatternsBindInputs_FollowsTheMatchedMember(string input, string pattern, string values, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper(PageQuery other)
+            {
+                public PageQuery Map(PageQuery query)
+                {
+                    if ({{input}} is {{pattern}})
+                    {
+                        return new PageQuery({{values}});
+                    }
+
+                    return query;
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "An instance factory takes the receiver's current paging values")]
+    [InlineData("", 0)]
+    [InlineData("query.SortingParameters = SortingParameters.None;", 1)]
+    public async Task Analyze_WhenUsingAnInstanceFactory_TracksTheReceiver(string update, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mutable : IQuery<Result<PaginationResult<int>>>
+            {
+                public PaginationParameters PaginationParameters { get; set; } = new(1, 10);
+                public SortingParameters SortingParameters { get; set; } = SortingParameters.None;
+                public Mutable Copy() => (Mutable)MemberwiseClone();
+            }
+            public class Mapper
+            {
+                public PageQuery Map(Mutable query)
+                {
+                    {{update}}
+                    var copy = query.Copy();
+                    return new PageQuery(copy.PaginationParameters, copy.SortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+}
