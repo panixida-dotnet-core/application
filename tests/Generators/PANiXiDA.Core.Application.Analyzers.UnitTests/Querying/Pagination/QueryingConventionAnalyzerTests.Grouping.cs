@@ -44,6 +44,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("input.GroupBy(selector).First().First()", 0)]
     [InlineData("input.GroupBy(x => 0, (key, items) => items.First()).Last()", 0)]
     [InlineData("new { Key = SortingParameters.None }.Key", 1)]
+    [InlineData("new System.Collections.Generic.KeyValuePair<SortingParameters, int>(SortingParameters.None, 0).Key", 1)]
     public async Task Analyze_WhenProjectingAGroup_RetainsGroupedValues(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
