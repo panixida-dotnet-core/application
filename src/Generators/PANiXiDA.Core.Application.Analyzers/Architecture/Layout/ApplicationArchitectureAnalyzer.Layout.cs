@@ -21,7 +21,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
         private const string MatchingFileSuffix = " and file";
 
         private void AnalyzeFeatureLocations(SymbolAnalysisContext context, INamedTypeSymbol type, Location location,
-            string[]? folders, string? requestRole, bool isReadModel)
+            string[]? folders, string? requestRole)
         {
             if (requestRole is not null)
             {
@@ -29,12 +29,6 @@ public sealed partial class ApplicationArchitectureAnalyzer
                     candidate => ApplicationLayout.IsUseCase(candidate, requestRole),
                     requestRole == ApplicationSymbols.QuerySuffix ? ApplicationLayout.QueryUseCasePath : ApplicationLayout.CommandUseCasePath,
                     requireFile: false);
-            }
-
-            if (isReadModel)
-            {
-                AnalyzeFeatureLocation(context, type, location, folders, ApplicationLayout.IsReadModel,
-                    ApplicationLayout.ReadModelPath, requireFile: true);
             }
 
             var support = GetSupportTypeFolders(type);
@@ -50,15 +44,21 @@ public sealed partial class ApplicationArchitectureAnalyzer
         private void AnalyzeFeatureLocation(SymbolAnalysisContext context, INamedTypeSymbol type, Location location,
             string[]? folders, Func<string[]?, bool> matches, string expected, bool requireFile)
         {
-            var tree = location.SourceTree!;
             if (!matches(folders) || (requireFile && !_layout.HasMatchingFile(type)))
             {
-                var targetNamespace = !requireFile || ApplicationFilePaths.FileName(tree) == type.Name
-                    ? _layout.NamespaceFromFile(tree, matches)
-                    : null;
-                ReportFix(context, ApplicationRules.FeatureLayout, location, null, targetNamespace, type,
-                    expected, requireFile ? MatchingFileSuffix : string.Empty);
+                ReportFeatureLocation(context, type, location, matches, expected, requireFile);
             }
+        }
+
+        private void ReportFeatureLocation(SymbolAnalysisContext context, INamedTypeSymbol type, Location location,
+            Func<string[]?, bool> matches, string expected, bool requireFile)
+        {
+            var tree = location.SourceTree!;
+            var targetNamespace = type.DeclaringSyntaxReferences.Length == 1 && (!requireFile || ApplicationFilePaths.FileName(tree) == type.Name)
+                ? _layout.NamespaceFromFile(tree, matches)
+                : null;
+            ReportFix(context, ApplicationRules.FeatureLayout, location, null, targetNamespace, type,
+                expected, requireFile ? MatchingFileSuffix : string.Empty);
         }
 
         private string[] GetSupportTypeFolders(INamedTypeSymbol type)
