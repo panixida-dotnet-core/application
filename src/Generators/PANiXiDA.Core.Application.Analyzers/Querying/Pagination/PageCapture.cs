@@ -6,12 +6,13 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed class PageCapture(IMethodSymbol function, CancellationToken cancellationToken)
 {
+    private PageState? declared;
     private PageState? captured;
 
     internal PageState AtReferences(ControlFlowGraph graph, PageState initial)
     {
         new PageFlow(graph).Traverse(initial, Visit);
-        return captured ?? initial;
+        return captured ?? declared ?? initial;
     }
 
     private bool Visit(BasicBlock block, PageState state)
@@ -32,25 +33,38 @@ internal sealed class PageCapture(IMethodSymbol function, CancellationToken canc
             Track(child, state);
         }
 
-        var target = operation switch
+        if (operation is IFlowAnonymousFunctionOperation or IMethodReferenceOperation && state.References(operation, function))
         {
-            IFlowAnonymousFunctionOperation lambda => lambda.Symbol,
-            IInvocationOperation invocation => invocation.TargetMethod,
-            IMethodReferenceOperation reference => reference.Method,
-            _ => null
-        };
-        if (SymbolEqualityComparer.Default.Equals(target, function))
+            declared = Collect(declared, state);
+        }
+
+        if (IsExecution(operation, state))
         {
-            if (captured is null)
-            {
-                captured = state.Capture();
-            }
-            else
-            {
-                captured.Merge(state);
-            }
+            captured = Collect(captured, state);
         }
 
         state.Track(operation);
+    }
+
+    private bool IsExecution(IOperation operation, PageState state)
+    {
+        return operation switch
+        {
+            IInvocationOperation invocation => SymbolEqualityComparer.Default.Equals(invocation.TargetMethod, function)
+                || state.References(invocation.Instance, function),
+            IArgumentOperation argument => state.References(argument.Value, function),
+            _ => false
+        };
+    }
+
+    private static PageState Collect(PageState? previous, PageState state)
+    {
+        if (previous is null)
+        {
+            return state.Capture();
+        }
+
+        previous.Merge(state);
+        return previous;
     }
 }

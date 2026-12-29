@@ -117,6 +117,9 @@ public sealed partial class QueryingConventionAnalyzerTests
     [Theory(DisplayName = "Only an overwrite of the forwarded member invalidates a mutable request and its aliases")]
     [InlineData("query.Search = query.Search.Trim();", 0)]
     [InlineData("request.SortingParameters = SortingParameters.None;", 1)]
+    [InlineData("var saved = query.SortingParameters; request.SortingParameters = SortingParameters.None; query.SortingParameters = saved;", 0)]
+    [InlineData("var saved = query.SortingParameters; query.SortingParameters = SortingParameters.None; request.SortingParameters = saved;", 0)]
+    [InlineData("var saved = query.SortingParameters; if (query.Search.Length > 0) query.SortingParameters = SortingParameters.None;", 1)]
     [InlineData("query.SortingParameters = query.SortingParameters.WithDefault(SortingParameters.None);", 0)]
     [InlineData("query.PaginationParameters = new(1, 10);", 1)]
     public async Task Analyze_WhenQueryMembersAreAssigned_TracksOnlyTheMatchingInput(string statement, int count)

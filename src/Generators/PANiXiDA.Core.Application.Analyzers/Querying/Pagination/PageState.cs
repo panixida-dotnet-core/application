@@ -14,6 +14,7 @@ internal sealed class PageState
     private static readonly Origins Input = Origins.Empty;
     private readonly Dictionary<ISymbol, Origins> symbols = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<CaptureId, Origins> captures = [];
+    private Origins replaced = Origins.Empty;
     private readonly ITypeSymbol expected;
     private readonly INamedTypeSymbol? query;
 
@@ -38,6 +39,7 @@ internal sealed class PageState
 
     private PageState(PageState state)
     {
+        replaced = state.replaced;
         expected = state.expected;
         query = state.query;
         symbols = new Dictionary<ISymbol, Origins>(state.symbols, SymbolEqualityComparer.Default);
@@ -55,8 +57,10 @@ internal sealed class PageState
 
     internal bool Merge(PageState incoming)
     {
+        var previous = replaced.Count;
+        replaced = replaced.Union(incoming.replaced);
         var changed = Merge(symbols, incoming.symbols);
-        return Merge(captures, incoming.captures) || changed;
+        return Merge(captures, incoming.captures) || changed || replaced.Count != previous;
     }
 
     private static bool Merge<TKey>(Dictionary<TKey, Origins> current, Dictionary<TKey, Origins> incoming) where TKey : notnull
@@ -139,9 +143,8 @@ internal sealed class PageState
     {
         switch (target)
         {
-            case IPropertyReferenceOperation property when Request(property) is { } request && value != Input:
-                Invalidate(symbols, request);
-                Invalidate(captures, request);
+            case IPropertyReferenceOperation property when Request(property) is { } request:
+                replaced = value == Input ? replaced.Except(request) : replaced.Union(request);
                 break;
             case ILocalReferenceOperation local:
                 Set(symbols, local.Local, value);
@@ -149,14 +152,6 @@ internal sealed class PageState
             case IParameterReferenceOperation input:
                 Set(symbols, input.Parameter, value);
                 break;
-        }
-    }
-
-    private static void Invalidate<TKey>(Dictionary<TKey, Origins> sources, Origins request) where TKey : notnull
-    {
-        foreach (var pair in sources.Where(pair => pair.Value.Overlaps(request)).ToArray())
-        {
-            sources.Remove(pair.Key);
         }
     }
 
@@ -185,9 +180,15 @@ internal sealed class PageState
             && creation.Arguments.Any(item => ApplicationSymbolFacts.Same(item.Value.Type, expected) && IsInput(item.Value));
     }
 
-    private static Origins? Clone(Origins? source, WithExpressionSyntax copy)
+    internal bool References(IOperation? value, IMethodSymbol method)
     {
-        if (source is null)
+        return Origin(value) is { } origins && origins.OfType<IMethodSymbol>()
+            .Any(target => SymbolEqualityComparer.Default.Equals(target, method));
+    }
+
+    private Origins? Clone(Origins? source, WithExpressionSyntax copy)
+    {
+        if (source is null || replaced.Overlaps(source))
         {
             return null;
         }
@@ -210,7 +211,10 @@ internal sealed class PageState
             IConversionOperation conversion => Origin(conversion.Operand),
             IAwaitOperation awaited => Origin(awaited.Operation),
             IObjectCreationOperation creation when IsForwardedQuery(creation) => Origins.Empty.Add(creation),
-            IPropertyReferenceOperation property when Request(property) is not null => Input,
+            IPropertyReferenceOperation property when Request(property) is { } request && !replaced.Overlaps(request) => Input,
+            IDelegateCreationOperation creation => Origin(creation.Target),
+            IFlowAnonymousFunctionOperation function => Origins.Empty.Add(function.Symbol),
+            IMethodReferenceOperation reference => Origins.Empty.Add(reference.Method),
             IInvocationOperation { Syntax: WithExpressionSyntax copy } clone => Clone(Origin(clone.Instance), copy),
             IInvocationOperation call when IsInput(call.Instance) || call.Arguments.Any(argument => IsInput(argument.Value)) => Input,
             _ => null

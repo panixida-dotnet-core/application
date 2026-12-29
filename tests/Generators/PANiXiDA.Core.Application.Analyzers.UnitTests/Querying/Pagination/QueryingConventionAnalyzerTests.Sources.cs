@@ -45,6 +45,31 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
 
+    [Theory(DisplayName = "A stored delegate reads captured variables at invocation")]
+    [InlineData("sortingParameters = SortingParameters.None; return create();", 1)]
+    [InlineData("var callback = create; sortingParameters = SortingParameters.None; return callback();", 1)]
+    [InlineData("var saved = sortingParameters; sortingParameters = SortingParameters.None; sortingParameters = saved; return create();", 0)]
+    [InlineData("var result = create(); sortingParameters = SortingParameters.None; return result;", 0)]
+    [InlineData("_ = create(); sortingParameters = SortingParameters.None; return create();", 1)]
+    [InlineData("sortingParameters = SortingParameters.None; return Invoke(create);", 1)]
+    [InlineData("return create();", 0)]
+    public async Task Analyze_WhenInvokingAStoredDelegate_UsesReachableValues(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public static PageQuery Invoke(Func<PageQuery> callback) => callback();
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    Func<PageQuery> create = () => new PageQuery(paginationParameters, sortingParameters);
+                    {{statement}}
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
     [Theory(DisplayName = "Closures must forward outer query inputs unless the function is static")]
     [InlineData("query.SortingParameters", 0)]
     [InlineData("SortingParameters.None", 2)]
