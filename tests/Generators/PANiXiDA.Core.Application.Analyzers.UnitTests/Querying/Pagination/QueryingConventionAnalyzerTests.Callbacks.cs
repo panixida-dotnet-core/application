@@ -289,4 +289,27 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Paging calls inside a predicate observe iterator writes before the predicate runs")]
+    [InlineData("", 0)]
+    [InlineData("sortingParameters = SortingParameters.None;", 1)]
+    public async Task Analyze_WhenAPredicateForwardsInputs_UsesTheStateAtEnumeration(string update, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public bool Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<int> Values() { {{update}} yield return 0; }
+                    return Values().Any(value =>
+                    {
+                        _ = new PageQuery(paginationParameters, sortingParameters);
+                        return true;
+                    });
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
