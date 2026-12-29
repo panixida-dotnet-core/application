@@ -88,4 +88,60 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Closure results retain the origin of the returned value at each call site")]
+    [InlineData("SortingParameters Sort() => sortingParameters;", "Sort()", 0)]
+    [InlineData("SortingParameters Sort() => SortingParameters.None;", "Sort()", 1)]
+    [InlineData("SortingParameters Sort(SortingParameters input) => SortingParameters.None;", "Sort(sortingParameters)", 1)]
+    [InlineData("Func<SortingParameters> sort = () => sortingParameters;", "sort()", 0)]
+    [InlineData("SortingParameters Sort() { if (flag) return sortingParameters; return SortingParameters.None; }", "Sort()", 1)]
+    [InlineData("SortingParameters Sort() => sortingParameters; var first = Sort(); sortingParameters = SortingParameters.None;", "first", 0)]
+    [InlineData("SortingParameters Sort() => sortingParameters; var first = Sort(); sortingParameters = SortingParameters.None;", "Sort()", 1)]
+    [InlineData("PageQuery Get() => new PageQuery(paginationParameters, sortingParameters);", "Get().SortingParameters", 0)]
+    [InlineData("SortingParameters Sort() { try { return sortingParameters; } finally { sortingParameters = SortingParameters.None; } }", "Sort()", 0)]
+    public async Task Analyze_WhenReturningCapturedValues_TracksFunctionResults(string statement, string sort, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    {{statement}}
+                    return new PageQuery(paginationParameters, {{sort}});
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "A caller observes the captured values that reach its exception handler")]
+    [InlineData("sortingParameters = SortingParameters.None; throw new Exception();", 1)]
+    [InlineData("sortingParameters = SortingParameters.None; Work(); sortingParameters = saved;", 1)]
+    [InlineData("Work(); sortingParameters = SortingParameters.None;", 0)]
+    [InlineData("try { throw new Exception(); } finally { sortingParameters = SortingParameters.None; }", 1)]
+    [InlineData("try { sortingParameters = SortingParameters.None; throw new Exception(); } finally { sortingParameters = saved; }", 0)]
+    [InlineData("try { sortingParameters = SortingParameters.None; Work(); } catch { sortingParameters = saved; }", 0)]
+    [InlineData("try { Work(); } catch (InvalidOperationException) { sortingParameters = SortingParameters.None; throw; }", 1)]
+    [InlineData("try { Work(); } finally { if (flag) sortingParameters = SortingParameters.None; }", 1)]
+    [InlineData("void Reset() { sortingParameters = SortingParameters.None; throw new Exception(); } Reset();", 1)]
+    public async Task Analyze_WhenAClosureThrows_PropagatesExceptionalWrites(string body, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                static void Work() { }
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var saved = sortingParameters;
+                    void Change() { {{body}} }
+                    try { Change(); }
+                    catch { return new PageQuery(paginationParameters, sortingParameters); }
+                    return null!;
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

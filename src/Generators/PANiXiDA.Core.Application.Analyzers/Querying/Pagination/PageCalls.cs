@@ -9,17 +9,16 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
     private readonly HashSet<IMethodSymbol> active = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<IMethodSymbol, ControlFlowGraph> functions = new(SymbolEqualityComparer.Default);
 
-    internal void Apply(IInvocationOperation call, PageState state)
+    internal bool Apply(IInvocationOperation call, PageState state)
     {
         if (call.TargetMethod.MethodKind is not (MethodKind.LocalFunction or MethodKind.DelegateInvoke))
         {
-            return;
+            return false;
         }
 
         PageState? result = null;
-        foreach (var method in state.Targets(call))
+        foreach (var function in state.Targets(call).Select(method => method.OriginalDefinition))
         {
-            var function = method.OriginalDefinition;
             var exit = Run(function, call, state);
             if (result is null)
             {
@@ -31,10 +30,13 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
             }
         }
 
-        if (result is not null)
+        if (result is null)
         {
-            state.Resume(result);
+            return false;
         }
+
+        state.Complete(call, result);
+        return true;
     }
 
     private PageState Run(IMethodSymbol function, IInvocationOperation call, PageState state)
@@ -52,7 +54,10 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
 
         if (!functions.TryGetValue(function, out var body) || !active.Add(function))
         {
-            return state.Copy();
+            state.RecordException(state);
+            var fallback = state.Copy();
+            fallback.Return(call, call);
+            return fallback;
         }
 
         PageState? exit = null;
@@ -64,13 +69,18 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
                 Track(operation, current);
             }
 
+            if (block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.Return })
+            {
+                current.Return(call, block.BranchValue!);
+            }
+
             if (block.Kind == BasicBlockKind.Exit)
             {
                 exit = current;
             }
 
             return true;
-        });
+        }, state);
 
         active.Remove(function);
         return exit ?? state.Copy();

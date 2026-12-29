@@ -1,10 +1,39 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
+using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
+
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageState
 {
+    private readonly Dictionary<IInvocationOperation, Origins?> results = [];
+
+    internal void RecordException(PageState state)
+    {
+        if (Exceptional is null)
+        {
+            Exceptional = Copy();
+            Exceptional.Resume(state);
+        }
+        else
+        {
+            Exceptional.Merge(state);
+        }
+    }
+
+    internal void Return(IInvocationOperation call, IOperation value)
+    {
+        Set(symbols, call.TargetMethod, StoreValue(value));
+    }
+
+    internal void Complete(IInvocationOperation call, PageState result)
+    {
+        results[call] = result.ReadSlot(call.TargetMethod);
+        result.symbols.Remove(call.TargetMethod);
+        Resume(result);
+    }
+
     internal IEnumerable<IMethodSymbol> Targets(IInvocationOperation call)
     {
         if (call.TargetMethod.MethodKind == MethodKind.DelegateInvoke)
@@ -18,6 +47,7 @@ internal sealed partial class PageState
     internal PageState Enter(IMethodSymbol function, IInvocationOperation call)
     {
         var state = Capture();
+        state.symbols.Remove(call.TargetMethod);
         foreach (var argument in call.Arguments)
         {
             var parameter = function.Parameters[argument.Parameter!.Ordinal];
@@ -27,7 +57,7 @@ internal sealed partial class PageState
         return state;
     }
 
-    internal void Resume(PageState result)
+    private void Resume(PageState result)
     {
         symbols.Clear();
         foreach (var pair in result.symbols)

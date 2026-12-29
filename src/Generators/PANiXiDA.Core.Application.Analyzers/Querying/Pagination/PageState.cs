@@ -101,18 +101,9 @@ internal sealed partial class PageState
                 break;
             case IInvocationOperation or IObjectCreationOperation or IPropertyReferenceOperation or IAwaitOperation
                 or IArrayElementReferenceOperation or IThrowOperation:
-                if (Exceptional is null)
+                if (operation is not IInvocationOperation invocation || !calls.Apply(invocation, this))
                 {
-                    Exceptional = Copy();
-                }
-                else
-                {
-                    Exceptional.Merge(this);
-                }
-
-                if (operation is IInvocationOperation invocation)
-                {
-                    calls.Apply(invocation, this);
+                    RecordException(this);
                 }
 
                 break;
@@ -182,6 +173,11 @@ internal sealed partial class PageState
 
     private Origins? Invoke(IInvocationOperation call)
     {
+        if (results.TryGetValue(call, out var resultValue))
+        {
+            return resultValue;
+        }
+
         if (contracts.IsFromResult(call.TargetMethod) || contracts.IsSuccess(call.TargetMethod))
         {
             return StoreValue(call.Arguments[0].Value);

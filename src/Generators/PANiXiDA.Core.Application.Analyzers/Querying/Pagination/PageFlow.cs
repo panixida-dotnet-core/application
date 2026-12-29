@@ -11,7 +11,7 @@ internal sealed class PageFlow(ControlFlowGraph graph)
         .Where(edge => graph.Blocks[edge.Handler.FirstBlockOrdinal].IsReachable)
         .ToLookup(edge => edge.From, edge => edge.Handler);
 
-    internal bool Traverse(PageState initial, Func<BasicBlock, PageState, bool> visit)
+    internal bool Traverse(PageState initial, Func<BasicBlock, PageState, bool> visit, PageState? caller = null)
     {
         var entry = GetStep(graph.Blocks[0], null);
         var pending = new Queue<Step>();
@@ -25,6 +25,16 @@ internal sealed class PageFlow(ControlFlowGraph graph)
             if (!visit(current.Block, state))
             {
                 return false;
+            }
+
+            if (current.Block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow })
+            {
+                state.RecordException(state);
+            }
+
+            if (caller is not null)
+            {
+                PropagateExceptions(current, state, caller);
             }
 
             foreach (var (next, incoming) in Successors(current, state))
@@ -42,6 +52,27 @@ internal sealed class PageFlow(ControlFlowGraph graph)
         }
 
         return true;
+    }
+
+    private void PropagateExceptions(Step current, PageState state, PageState caller)
+    {
+        var block = current.Block;
+        if (handlers[block.Ordinal].Any(handler => handler.Kind == ControlFlowRegionKind.Finally
+            || handler.ExceptionType?.SpecialType == Microsoft.CodeAnalysis.SpecialType.System_Object))
+        {
+            return;
+        }
+
+        if (state.Exceptional is { } exceptional)
+        {
+            caller.RecordException(exceptional);
+        }
+
+        if (current.Continuation is null && block.EnclosingRegion.Kind == ControlFlowRegionKind.Finally
+            && block.FallThroughSuccessor!.Semantics == ControlFlowBranchSemantics.StructuredExceptionHandling)
+        {
+            caller.RecordException(state);
+        }
     }
 
     private Step GetStep(BasicBlock block, Step? continuation, (Step Source, ControlFlowRegion Handler)? filter = null)
