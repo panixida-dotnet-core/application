@@ -93,7 +93,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("var request = query; query = other;", "request.PaginationParameters", "request.SortingParameters", 0)]
     public async Task Analyze_WhenAnInputChanges_ChecksWritesBeforeUse(string statement, string page, string sort, int count)
     {
-        var diagnostics = await AnalyzeAsync(PageSource + $"""
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
             public class Mapper(PageQuery other)
             {
                 public PageQuery Map(PageQuery query, PaginationParameters paginationParameters, SortingParameters sortingParameters)
