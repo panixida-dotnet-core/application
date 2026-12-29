@@ -211,6 +211,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("Take(1).Skip(1).ToArray()", 0)]
     [InlineData("Skip(1).First(value => value == 1)", 1)]
     [InlineData("All(value => value == 0)", 1)]
+    [InlineData("All(value => flag)", 1)]
     [InlineData("All(value => false)", 0)]
     [InlineData("Take(1).Where(value => value == 1).ToArray()", 0)]
     [InlineData("Where(value => value == 1).Take(1).ToArray()", 1)]
