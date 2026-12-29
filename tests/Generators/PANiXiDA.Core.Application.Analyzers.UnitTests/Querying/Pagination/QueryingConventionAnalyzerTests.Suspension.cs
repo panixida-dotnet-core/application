@@ -117,4 +117,32 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Nongeneric task adapters retain pending work only for recognized task types")]
+    [InlineData("Task", "await Reset().ConfigureAwait(false);", 1)]
+    [InlineData("ValueTask", "await Reset().ConfigureAwait(false);", 1)]
+    [InlineData("ValueTask", "await Reset().AsTask().ConfigureAwait(false);", 1)]
+    [InlineData("Task", "_ = Reset();", 0)]
+    public async Task Analyze_WhenUsingAsyncAdapters_PreservesTheContinuation(string task, string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                private readonly TaskCompletionSource<bool> gate = new();
+                private Task ConfigureAwait(bool enabled) => gate.Task;
+                public async Task<PageQuery> Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    async {{task}} Reset()
+                    {
+                        await ConfigureAwait(false);
+                        sortingParameters = SortingParameters.None;
+                    }
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
