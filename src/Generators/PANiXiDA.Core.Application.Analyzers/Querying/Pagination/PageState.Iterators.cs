@@ -24,7 +24,8 @@ internal sealed partial class PageState
         [
             nameof(Enumerable.ToArray), nameof(Enumerable.ToList), nameof(Enumerable.ToDictionary), "ToHashSet",
             nameof(Enumerable.Count), nameof(Enumerable.LongCount), nameof(Enumerable.Last), nameof(Enumerable.LastOrDefault),
-            nameof(Enumerable.Single), nameof(Enumerable.SingleOrDefault)
+            nameof(Enumerable.Single), nameof(Enumerable.SingleOrDefault), nameof(Enumerable.Sum), nameof(Enumerable.Average),
+            nameof(Enumerable.Min), nameof(Enumerable.Max), nameof(Enumerable.Aggregate)
         ];
     private readonly Dictionary<(IInvocationOperation Source, ISymbol Slot), Origins> frames = [];
 
@@ -261,7 +262,27 @@ internal sealed partial class PageState
             return [new Iterator(call.TargetMethod, call, call, 0, (argument.Value, allocationContext))];
         }
 
-        return Sources(argument.Value, call);
+        var sources = Sources(argument.Value, call).ToArray();
+        if (sources.Length != 0 || !PageIteration.Combines(call) || EmptySource(argument.Value))
+        {
+            return sources;
+        }
+
+        return [UnknownSource(call, argument.Value, true), UnknownSource(call, argument.Value, false)];
+    }
+
+    private static bool EmptySource(IOperation value)
+    {
+        return value is IInvocationOperation call && (call.TargetMethod.Name == nameof(Enumerable.Empty)
+            || call.TargetMethod.Name == nameof(Enumerable.Take) && PageIteration.Bound(call) <= 0);
+    }
+
+    private Iterator UnknownSource(IInvocationOperation call, IOperation argument, bool empty)
+    {
+        object context = (allocationContext, empty);
+        var site = (argument, context);
+        arrays[site] = tuples.Create(empty ? [] : [null]);
+        return new Iterator(call.TargetMethod, call, call, 0, site);
     }
 
     private IEnumerable<Iterator> Sources(IOperation? source, IInvocationOperation call)

@@ -28,6 +28,13 @@ internal sealed partial class PageState
             : [];
         foreach (var site in sites)
         {
+            if (call.TargetMethod.Name is nameof(List<>.RemoveAll) or nameof(List<>.ForEach))
+            {
+                var kept = calls.VisitList(call, this, [.. ArrayItems(site)]);
+                arrays[site] = sites.Length == 1 ? tuples.Create(kept) : MergeContents(arrays[site], kept);
+                continue;
+            }
+
             var values = tuples.Elements(arrays[site]).ToList();
             var length = values.Count;
             if (!Mutate(values, call, range))
@@ -97,7 +104,6 @@ internal sealed partial class PageState
                 values.RemoveAt(position);
                 break;
             case nameof(List<>.Remove):
-            case nameof(List<>.RemoveAll):
             case nameof(List<>.RemoveRange):
             case nameof(List<>.RemoveAt):
             case nameof(List<>.InsertRange):

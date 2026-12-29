@@ -201,4 +201,29 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Unknown concatenation operands may contribute elements to either end")]
+    [InlineData("known.Concat(external).Last()", 1)]
+    [InlineData("known.Concat(external).First()", 0)]
+    [InlineData("external.Concat(known).First()", 1)]
+    [InlineData("external.Concat(known).Last()", 0)]
+    [InlineData("known.Concat(external.Take(0)).Last()", 0)]
+    [InlineData("known.Concat(external.Take(count)).Last()", 1)]
+    [InlineData("known.Concat(Enumerable.Empty<SortingParameters>()).Last()", 0)]
+    public async Task Analyze_WhenConcatenatingExternalSources_KeepsPossibleUnknownElements(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, SortingParameters[] external, int count)
+                {
+                    var known = new[] { sortingParameters };
+                    sortingParameters = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

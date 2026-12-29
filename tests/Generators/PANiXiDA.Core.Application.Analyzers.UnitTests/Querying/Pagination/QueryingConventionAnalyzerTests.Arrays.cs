@@ -221,4 +221,29 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "An escaped buffered iterator retains the storage from the creating call")]
+    [InlineData("var e = Open(sortingParameters); e.MoveNext(); sortingParameters = e.Current;", 0)]
+    [InlineData("var e = Open(SortingParameters.None); e.MoveNext(); sortingParameters = e.Current;", 1)]
+    public async Task Analyze_WhenReturningACursor_ReadsItsOriginalBuffer(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerator<SortingParameters> Open(SortingParameters first)
+                    {
+                        var started = new[] { first, sortingParameters }.Reverse().GetEnumerator();
+                        started.MoveNext();
+                        return started;
+                    }
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

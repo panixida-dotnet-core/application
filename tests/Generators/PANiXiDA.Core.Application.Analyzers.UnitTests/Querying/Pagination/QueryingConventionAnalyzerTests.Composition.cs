@@ -453,4 +453,39 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Aggregate terminals consume input and invoke accumulator and result callbacks in order")]
+    [InlineData("_ = Values().Sum();", 1)]
+    [InlineData("_ = Values().Average();", 1)]
+    [InlineData("_ = Values().Min();", 1)]
+    [InlineData("_ = Values().Max();", 1)]
+    [InlineData("_ = Values().Aggregate((x, y) => x + y);", 1)]
+    [InlineData("_ = Values().Take(1).Aggregate((x, y) => { sortingParameters = SortingParameters.None; return x; });", 0)]
+    [InlineData("_ = Values().Take(1).Aggregate(0, (x, y) => { sortingParameters = SortingParameters.None; return x; });", 1)]
+    [InlineData("_ = Values().Take(1).Aggregate(0, (x, y) => x, x => { sortingParameters = SortingParameters.None; return x; });", 1)]
+    [InlineData("_ = Values().Take(1).Sum(x => { sortingParameters = SortingParameters.None; return x; });", 1)]
+    [InlineData("sortingParameters = Values().Aggregate(input, (x, y) => x);", 0)]
+    [InlineData("sortingParameters = new[] { input, SortingParameters.None }.Aggregate((x, y) => y);", 1)]
+    public async Task Analyze_WhenReducingAnIterator_TracksTerminalEffects(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<int> Values()
+                    {
+                        yield return 0;
+                        sortingParameters = SortingParameters.None;
+                        yield return 1;
+                    }
+                    var input = sortingParameters;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

@@ -27,6 +27,12 @@ internal sealed partial class PageCalls
         var step = steps[0];
         var call = step.Cursor;
         var state = caller.Copy();
+        if (call.TargetMethod.Name == nameof(Enumerable.Aggregate))
+        {
+            Aggregate(steps, state, caller);
+            return state;
+        }
+
         var fallback = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "defaultValue");
         var selected = caller.Element(fallback?.Value);
         var hasSelection = call.TargetMethod.Name == nameof(Enumerable.LastOrDefault);

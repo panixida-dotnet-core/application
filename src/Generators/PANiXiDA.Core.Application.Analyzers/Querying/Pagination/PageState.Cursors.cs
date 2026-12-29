@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
+using Allocation = (Microsoft.CodeAnalysis.IOperation Site, object? Context);
 using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 using Positions = System.Collections.Generic.Dictionary<(Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Key), int>;
@@ -31,9 +32,10 @@ internal sealed partial class PageState
 
     internal void Buffer(PageIteration step, IReadOnlyList<Element> elements, IEnumerable<PageIteration> consumed)
     {
+        Allocation allocation = step.Buffer is null ? step.ArraySource!.Value : (step.Cursor, allocationContext);
         if (step.Buffer is not null)
         {
-            arrays[(step.Cursor, allocationContext)] = tuples.Create(elements.Select(element => element.Value));
+            arrays[allocation] = tuples.Create(elements.Select(element => element.Value));
         }
 
         foreach (var input in consumed)
@@ -42,7 +44,7 @@ internal sealed partial class PageState
         }
 
         var items = elements.Select((element, index) => (object)(index, element.Item));
-        cursors[(step.Cursor, step.Order)] = Origins.Empty.Union(items).Add((PageIteration.Buffered, 0)).Add(elements.Count);
+        cursors[(step.Cursor, step.Order)] = Origins.Empty.Union(items).Add(allocation).Add((PageIteration.Buffered, 0)).Add(elements.Count);
     }
 
     internal bool Exhausted(PageIteration step) => cursors[(step.Cursor, step.Order)].IsEmpty;
@@ -53,7 +55,7 @@ internal sealed partial class PageState
         var frame = cursors[key];
         var count = frame.OfType<int>().Min();
         var items = frame.OfType<(int Index, IOperation? Item)>().ToArray();
-        var next = Origins.Empty.Union(items.Cast<object>()).Add(count);
+        var next = frame.Except(frame.OfType<(int, int)>().Cast<object>());
         element = default;
         if (offset >= count || step.Consumption == PageConsumption.Dispose)
         {
@@ -61,9 +63,10 @@ internal sealed partial class PageState
             return false;
         }
 
-        var allocation = step.Buffer is null ? step.ArraySource!.Value : ((IOperation)step.Cursor, allocationContext);
+        var allocations = frame.OfType<Allocation>().ToArray();
         var original = items.First(pair => pair.Index == offset).Item;
-        element = (CurrentItem(allocation, offset, original), tuples.Get(arrays[allocation], offset));
+        var value = MergeValues(allocations.Select(allocation => tuples.Get(arrays[allocation], offset)));
+        element = (CurrentItem(allocations[0], offset, original), value);
         cursors[key] = next.Add((PageIteration.Buffered, offset + 1));
         return true;
     }

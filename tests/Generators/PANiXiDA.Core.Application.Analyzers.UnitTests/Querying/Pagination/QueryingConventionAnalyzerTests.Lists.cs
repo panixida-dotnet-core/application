@@ -120,4 +120,29 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Tracked lists evaluate callbacks and preserve elements that are retained")]
+    [InlineData("values.RemoveAll(x => { sortingParameters = SortingParameters.None; return false; });", 1)]
+    [InlineData("values.RemoveAll(x => true); values.ForEach(x => sortingParameters = SortingParameters.None);", 0)]
+    [InlineData("values.ForEach(x => sortingParameters = SortingParameters.None);", 1)]
+    [InlineData("values.RemoveAll(x => false); sortingParameters = values.First();", 0)]
+    [InlineData("values.Add(SortingParameters.None); values.RemoveAll(predicate); sortingParameters = values.First();", 1)]
+    [InlineData("var other = new[] { input }.ToList(); var alias = flag ? values : other; alias.RemoveAll(x => false); sortingParameters = values.First();", 0)]
+    public async Task Analyze_WhenRemovingListItems_ExecutesThePredicate(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag, Predicate<SortingParameters> predicate)
+                {
+                    var values = new[] { sortingParameters }.ToList();
+                    var input = sortingParameters;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
