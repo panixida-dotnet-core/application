@@ -542,6 +542,7 @@ public sealed partial class QueryingConventionAnalyzerTests
 
     [Theory(DisplayName = "Ordering elements without a key selector controls downstream short circuits")]
     [InlineData("new[] { 1, 0 }.Order()", 0)]
+    [InlineData("new[] { 1 }.Select(selector).Order()", 1)]
     [InlineData("new[] { 0, 1 }.OrderDescending()", 1)]
     [InlineData("new[] { 1, 0 }.OrderDescending(System.Collections.Generic.Comparer<int>.Create((a, b) => b.CompareTo(a)))", 0)]
     [InlineData("new[] { 0, 1 }.Order().ThenByDescending(x => x)", 0)]
@@ -550,7 +551,7 @@ public sealed partial class QueryingConventionAnalyzerTests
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
             public class Mapper
             {
-                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, Func<int, int> selector)
                 {
                     {{statement}}
                         .TakeWhile(x => x != 0)

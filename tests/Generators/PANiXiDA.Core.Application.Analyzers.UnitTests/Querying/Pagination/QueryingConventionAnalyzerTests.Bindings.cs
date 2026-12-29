@@ -263,6 +263,6 @@ public sealed partial class QueryingConventionAnalyzerTests
             }
             """);
 
-        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+        diagnostics.Select(item => item.Id).Order().ShouldBe(Enumerable.Repeat(Forwarding, count).Prepend(MethodSorting));
     }
 }
