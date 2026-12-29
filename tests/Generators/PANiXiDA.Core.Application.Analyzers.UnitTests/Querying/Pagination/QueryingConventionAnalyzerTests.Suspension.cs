@@ -398,4 +398,32 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Async local calls receive the completion state of the evaluated arguments")]
+    [InlineData("_ = Reset(Task.CompletedTask);", 1)]
+    [InlineData("var ready = Task.CompletedTask; _ = Reset(ready);", 1)]
+    [InlineData("_ = Reset(gate.Task);", 0)]
+    [InlineData("var ready = Task.CompletedTask; _ = Reset(ready); sortingParameters = SortingParameters.None; _ = Reset(gate.Task);", 1)]
+    [InlineData("async Task Change(ValueTask<int> wait) { await wait; sortingParameters = SortingParameters.None; } _ = Change(new ValueTask<int>(1));", 1)]
+    public async Task Analyze_WhenPassingACompletedTask_ExecutesTheSynchronousPrefix(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    async Task Reset(Task wait)
+                    {
+                        await wait;
+                        sortingParameters = SortingParameters.None;
+                    }
+                    var gate = new TaskCompletionSource<bool>();
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

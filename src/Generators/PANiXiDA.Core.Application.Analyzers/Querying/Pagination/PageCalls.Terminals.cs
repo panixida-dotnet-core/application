@@ -47,7 +47,7 @@ internal sealed partial class PageCalls
                 break;
             }
 
-            if (bounded || step.ShortCircuit && (match is null || state.MaySkip))
+            if (MayStop(step, bounded, match, state))
             {
                 state.Select(call, selected);
                 Collect(ref possible, state.Copy());
@@ -65,6 +65,11 @@ internal sealed partial class PageCalls
 
         Collect(ref possible, state);
         return possible!;
+    }
+
+    private static bool MayStop(PageIteration step, bool bounded, bool? match, PageState state)
+    {
+        return bounded || step.ShortCircuit && (match is null || state.MaySkip);
     }
 
     private bool? TestTerminal(PageIteration step, PageState state, IOperation? item)

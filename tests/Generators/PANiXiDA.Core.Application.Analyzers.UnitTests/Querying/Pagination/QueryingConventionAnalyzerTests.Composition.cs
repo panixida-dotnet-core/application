@@ -319,4 +319,38 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Known comparer direction changes ordering before a short-circuiting downstream callback")]
+    [InlineData("OrderBy(x => x, reverse)", 0)]
+    [InlineData("OrderByDescending(x => x, reverse)", 1)]
+    [InlineData("OrderBy(x => 0).ThenBy(x => x, reverse)", 0)]
+    [InlineData("OrderBy(x => x, System.Collections.Generic.Comparer<int>.Default)", 1)]
+    [InlineData("OrderBy(x => x, null)", 1)]
+    [InlineData("OrderBy(x => x, System.Collections.Generic.Comparer<int>.Create((a, b) => a.CompareTo(b)))", 1)]
+    [InlineData("OrderBy(x => x, System.Collections.Generic.Comparer<int>.Create((a, b) => 0))", 1)]
+    [InlineData("OrderBy(x => x, System.Collections.Generic.Comparer<int>.Create((a, b) => a.CompareTo(a)))", 1)]
+    [InlineData("OrderBy(x => x, System.Collections.Generic.Comparer<int>.Create((a, b) => (0).CompareTo(a)))", 1)]
+    [InlineData("OrderBy(x => x, System.Collections.Generic.Comparer<int>.Create((a, b) => a.CompareTo(1)))", 1)]
+    [InlineData("OrderBy(x => x, System.Collections.Generic.Comparer<int>.Create((a, b) => a.GetHashCode()))", 1)]
+    [InlineData("OrderBy(x => x, System.Collections.Generic.Comparer<int>.Create(CompareInts))", 1)]
+    [InlineData("OrderBy(x => x, comparer)", 1)]
+    [InlineData("OrderBy(x => x, System.Collections.Generic.Comparer<int>.Create(compare))", 1)]
+    public async Task Analyze_WhenSupplyingAnOrderComparer_PreservesItsDirection(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                private static int CompareInts(int left, int right) => left.CompareTo(right);
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, System.Collections.Generic.IComparer<int> comparer, Comparison<int> compare)
+                {
+                    var values = new[] { 0, 1 };
+                    var reverse = System.Collections.Generic.Comparer<int>.Create((a, b) => b.CompareTo(a));
+                    _ = values.{{statement}}.TakeWhile(x => x != 1).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

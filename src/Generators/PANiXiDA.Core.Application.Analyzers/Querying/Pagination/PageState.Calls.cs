@@ -143,6 +143,15 @@ internal sealed partial class PageState
         foreach (var argument in call.Arguments)
         {
             var parameter = function.Parameters[argument.Parameter!.Ordinal];
+            if (completedArguments.Contains(argument))
+            {
+                state.completedTasks.Add(parameter);
+            }
+            else
+            {
+                state.completedTasks.Remove(parameter);
+            }
+
             if (parameter.RefKind == RefKind.None || !state.BindStorage(parameter, argument.Value, this))
             {
                 Set(state.symbols, parameter, state.CopyValue(parameter.Type, parameter, Origin(argument.Value)));

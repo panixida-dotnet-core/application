@@ -120,6 +120,9 @@ internal sealed partial class PageState
                 when CreateCursor(cursor):
                 RecordException(this);
                 break;
+            case IInvocationOperation mutation when UpdateList(mutation):
+                RecordException(this);
+                break;
             case IInvocationOperation invocation:
                 if (!calls.Apply(invocation, this))
                 {
@@ -139,6 +142,11 @@ internal sealed partial class PageState
                 break;
             case IArgumentOperation { Parameter.RefKind: RefKind.None } argument:
                 results[argument.Value] = StoreValue(argument.Value);
+                if (Completed(argument.Value))
+                {
+                    completedArguments.Add(argument);
+                }
+
                 break;
             case IAwaitOperation awaited:
                 calls.Await(awaited, awaited.Operation, this);
@@ -220,6 +228,11 @@ internal sealed partial class PageState
 
     private Origins? Invoke(IInvocationOperation call, Origins? receiver = null)
     {
+        if (call.TargetMethod.Name == nameof(Comparer<int>.Create) && call.TargetMethod.ContainingType.MetadataName == typeof(Comparer<>).Name)
+        {
+            return Origin(call.Arguments[0].Value);
+        }
+
         if (contracts.IsWhenAll(call.TargetMethod))
         {
             return ArrayContents(Origin(call.Arguments[0].Value));
@@ -326,6 +339,8 @@ internal sealed partial class PageState
             IParameterReferenceOperation input => ReadSlot(input.Parameter),
             IFlowCaptureReferenceOperation capture => captures.TryGetValue(capture.Id, out var origin) ? origin : null,
             IConversionOperation conversion => StoreValue(conversion.Operand),
+            IObjectCreationOperation creation when IsList((INamedTypeSymbol)creation.Type!)
+                => Allocate(creation, creation.Arguments.SelectMany(argument => Items(argument.Value))),
             IObjectCreationOperation creation when contracts.IsAwaitable(creation.Type!) && creation.Arguments.Length == 1
                 => StoreValue(creation.Arguments[0].Value),
             IObjectCreationOperation creation when PageSources.IsQuery(creation.Type!, query)

@@ -11,6 +11,7 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageState
 {
+    private readonly HashSet<IArgumentOperation> completedArguments = [];
     private readonly HashSet<IInvocationOperation> completedCalls = [];
     private bool pendingWork;
     internal bool ReturnsCompletedTask { get; set; }

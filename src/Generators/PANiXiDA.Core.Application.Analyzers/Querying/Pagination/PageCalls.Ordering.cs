@@ -22,21 +22,70 @@ internal sealed partial class PageCalls
         {
             var keys = Keys(level, state, elements);
             var descending = level.Call.TargetMethod.Name is nameof(Enumerable.OrderByDescending) or nameof(Enumerable.ThenByDescending);
-            groups = [.. groups.SelectMany(group => Partition(group, descending, keys))];
+            var reverse = ReverseComparison(level.Call, state);
+            groups = [.. groups.SelectMany(group => Partition(group, descending ^ reverse, keys))];
         }
 
         return groups.SelectMany(group => Results(group, elements, stage));
     }
 
-    private static IEnumerable<Group> Partition(Group group, bool descending, Optional<object?>[] keys)
+    private bool? ReverseComparison(IInvocationOperation call, PageState state)
     {
-        if (group.Uncertain || group.Indices.Any(index => !keys[index].HasValue))
+        var comparer = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "comparer")?.Value;
+        if (comparer is null || comparer.ConstantValue is { HasValue: true, Value: null })
+        {
+            return false;
+        }
+
+        while (comparer is IConversionOperation conversion)
+        {
+            comparer = conversion.Operand;
+        }
+
+        if (comparer is IPropertyReferenceOperation { Property.Name: nameof(Comparer<int>.Default) } property
+            && property.Property.ContainingType.MetadataName == typeof(Comparer<>).Name)
+        {
+            return false;
+        }
+
+        var targets = PageDelegates.Targets(state.Element(comparer)).SelectMany(list => list).ToArray();
+        return targets.Length == 1 ? ReverseComparison(targets[0].Method) : null;
+    }
+
+    private bool? ReverseComparison(IMethodSymbol method)
+    {
+        EnsureIndex();
+        if (!functions.TryGetValue(method, out var body))
+        {
+            return null;
+        }
+
+        var calls = body.Blocks.Select(block => block.BranchValue).OfType<IInvocationOperation>().ToArray();
+        if (calls.Length != 1 || calls[0].TargetMethod.Name != nameof(IComparable.CompareTo))
+        {
+            return null;
+        }
+
+        var comparison = calls[0];
+        var instance = comparison.Instance as IParameterReferenceOperation;
+        var argument = comparison.Arguments[0].Value as IParameterReferenceOperation;
+        return (instance?.Parameter.Ordinal, argument?.Parameter.Ordinal) switch
+        {
+            (0, 1) => false,
+            (1, 0) => true,
+            _ => null
+        };
+    }
+
+    private static IEnumerable<Group> Partition(Group group, bool? descending, Optional<object?>[] keys)
+    {
+        if (descending is null || group.Uncertain || group.Indices.Any(index => !keys[index].HasValue))
         {
             return [(group.Indices, true)];
         }
 
         var buckets = group.Indices.GroupBy(index => keys[index].Value);
-        var ordered = descending ? buckets.OrderByDescending(bucket => bucket.Key) : buckets.OrderBy(bucket => bucket.Key);
+        var ordered = descending.Value ? buckets.OrderByDescending(bucket => bucket.Key) : buckets.OrderBy(bucket => bucket.Key);
         return ordered.Select(bucket => (bucket.ToArray(), false));
     }
 
