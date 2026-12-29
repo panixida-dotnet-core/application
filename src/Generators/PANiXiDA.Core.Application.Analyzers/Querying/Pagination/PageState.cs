@@ -47,6 +47,7 @@ internal sealed partial class PageState
         tuples = state.tuples;
         frames = new(state.frames);
         arrays = new(state.arrays);
+        changedSlots = state.changedSlots;
         cursors = new(state.cursors);
         restored.UnionWith(state.restored);
         bindings = new Dictionary<ISymbol, Origins>(state.bindings, SymbolEqualityComparer.Default);
@@ -78,6 +79,8 @@ internal sealed partial class PageState
         restored.IntersectWith(incoming.restored);
         replaced = replaced.Union(incoming.replaced);
         var changed = completed != completedTasks.Count;
+        changed |= !incoming.changedSlots.IsSubsetOf(changedSlots);
+        changedSlots = changedSlots.Union(incoming.changedSlots);
         changed |= Merge(symbols, incoming.symbols);
         changed |= Merge(bindings, incoming.bindings);
         changed |= MergeFrames(incoming);

@@ -192,4 +192,43 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Explicit SelectMany cursors publish inner elements one at a time")]
+    [InlineData("var e = query.GetEnumerator(); e.MoveNext();", 1)]
+    [InlineData("var e = query.GetEnumerator(); e.MoveNext(); e.MoveNext();", 0)]
+    [InlineData("var e = query.GetEnumerator(); e.MoveNext(); e.MoveNext(); sortingParameters = e.Current;", 0)]
+    [InlineData("using var e = query.GetEnumerator(); e.MoveNext(); sortingParameters = e.Current;", 1)]
+    [InlineData("var e = query.Where(x => false).GetEnumerator(); e.MoveNext();", 0)]
+    [InlineData("var e = query.TakeWhile(x => false).GetEnumerator(); e.MoveNext();", 1)]
+    [InlineData("var e = query.Skip(1).GetEnumerator(); e.MoveNext();", 0)]
+    [InlineData("var e = Outer().SelectMany(x => Inner(), (x, y) => y).GetEnumerator(); e.MoveNext(); sortingParameters = e.Current;", 1)]
+    [InlineData("var e = Outer().SelectMany(x => new[] { sortingParameters }).GetEnumerator(); e.MoveNext(); sortingParameters = e.Current;", 0)]
+    [InlineData("var e = query.GetEnumerator(); e.MoveNext(); e.MoveNext(); e.MoveNext();", 0)]
+    [InlineData("var pending = Outer(); pending = Outer().SelectMany(x => pending); var e = pending.GetEnumerator(); e.MoveNext();", 0)]
+    [InlineData("System.Collections.Generic.IEnumerable<int> Repeat() { while (true) yield return 0; } var e = Repeat().SelectMany(x => Enumerable.Empty<int>()).GetEnumerator(); e.MoveNext();", 0)]
+    public async Task Analyze_WhenAdvancingANestedSequence_ResumesItsInnerCursor(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<int> Outer() { yield return 0; }
+                    System.Collections.Generic.IEnumerable<SortingParameters> Inner()
+                    {
+                        var saved = sortingParameters;
+                        sortingParameters = SortingParameters.None;
+                        yield return sortingParameters;
+                        sortingParameters = saved;
+                        yield return saved;
+                    }
+                    var query = Outer().SelectMany(x => Inner());
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

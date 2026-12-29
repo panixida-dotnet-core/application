@@ -64,6 +64,12 @@ internal sealed partial class PageState
 
     internal Origins? Element(IOperation? element) => Origin(element);
 
+    internal IOperation? ExternalProjection(IMethodSymbol selector, IInvocationOperation call, IOperation? item)
+    {
+        return call.TargetMethod.Name == nameof(Enumerable.Select)
+            && PANiXiDA.Core.Application.Shared.ApplicationSymbolFacts.Same(selector.ReturnType, expected) ? item : null;
+    }
+
     internal IOperation? Projection(IInvocationOperation call, IMethodSymbol selector, IOperation expression, IOperation? item)
     {
         var projected = results[call];
@@ -179,6 +185,7 @@ internal sealed partial class PageState
             symbols.Add(pair.Key, pair.Value);
         }
 
+        changedSlots = result.changedSlots;
         replaced = result.replaced;
         restored.Clear();
         restored.UnionWith(result.restored);

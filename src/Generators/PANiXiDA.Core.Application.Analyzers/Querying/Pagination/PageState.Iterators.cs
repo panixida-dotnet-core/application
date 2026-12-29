@@ -76,21 +76,27 @@ internal sealed partial class PageState
 
     internal bool CreateCursor(IInvocationOperation call)
     {
-        var instances = Origins.Empty;
-        foreach (var (method, factory, _, order, pipeline) in Sources(call.Instance, call))
-        {
-            instances = instances.Add(new Iterator(method, factory, call, order, pipeline));
-            cursors[(call, order)] = Origins.Empty.Add((0, 0));
-        }
-
+        var instances = StartCursor(call, call.Instance);
         if (instances.IsEmpty)
         {
             return false;
         }
 
-        cursors[(call, StageCounters)] = Origins.Empty;
         results[call] = instances;
         return true;
+    }
+
+    private Origins StartCursor(IInvocationOperation call, IOperation? receiver)
+    {
+        var instances = Origins.Empty;
+        foreach (var (method, factory, _, order, pipeline) in Sources(receiver, call))
+        {
+            instances = instances.Add(new Iterator(method, factory, call, order, pipeline));
+            cursors[(call, order)] = Origins.Empty.Add((0, 0));
+        }
+
+        cursors[(call, StageCounters)] = Origins.Empty;
+        return instances;
     }
 
     private static bool HasCursor(Origins? source) => (source ?? Origins.Empty).OfType<Iterator>().Any();
@@ -132,12 +138,9 @@ internal sealed partial class PageState
         if (disposing || method.Name is nameof(System.Collections.IEnumerator.MoveNext) or "MoveNextAsync")
         {
             var consumption = disposing ? PageConsumption.Dispose : PageConsumption.Advance;
-            foreach (var (function, factory, cursor, order, pipeline) in Iterators(call.Instance))
+            foreach (var step in CursorSteps(Iterators(call.Instance), consumption))
             {
-                foreach (var (block, offset) in cursors[(cursor, order)].OfType<(int, int)>())
-                {
-                    yield return new PageIteration(function, factory, cursor, (block, offset), consumption, (order, true, null), pipeline);
-                }
+                yield return step;
             }
         }
         else if (method.ContainingType.ToDisplayString() == typeof(Enumerable).FullName)
@@ -147,6 +150,39 @@ internal sealed partial class PageState
                 yield return step;
             }
         }
+    }
+
+    private IEnumerable<PageIteration> CursorSteps(IEnumerable<Iterator> instances, PageConsumption consumption)
+    {
+        foreach (var (function, factory, cursor, order, pipeline) in instances)
+        {
+            foreach (var (block, offset) in cursors[(cursor, order)].OfType<(int, int)>())
+            {
+                yield return new PageIteration(function, factory, cursor, (block, offset), consumption, (order, true, null), pipeline);
+            }
+        }
+    }
+
+    private const int Inner = -2;
+
+    internal void StartInner(IInvocationOperation stage, Origins? outer)
+    {
+        cursors[(stage, Inner)] = StartCursor(stage, stage).Union(tuples.Create([outer]));
+    }
+
+    internal PageIteration[] InnerSteps(IInvocationOperation stage, PageConsumption consumption, out Origins? outer)
+    {
+        cursors.TryGetValue((stage, Inner), out var sources);
+        outer = tuples.Get(sources, 0);
+        return [.. CursorSteps((sources ?? Origins.Empty).OfType<Iterator>(), consumption).OrderBy(step => step.Order)];
+    }
+
+    internal void CloseInner(IInvocationOperation stage) => cursors.Remove((stage, Inner));
+
+    internal PageIteration OuterStep(PageIteration step, object? pipeline)
+    {
+        var position = cursors[(step.Cursor, step.Order)].OfType<(int, int)>().First();
+        return new PageIteration(step.Method, step.Factory, step.Cursor, position, step.Consumption, (step.Order, true, null), pipeline);
     }
 
     private IEnumerable<PageIteration> EnumerateSource(IInvocationOperation call)

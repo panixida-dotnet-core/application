@@ -55,7 +55,8 @@ internal sealed partial class PageState
         }
 
         var allocation = step.Buffer is null ? step.ArraySource! : step.Cursor;
-        element = (items.First(pair => pair.Index == offset).Item, tuples.Get(arrays[allocation], offset));
+        var original = items.First(pair => pair.Index == offset).Item;
+        element = (CurrentItem(allocation, offset, original), tuples.Get(arrays[allocation], offset));
         cursors[key] = next.Add((PageIteration.Buffered, offset + 1));
         return true;
     }

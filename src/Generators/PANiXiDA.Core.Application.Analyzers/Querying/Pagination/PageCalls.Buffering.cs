@@ -13,6 +13,13 @@ internal sealed partial class PageCalls
     private PageState MoveCursor(IInvocationOperation call, PageIteration step, PageState state, PageIteration[] steps,
         List<(PageIteration Step, ImmutableHashSet<object>? Value)> elements)
     {
+        var flatten = step.Stages.Reverse().TakeWhile(stage => !PageIteration.Buffers(stage.Call))
+            .FirstOrDefault(stage => stage.Call.TargetMethod.Name == nameof(Enumerable.SelectMany));
+        if (flatten.Call is not null)
+        {
+            return Flatten(call, step, flatten, state.Copy(), elements);
+        }
+
         if (step.Block == 0 && Limited(step, state.CursorCounts(step)))
         {
             return state.Copy();
@@ -204,39 +211,5 @@ internal sealed partial class PageCalls
         var last = step.Stages.Last(stage => PageIteration.Buffers(stage.Call));
         state.Buffer(step, [.. Compose(inputs, state, last.Call)]);
         return ReadBuffer(step, state, elements);
-    }
-
-    private List<Element> Order(Stage stage, IEnumerable<Stage> secondary, PageState state, List<Element> elements)
-    {
-        if (stage.Predicate is null)
-        {
-            elements.Reverse();
-            return elements;
-        }
-
-        var indices = Enumerable.Range(0, elements.Count);
-        var keys = Keys(stage, state, elements);
-        var ordered = stage.Call.TargetMethod.Name == nameof(Enumerable.OrderByDescending)
-            ? indices.OrderByDescending(index => keys[index])
-            : indices.OrderBy(index => keys[index]);
-        foreach (var next in secondary)
-        {
-            var tieBreakers = Keys(next, state, elements);
-            ordered = next.Call.TargetMethod.Name == nameof(Enumerable.ThenByDescending)
-                ? ordered.ThenByDescending(index => tieBreakers[index])
-                : ordered.ThenBy(index => tieBreakers[index]);
-        }
-
-        return [.. ordered.Select(index => elements[index])];
-    }
-
-    private object?[] Keys(Stage stage, PageState state, List<Element> elements)
-    {
-        return elements.Select(element =>
-        {
-            var expression = Callback(stage.Predicate!, stage.Call, state, Restore(state, element));
-            var key = expression is IParameterReferenceOperation ? element.Item : expression;
-            return key?.ConstantValue.Value;
-        }).ToArray();
     }
 }

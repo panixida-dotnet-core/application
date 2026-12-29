@@ -160,7 +160,7 @@ internal sealed partial class PageCalls
         EnsureIndex();
         if (!functions.TryGetValue(predicate, out var body))
         {
-            return null;
+            return state.ExternalProjection(predicate, call, element.Item);
         }
 
         var initial = state.Capture();

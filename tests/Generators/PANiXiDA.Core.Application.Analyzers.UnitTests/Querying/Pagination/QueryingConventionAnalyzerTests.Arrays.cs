@@ -172,4 +172,27 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "A write invalidates old literal values before evaluating filters")]
+    [InlineData("_ = values.Concat(Reset()).First(value => value == 0);", 0)]
+    [InlineData("values[0] = 1; _ = values.Concat(Reset()).First(value => value == 0);", 1)]
+    [InlineData("values[index] = 1; _ = values.Concat(Reset()).First(value => value == 0);", 1)]
+    [InlineData("if (index == 0) values[0] = 1; _ = values.Concat(Reset()).First(value => value == 0);", 1)]
+    public async Task Analyze_WhenFilteringAnOverwrittenElement_DiscardsStaleConstants(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int index)
+                {
+                    System.Collections.Generic.IEnumerable<int> Reset() { sortingParameters = SortingParameters.None; yield return 0; }
+                    var values = new[] { 0 };
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

@@ -1,0 +1,85 @@
+using Microsoft.CodeAnalysis.Operations;
+
+using Current = (PANiXiDA.Core.Application.Analyzers.Querying.Pagination.PageIteration Step, System.Collections.Immutable.ImmutableHashSet<object>? Value);
+using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
+using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int Count, object? Previous);
+
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+
+internal sealed partial class PageCalls
+{
+    private PageState Flatten(IInvocationOperation call, PageIteration step, Stage stage, PageState state, List<Current> elements)
+    {
+        if (!expanding.Add(stage.Call))
+        {
+            return state;
+        }
+
+        try
+        {
+            return AdvanceInner(call, step, stage, state, elements);
+        }
+        finally
+        {
+            expanding.Remove(stage.Call);
+        }
+    }
+
+    private PageState AdvanceInner(IInvocationOperation call, PageIteration step, Stage stage, PageState state, List<Current> elements)
+    {
+        var visited = new HashSet<(int Block, int Offset)>();
+        var remaining = step.Stages.SkipWhile(part => part.Call != stage.Call).Skip(1).ToArray();
+        var counts = state.CursorCounts(step);
+        var selector = state.Selectors(stage.Call).Skip(1).FirstOrDefault();
+        while (true)
+        {
+            var inner = state.InnerSteps(stage.Call, step.Consumption, out var outer);
+            var next = MoveInner(call, state, inner);
+            if (next is { } selected)
+            {
+                var element = selector is null ? selected : Combine(stage, selector, state, (stage.Call, outer), selected);
+                var item = Restore(state, element);
+                var accepted = Filter(remaining, state, ref item, counts, out var exhausted);
+                state.SaveCounts(step, counts);
+                if (accepted != false)
+                {
+                    elements.Add((step, state.Element(item)));
+                    return state;
+                }
+
+                if (exhausted)
+                {
+                    return state;
+                }
+
+                continue;
+            }
+
+            state.CloseInner(stage.Call);
+            var source = state.OuterStep(step, stage.Previous);
+            if (!visited.Add((source.Block, source.Offset)) || MoveInner(call, state, [source]) is not { } input)
+            {
+                return state;
+            }
+
+            Callback(stage.Predicate!, stage.Call, state, Restore(state, input));
+            state.StartInner(stage.Call, input.Value);
+        }
+    }
+
+    private Element? MoveInner(IInvocationOperation call, PageState state, PageIteration[] steps)
+    {
+        var elements = new List<Current>();
+        foreach (var step in steps)
+        {
+            var next = MoveCursor(call, step, state, steps, elements);
+            state.Resume(next);
+            if (elements.Count > 0)
+            {
+                return (next.Yielded?.Value ?? step.Cursor, elements[0].Value);
+            }
+        }
+
+        return null;
+    }
+}

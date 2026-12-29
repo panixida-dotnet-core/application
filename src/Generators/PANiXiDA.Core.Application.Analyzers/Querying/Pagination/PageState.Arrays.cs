@@ -8,6 +8,7 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 internal sealed partial class PageState
 {
     private readonly Dictionary<IOperation, Origins> arrays = [];
+    private Origins changedSlots = Origins.Empty;
 
     private const int MaximumTrackedLength = 4096;
 
@@ -101,7 +102,13 @@ internal sealed partial class PageState
             _ => []
         };
 
-        return tuples.Elements(arrays[site]).Select((value, index) => (index < items.Length ? items[index] : (IOperation?)site, value));
+        return PageTuple.Indices(arrays[site]).Select(index =>
+            (CurrentItem(site, index, index < items.Length ? items[index] : site), tuples.Get(arrays[site], index)));
+    }
+
+    private IOperation? CurrentItem(IOperation site, int index, IOperation? original)
+    {
+        return changedSlots.Contains((site, (int?)index)) || changedSlots.Contains((site, (int?)null)) ? site : original;
     }
 
     private Origins ArraySlots(IArrayElementReferenceOperation element)
@@ -124,6 +131,7 @@ internal sealed partial class PageState
     {
         foreach (var (site, index) in targets.OfType<(IOperation, int?)>())
         {
+            changedSlots = changedSlots.Add((site, index));
             var previous = arrays[site];
             if (index is int position)
             {

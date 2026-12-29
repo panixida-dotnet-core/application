@@ -46,7 +46,12 @@ internal sealed class PageTuple
 
     internal IEnumerable<Origins?> Elements(Origins? tuple)
     {
-        return Items(tuple).Select(item => item.Index).Distinct().OrderBy(index => index).Select(index => Get(tuple, index));
+        return Indices(tuple).Select(index => Get(tuple, index));
+    }
+
+    internal static IEnumerable<int> Indices(Origins? tuple)
+    {
+        return Items(tuple).Select(item => item.Index).Distinct().OrderBy(index => index);
     }
 
     internal static bool IsTuple(Origins? value) => Items(value).Any();

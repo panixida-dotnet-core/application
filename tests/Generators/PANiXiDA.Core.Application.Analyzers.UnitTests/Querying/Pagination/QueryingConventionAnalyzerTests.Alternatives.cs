@@ -120,4 +120,31 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Nonlocal helper selectors follow call forwarding and unknown keys merge possible origins")]
+    [InlineData("new[] { sortingParameters }.Select(Normalize).First()", 0)]
+    [InlineData("new[] { SortingParameters.None }.Select(Normalize).First()", 1)]
+    [InlineData("values.OrderBy(value => value == SortingParameters.None ? 0 : 1).First()", 1)]
+    [InlineData("values.OrderBy(value => value == SortingParameters.None ? 0 : 1).ThenBy(value => 0).First()", 1)]
+    [InlineData("values.OrderBy(value => 0).ThenBy(value => value == SortingParameters.None ? 0 : 1).First()", 1)]
+    [InlineData("values.OrderBy(value => (string?)null).First()", 0)]
+    [InlineData("new[] { sortingParameters, sortingParameters }.OrderBy(value => Marker(value)).First()", 0)]
+    public async Task Analyze_WhenSelectingByAnUnknownOrder_PreservesEveryCandidate(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                private static SortingParameters Normalize(SortingParameters sort) => sort;
+                private static int Marker(SortingParameters sort) => sort.GetHashCode();
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var values = new[] { sortingParameters, SortingParameters.None };
+                    var result = {{statement}};
+                    return new PageQuery(paginationParameters, result);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
