@@ -51,6 +51,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
 
     private void Enumerate(IInvocationOperation call, PageState state)
     {
+        var counts = new Dictionary<IInvocationOperation, int>();
         foreach (var group in state.Enumerated(call).GroupBy(step => step.Order).OrderBy(items => items.Key))
         {
             PageState? advanced = null;
@@ -58,7 +59,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
             foreach (var step in group)
             {
                 var result = step.Consumption == PageConsumption.First
-                    ? Consume(step, state, ref found)
+                    ? Consume(step, state, counts, ref found)
                     : Run(step.Method, step.Factory, state, step);
                 Collect(ref advanced, result);
             }
@@ -127,6 +128,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
         IInvocationOperation call, PageIteration? step)
     {
         PageState? exit = null;
+        var asyncPrefix = step is null && function.IsAsync;
         var offset = step?.Offset ?? 0;
         new PageFlow(body, step?.Block ?? 0).Traverse(initial, (block, current) =>
         {
@@ -135,7 +137,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
             offset = 0;
             foreach (var operation in PageInput.Operations(block).SelectMany(Evaluate).Skip(index))
             {
-                if (step is null && function.IsAsync && current.PauseAt(operation, function, call, block, index))
+                if (asyncPrefix && current.PauseAt(operation, function, call, block, index))
                 {
                     Collect(ref exit, current);
                     return true;
@@ -151,19 +153,24 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
                 }
             }
 
-            FinishBlock(block, current, call, step, ref exit);
+            FinishBlock(block, current, call, step, asyncPrefix, ref exit);
 
             return true;
-        }, caller);
+        }, asyncPrefix ? null : caller);
 
         return exit ?? caller.Copy();
     }
 
-    private static void FinishBlock(BasicBlock block, PageState current, IInvocationOperation call, PageIteration? step, ref PageState? exit)
+    private static void FinishBlock(BasicBlock block, PageState current, IInvocationOperation call, PageIteration? step, bool asyncPrefix, ref PageState? exit)
     {
         if (block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.Return })
         {
             current.Return(call, block.BranchValue!);
+        }
+
+        if (asyncPrefix && block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow })
+        {
+            Collect(ref exit, current);
         }
 
         if (block.Kind == BasicBlockKind.Exit)

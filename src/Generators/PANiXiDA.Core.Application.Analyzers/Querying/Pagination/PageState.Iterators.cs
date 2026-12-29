@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
 using Iterator = (Microsoft.CodeAnalysis.IMethodSymbol Method, Microsoft.CodeAnalysis.Operations.IInvocationOperation Factory,
-    Microsoft.CodeAnalysis.Operations.IInvocationOperation Cursor, int Order, int Limit, object? Pipeline);
+    Microsoft.CodeAnalysis.Operations.IInvocationOperation Cursor, int Order, object? Pipeline);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
@@ -59,16 +59,16 @@ internal sealed partial class PageState
 
     internal void Defer(IMethodSymbol method, IInvocationOperation call)
     {
-        symbols[call.TargetMethod] = Origins.Empty.Add(new Iterator(method, call, call, 0, int.MaxValue, null));
+        symbols[call.TargetMethod] = Origins.Empty.Add(new Iterator(method, call, call, 0, null));
         SaveFrame(method, call, 0, 0);
     }
 
     internal bool CreateCursor(IInvocationOperation call)
     {
         var instances = Origins.Empty;
-        foreach (var (method, factory, _, order, limit, pipeline) in Iterators(call.Instance))
+        foreach (var (method, factory, _, order, pipeline) in Iterators(call.Instance))
         {
-            instances = instances.Add(new Iterator(method, factory, call, order, limit, pipeline));
+            instances = instances.Add(new Iterator(method, factory, call, order, pipeline));
             frames[(call, method)] = Origins.Empty.Add((0, 0));
         }
 
@@ -88,7 +88,7 @@ internal sealed partial class PageState
         if (disposing || method.Name is nameof(System.Collections.IEnumerator.MoveNext) or "MoveNextAsync")
         {
             var consumption = disposing ? PageConsumption.Dispose : PageConsumption.Advance;
-            foreach (var (function, factory, cursor, _, _, pipeline) in Iterators(call.Instance))
+            foreach (var (function, factory, cursor, _, pipeline) in Iterators(call.Instance))
             {
                 foreach (var (block, offset) in frames[(cursor, function)].OfType<(int, int)>())
                 {
@@ -115,12 +115,11 @@ internal sealed partial class PageState
         }
 
         var predicate = Predicate(call);
-        foreach (var (function, factory, _, order, limit, pipeline) in Iterators(call.Arguments[0].Value))
+        foreach (var (function, factory, _, order, pipeline) in Iterators(call.Arguments[0].Value))
         {
-            var bounded = first || limit < int.MaxValue || pipeline is not null;
-            var count = first && predicate is null ? 1 : limit;
+            var bounded = first || pipeline is not null;
             yield return new PageIteration(function, factory, call, (0, 0), bounded ? PageConsumption.First : PageConsumption.Complete,
-                (order, count, predicate), pipeline);
+                (order, first, predicate), pipeline);
         }
     }
 
@@ -149,8 +148,8 @@ internal sealed partial class PageState
             {
                 foreach (var source in group.Where(item => seen.Add(item.Factory)))
                 {
-                    var chain = PageIteration.Append(source.Pipeline, call, predicate);
-                    origins = origins.Add(source with { Order = order, Limit = Math.Min(limit, source.Limit), Pipeline = chain });
+                    var chain = PageIteration.Append(source.Pipeline, call, predicate, limit);
+                    origins = origins.Add(source with { Order = order, Pipeline = chain });
                 }
 
                 order++;

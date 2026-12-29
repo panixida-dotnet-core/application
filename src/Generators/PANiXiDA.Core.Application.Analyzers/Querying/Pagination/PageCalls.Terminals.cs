@@ -6,12 +6,11 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageCalls
 {
-    private PageState Consume(PageIteration step, PageState state, ref bool found)
+    private PageState Consume(PageIteration step, PageState state, Dictionary<IInvocationOperation, int> counts, ref bool found)
     {
         var visited = new HashSet<(int Block, int Offset)>();
         PageState? exit = null;
         var current = step;
-        var remaining = step.Limit;
         while (true)
         {
             state = Run(current.Method, current.Factory, state, current);
@@ -21,7 +20,7 @@ internal sealed partial class PageCalls
                 break;
             }
 
-            var match = SelectElement(step, state, item.Value, ref remaining);
+            var match = SelectElement(step, state, item.Value, counts);
             var stop = match == true || !visited.Add((item.Block.Ordinal, item.Offset));
             if (stop || match is null)
             {
@@ -41,33 +40,65 @@ internal sealed partial class PageCalls
         return exit!;
     }
 
-    private bool? SelectElement(PageIteration step, PageState state, IOperation? item, ref int remaining)
+    private bool? SelectElement(PageIteration step, PageState state, IOperation? item, Dictionary<IInvocationOperation, int> counts)
     {
         var known = true;
-        foreach (var (call, predicate, _) in step.Stages)
+        var exhausted = false;
+        foreach (var (call, predicate, count, _) in step.Stages)
         {
-            var result = Matches(predicate, call, state, item);
-            if (call.TargetMethod.Name == nameof(Enumerable.Where))
+            if (predicate is null)
             {
-                if (result == false)
-                {
-                    return false;
-                }
-
-                known &= result.HasValue;
+                counts.TryGetValue(call, out var previous);
+                counts[call] = previous + 1;
+                exhausted |= previous + 1 == count;
+                continue;
             }
+
+            var result = ApplyStage(predicate, call, state, ref item);
+            if (result == false)
+            {
+                return exhausted;
+            }
+
+            known &= result.HasValue;
         }
 
-        var match = step.Predicate is null ? false : Matches(step.Predicate, step.Cursor, state, item);
-        if (!known)
+        var match = step.Predicate is null ? true : Matches(step.Predicate, step.Cursor, state, item);
+        return Stop(exhausted, step.ShortCircuit, known, match);
+    }
+
+    private static bool? Stop(bool exhausted, bool shortCircuit, bool known, bool? match)
+    {
+        if (exhausted || !shortCircuit)
         {
-            return null;
+            return exhausted;
         }
 
-        return --remaining == 0 ? true : match;
+        return known ? match : null;
+    }
+
+    private bool? ApplyStage(IMethodSymbol predicate, IInvocationOperation call, PageState state, ref IOperation? item)
+    {
+        var expression = Callback(predicate, call, state, item);
+        if (call.TargetMethod.Name == nameof(Enumerable.Where))
+        {
+            return EvaluatePredicate(expression, item);
+        }
+
+        if (call.TargetMethod.Name == nameof(Enumerable.Select) && expression is not IParameterReferenceOperation)
+        {
+            item = expression;
+        }
+
+        return true;
     }
 
     private bool? Matches(IMethodSymbol predicate, IInvocationOperation call, PageState state, IOperation? item)
+    {
+        return EvaluatePredicate(Callback(predicate, call, state, item), item);
+    }
+
+    private IOperation? Callback(IMethodSymbol predicate, IInvocationOperation call, PageState state, IOperation? item)
     {
         if (!functions.TryGetValue(predicate, out var body))
         {
@@ -79,19 +110,13 @@ internal sealed partial class PageCalls
         capture?.Enter(predicate, initial);
         var result = Execute(predicate, body, initial, state, call, null);
         state.ApplyEffects(call, result);
-        return EvaluatePredicate(body, item);
-    }
-
-    private static bool? EvaluatePredicate(ControlFlowGraph body, IOperation? item)
-    {
         var returns = body.Blocks.Where(block => block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.Return })
             .Select(block => block.BranchValue).ToArray();
-        if (returns.Length != 1)
-        {
-            return null;
-        }
+        return returns.Length == 1 ? returns[0] : null;
+    }
 
-        var expression = returns[0];
+    private static bool? EvaluatePredicate(IOperation? expression, IOperation? item)
+    {
         if (expression is ILiteralOperation { ConstantValue.Value: bool known })
         {
             return known;

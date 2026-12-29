@@ -39,6 +39,8 @@ internal sealed partial class PageState
         return value switch
         {
             IPropertyReferenceOperation property => contracts.IsCompletedTask(property.Property),
+            IInvocationOperation { TargetMethod.Name: nameof(Task.ConfigureAwait) } configured
+                when contracts.IsAwaitable(configured.TargetMethod.ContainingType) => Completed(configured.Instance!),
             IInvocationOperation invocation => contracts.IsFromResult(invocation.TargetMethod),
             _ => Slot(value) is { } slot && completedTasks.Contains(slot)
         };

@@ -46,7 +46,7 @@ internal sealed class PaginationContracts(IAssemblySymbol application, Compilati
 
     internal bool IsAwaitable(ITypeSymbol type)
     {
-        return ApplicationSymbolFacts.Same(type.OriginalDefinition, _task)
+        return IsTaskFactory(type) || ApplicationSymbolFacts.Same(type.OriginalDefinition, _task)
             || ApplicationSymbolFacts.Same(type.OriginalDefinition, _valueTask);
     }
 

@@ -196,6 +196,14 @@ public sealed partial class QueryingConventionAnalyzerTests
     }
 
     [Theory(DisplayName = "Bounded enumeration advances only as far as its limit or matching predicate")]
+    [InlineData("Take(1).Where(value => value == 1).ToArray()", 0)]
+    [InlineData("Where(value => value == 1).Take(1).ToArray()", 1)]
+    [InlineData("Take(1).Where(value => value == 1).Any()", 0)]
+    [InlineData("Take(2).Where(value => value == 1).ToArray()", 1)]
+    [InlineData("Select(value => 1).First(value => value == 1)", 0)]
+    [InlineData("Select(value => value).First(value => value == 1)", 1)]
+    [InlineData("Select(value => 1).Where(value => value == 1).First()", 0)]
+    [InlineData("Select(value => 0).Where(value => value == 1).Any()", 0)]
     [InlineData("Where(value => value == 1).First()", 1)]
     [InlineData("Where(value => value == 0).First()", 0)]
     [InlineData("Where(value => value != 0).Where(value => value == 1).Any()", 1)]

@@ -4,6 +4,12 @@ public sealed partial class QueryingConventionAnalyzerTests
 {
     [Theory(DisplayName = "Async functions apply synchronous writes before suspension and continue at await")]
     [InlineData("await gate.Task; sortingParameters = SortingParameters.None;", "_ = Reset();", 0)]
+    [InlineData("await gate.Task; sortingParameters = SortingParameters.None;", "await Reset().ConfigureAwait(false);", 1)]
+    [InlineData("await gate.Task.ConfigureAwait(false); sortingParameters = SortingParameters.None;", "_ = Reset();", 0)]
+    [InlineData("await Task.CompletedTask.ConfigureAwait(false); sortingParameters = SortingParameters.None;", "_ = Reset();", 1)]
+    [InlineData("await Task.CompletedTask; sortingParameters = SortingParameters.None; throw new InvalidOperationException();", "_ = Reset();", 1)]
+    [InlineData("await gate.Task; sortingParameters = SortingParameters.None; throw new InvalidOperationException();", "_ = Reset();", 0)]
+    [InlineData("await Task.CompletedTask; sortingParameters = SortingParameters.None; throw new InvalidOperationException();", "try { await Reset(); } catch { return new PageQuery(paginationParameters, sortingParameters); } return null!;", 1)]
     [InlineData("await gate.Task; sortingParameters = SortingParameters.None;", "await Reset();", 1)]
     [InlineData("await gate.Task; sortingParameters = SortingParameters.None;", "var pending = Reset(); gate.SetResult(true); await pending;", 1)]
     [InlineData("sortingParameters = SortingParameters.None; await gate.Task; sortingParameters = saved;", "_ = Reset();", 1)]
