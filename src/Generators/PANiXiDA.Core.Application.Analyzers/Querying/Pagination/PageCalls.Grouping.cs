@@ -10,11 +10,31 @@ internal sealed partial class PageCalls
 {
     private IEnumerable<Element> GroupBy(Stage stage, PageState state, IEnumerable<Element> source)
     {
+        var call = stage.Call;
+        var result = GroupSelector(call, state, "resultSelector");
+        var groups = CollectGroups(stage, state, source);
+        for (var index = 0; index < groups.Count; index++)
+        {
+            var (key, values) = groups[index];
+            var group = state.Group(call, index, key.Value, values);
+            if (result is null)
+            {
+                yield return (call, group);
+            }
+            else
+            {
+                var projection = Callback(result, call, state, Restore(state, key), (call, group));
+                yield return (projection, state.Element(call));
+            }
+        }
+    }
+
+    private List<(Element Key, List<Origins?> Values)> CollectGroups(Stage stage, PageState state, IEnumerable<Element> source)
+    {
         var groups = new List<(Element Key, List<Origins?> Values)>();
         var indices = new Dictionary<object, int>();
         var call = stage.Call;
         var selector = GroupSelector(call, state, "elementSelector");
-        var result = GroupSelector(call, state, "resultSelector");
         foreach (var element in source)
         {
             var item = Restore(state, element);
@@ -37,20 +57,7 @@ internal sealed partial class PageCalls
             groups[index].Values.Add(selector is null ? element.Value : state.Element(call));
         }
 
-        for (var index = 0; index < groups.Count; index++)
-        {
-            var (key, values) = groups[index];
-            var group = state.Group(call, index, key.Value, values);
-            if (result is null)
-            {
-                yield return (call, group);
-            }
-            else
-            {
-                var projection = Callback(result, call, state, Restore(state, key), (call, group));
-                yield return (projection, state.Element(call));
-            }
-        }
+        return groups;
     }
 
     private static object? GroupSelector(IInvocationOperation call, PageState state, string name)
