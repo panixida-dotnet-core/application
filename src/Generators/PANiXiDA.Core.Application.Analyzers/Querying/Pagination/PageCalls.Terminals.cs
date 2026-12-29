@@ -190,7 +190,9 @@ internal sealed partial class PageCalls
 
     private static int? NextIndex(IInvocationOperation call, object predicate, Positions counts)
     {
-        if (call.TargetMethod.Parameters[1].Type is not INamedTypeSymbol { DelegateInvokeMethod.Parameters.Length: 2 })
+        var callback = call.TargetMethod.Parameters.First(parameter => parameter.Type.TypeKind == TypeKind.Delegate);
+        var type = (INamedTypeSymbol)callback.Type;
+        if (type.DelegateInvokeMethod!.Parameters.Length != 2)
         {
             return null;
         }

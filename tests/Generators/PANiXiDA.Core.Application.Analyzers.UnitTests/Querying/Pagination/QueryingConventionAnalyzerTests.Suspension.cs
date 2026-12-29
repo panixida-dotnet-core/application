@@ -429,6 +429,7 @@ public sealed partial class QueryingConventionAnalyzerTests
 
     [Theory(DisplayName = "WhenAll completes synchronously for empty and completed batches")]
     [InlineData("await Task.WhenAll(Task.CompletedTask);", 1)]
+    [InlineData("await Task.WhenAll((System.Collections.Generic.IEnumerable<Task>)new[] { Task.CompletedTask });", 1)]
     [InlineData("await Task.WhenAll(Task.FromResult(1), Task.FromResult(2));", 1)]
     [InlineData("await Task.WhenAll();", 1)]
     [InlineData("await Task.WhenAll(Array.Empty<Task>());", 1)]
