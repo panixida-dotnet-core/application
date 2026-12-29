@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
 using Allocation = (Microsoft.CodeAnalysis.IOperation Site, object? Context);
+using Entry = (int Position, object? Key, bool Optional);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 using Stored = (System.Collections.Immutable.ImmutableHashSet<object>? Value, bool Optional);
 
@@ -115,7 +116,13 @@ internal sealed partial class PageState
 
     private Origins? ReadIndex(IPropertyReferenceOperation indexer, Origins? source)
     {
-        return Index(indexer) is int index ? ReadPosition(ArrayContents(source), index) : null;
+        var contents = ArrayContents(source);
+        if (contents.OfType<Entry>().Any())
+        {
+            return DictionaryValue(source, indexer.Arguments[0].Value, null);
+        }
+
+        return Index(indexer) is int index ? ReadPosition(contents, index) : null;
     }
 
     private Origins? ReadPosition(Origins contents, int position)
@@ -153,7 +160,7 @@ internal sealed partial class PageState
     private Origins AllocateStorage(IOperation site, Origins contents)
     {
         var allocation = (site, allocationContext);
-        arrays[allocation] = contents;
+        arrays[allocation] = SummarizeAllocation(allocation, contents);
         if (site is IArrayCreationOperation or ICollectionExpressionOperation)
         {
             completedSlots.RemoveWhere(item => item.Batch.Equals(allocation));
@@ -170,6 +177,24 @@ internal sealed partial class PageState
         }
 
         return Origins.Empty.Add(allocation);
+    }
+
+    private Origins SummarizeAllocation(Allocation site, Origins contents)
+    {
+        if (!arrays.TryGetValue(site, out var previous))
+        {
+            return contents;
+        }
+
+        var length = PageTuple.Indices(previous).Count();
+        var items = StoredValues(contents).ToList();
+        if (items.Count <= length)
+        {
+            return contents;
+        }
+
+        SummarizeGrowth(items, length);
+        return SequenceValues(items);
     }
 
     private static bool MergeStorage<TKey>(Dictionary<TKey, Origins> current, Dictionary<TKey, Origins> incoming) where TKey : notnull

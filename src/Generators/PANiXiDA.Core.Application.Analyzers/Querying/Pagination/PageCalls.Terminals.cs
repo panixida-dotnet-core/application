@@ -40,6 +40,12 @@ internal sealed partial class PageCalls
         var call = step.Cursor;
         var state = caller.Copy();
         state.Pairings = paths;
+        if (call.TargetMethod.Name == nameof(Enumerable.ToDictionary))
+        {
+            DictionaryResult(steps, state, caller);
+            return state;
+        }
+
         if (call.TargetMethod.Name == nameof(Enumerable.Aggregate))
         {
             Aggregate(steps, state, caller);
@@ -132,7 +138,7 @@ internal sealed partial class PageCalls
         }
 
         var matched = step.Predicate is null ? true : Matches(step.Predicate, step.Cursor, state, item);
-        if (step.Cursor.TargetMethod.Name is nameof(Enumerable.ToDictionary) or nameof(Enumerable.ToLookup))
+        if (step.Cursor.TargetMethod.Name == nameof(Enumerable.ToLookup))
         {
             foreach (var selector in state.Selectors(step.Cursor).Skip(1).ToArray())
             {

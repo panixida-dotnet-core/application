@@ -417,4 +417,27 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Callbacks passed to an indexer capture their arguments without method assumptions")]
+    [InlineData("_ = registry[() => new PageQuery(paginationParameters, sortingParameters)];", 0)]
+    [InlineData("var copy = SortingParameters.None; _ = registry[() => new PageQuery(paginationParameters, copy)];", 1)]
+    public async Task Analyze_WhenCapturingAnIndexerArgument_HandlesPropertyParameters(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Registry
+            {
+                public PageQuery this[Func<PageQuery> factory] => factory();
+            }
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, Registry registry)
+                {
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

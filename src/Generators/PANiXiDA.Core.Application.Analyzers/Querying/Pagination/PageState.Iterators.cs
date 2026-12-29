@@ -91,9 +91,7 @@ internal sealed partial class PageState
 
     internal void Materialize(IInvocationOperation call, List<(Origins? Value, bool Optional)> values)
     {
-        (IOperation, object?) site = (call, allocationContext);
-        arrays[site] = SequenceValues(values);
-        Select(call, Origins.Empty.Add(site));
+        Select(call, AllocateStorage(call, SequenceValues(values)));
     }
 
     internal bool Suspended { get; private set; }

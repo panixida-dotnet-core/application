@@ -157,7 +157,7 @@ internal sealed partial class PageCalls
         return false;
     }
 
-    private static object? DistinctKey(IInvocationOperation call, object? value, PageState state)
+    internal static object? DistinctKey(IInvocationOperation call, object? value, PageState state)
     {
         var comparer = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "comparer")?.Value;
         if (comparer is null || comparer.ConstantValue is { HasValue: true, Value: null })

@@ -353,4 +353,31 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Repeated materialization in a loop converges without losing the stable prefix")]
+    [InlineData("values = values.Append(sortingParameters).ToArray();", 0)]
+    [InlineData("values = values.Append(SortingParameters.None).ToArray();", 0)]
+    [InlineData("values = values.Prepend(SortingParameters.None).ToArray();", 1)]
+    [InlineData("values = [.. values, sortingParameters];", 0)]
+    [InlineData("values = values.Concat(values).ToArray();", 0)]
+    public async Task Analyze_WhenGrowingASequenceInALoop_SummarizesTheTail(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var values = new[] { sortingParameters };
+                    for (var i = 0; i < 3; i++)
+                    {
+                        {{statement}}
+                    }
+                    sortingParameters = values[0];
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

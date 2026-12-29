@@ -54,7 +54,7 @@ internal sealed class PageCapture(IMethodSymbol function, CancellationToken canc
         }
 
         if (operation is IArgumentOperation argument && state.References(argument.Value, function)
-            && !PageState.IsDeferredOperator((IMethodSymbol)argument.Parameter!.ContainingSymbol))
+            && (argument.Parent is not IInvocationOperation invocation || !PageState.IsDeferredOperator(invocation.TargetMethod)))
         {
             captured = Collect(captured, state);
         }

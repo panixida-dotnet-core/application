@@ -71,15 +71,15 @@ internal sealed partial class PageCalls
 
     private static IEnumerable<(Element Item, bool Optional)> MatchingItems(List<(object Key, Element Item, bool Optional)> inner, object? key)
     {
-        foreach (var candidate in inner)
+        foreach (var (innerKey, item, optional) in inner)
         {
-            if (key == UnknownKey || candidate.Key == UnknownKey)
+            if (key == UnknownKey || innerKey == UnknownKey)
             {
-                yield return (candidate.Item, true);
+                yield return (item, true);
             }
-            else if (Equals(key, candidate.Key))
+            else if (Equals(key, innerKey))
             {
-                yield return (candidate.Item, candidate.Optional);
+                yield return (item, optional);
             }
         }
     }

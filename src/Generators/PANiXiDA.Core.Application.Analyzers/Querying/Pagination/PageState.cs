@@ -257,6 +257,11 @@ internal sealed partial class PageState
             return Origin(call.Arguments[0].Value);
         }
 
+        if (call.TargetMethod.Name == GetValueOrDefault && call.TargetMethod.ContainingType.ToDisplayString() == "System.Collections.Generic.CollectionExtensions")
+        {
+            return ReadDictionary(call);
+        }
+
         if (contracts.IsWhenAll(call.TargetMethod))
         {
             return ArrayContents(Origin(call.Arguments[0].Value));
