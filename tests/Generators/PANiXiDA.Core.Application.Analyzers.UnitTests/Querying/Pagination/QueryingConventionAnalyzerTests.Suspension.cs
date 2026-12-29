@@ -245,6 +245,8 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("var tasks = new[] { Reset(), DropPage() }; await Task.WhenAll(tasks);", 2)]
     [InlineData("Task[] tasks = [Reset(), DropPage()]; await Task.WhenAll(tasks);", 2)]
     [InlineData("var tasks = new[] { Reset() }; await tasks[0];", 1)]
+    [InlineData("var tasks = new[,] { { Reset() } }; _ = tasks[0, 0];", 0)]
+    [InlineData("var tasks = new[] { Reset() }; int index = 0; _ = tasks[index];", 0)]
     public async Task Analyze_WhenCombiningTasks_CompletesAllWork(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""

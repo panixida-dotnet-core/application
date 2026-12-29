@@ -301,7 +301,7 @@ internal sealed partial class PageState
             ISimpleAssignmentOperation assignment => Origin(assignment.Value),
             IArrayCreationOperation { Initializer: { } initializer } => tuples.Create(initializer.ElementValues.Select(StoreValue)),
             ICollectionExpressionOperation collection => tuples.Create(collection.Elements.Select(StoreValue)),
-            IArrayElementReferenceOperation { Indices: [{ ConstantValue.Value: int index }] } element
+            IArrayElementReferenceOperation { Indices.Length: 1 } element when element.Indices[0].ConstantValue.Value is int index
                 => tuples.Get(Origin(element.ArrayReference), index),
             ITupleOperation tuple => tuples.Create(tuple.Elements.Select(StoreValue)),
             IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field
