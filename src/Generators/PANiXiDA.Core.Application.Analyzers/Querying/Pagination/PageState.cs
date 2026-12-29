@@ -94,6 +94,11 @@ internal sealed class PageState
         }
         else if (target is ITupleOperation tuple)
         {
+            while (value is IConversionOperation conversion)
+            {
+                value = conversion.Operand;
+            }
+
             for (var index = 0; index < tuple.Elements.Length; index++)
             {
                 var item = value is ITupleOperation items ? items.Elements.ElementAtOrDefault(index) : null;
