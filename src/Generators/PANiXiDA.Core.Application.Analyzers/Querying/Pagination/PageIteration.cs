@@ -39,6 +39,12 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal const string OrderAscending = "Order";
     internal const string OrderDescending = "OrderDescending";
 
+    private static readonly HashSet<string> BufferedOperators =
+    [
+        nameof(Enumerable.Reverse), nameof(Enumerable.OrderBy), nameof(Enumerable.OrderByDescending),
+        OrderAscending, OrderDescending, nameof(Enumerable.GroupBy), nameof(Enumerable.Zip)
+    ];
+
     internal PageIteration((IMethodSymbol Method, IInvocationOperation Factory, object? Context) task, (int Block, int Offset) position,
         PageConsumption consumption) : this(task.Method, task.Factory, task.Factory, position, consumption)
     {
@@ -129,8 +135,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
 
     internal static bool Buffers(IInvocationOperation call)
     {
-        return call.TargetMethod.Name is nameof(Enumerable.Reverse) or nameof(Enumerable.OrderBy) or nameof(Enumerable.OrderByDescending)
-            or OrderAscending or OrderDescending or nameof(Enumerable.GroupBy) or nameof(Enumerable.Zip) || Secondary(call);
+        return BufferedOperators.Contains(call.TargetMethod.Name) || Secondary(call);
     }
 
     internal static bool Secondary(IInvocationOperation call)
