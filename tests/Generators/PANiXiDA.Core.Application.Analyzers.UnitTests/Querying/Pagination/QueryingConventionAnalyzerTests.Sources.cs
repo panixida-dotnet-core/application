@@ -47,6 +47,30 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
 
+    [Theory(DisplayName = "Interface-constrained paging sources include inherited properties")]
+    [InlineData("IPagedQuery", "query.SortingParameters", 0)]
+    [InlineData("IPagedQuery", "SortingParameters.None", 1)]
+    [InlineData("IDerivedQuery", "query.SortingParameters", 0)]
+    [InlineData("IDerivedQuery", "SortingParameters.None", 1)]
+    public async Task Analyze_WhenQueryHasInterfaceConstraints_TracksPagingProperties(string contract, string sorting, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public interface IPagedQuery : IQuery<Result<PaginationResult<int>>>
+            {
+                PaginationParameters PaginationParameters { get; }
+                SortingParameters SortingParameters { get; }
+            }
+            public interface IDerivedQuery : IPagedQuery;
+            public class Mapper
+            {
+                public PageQuery Map<T>(T query) where T : {{contract}}
+                    => new(query.PaginationParameters, {{sorting}});
+            }
+            """);
+
+        diagnostics.Count(item => item.Id == Forwarding).ShouldBe(count);
+    }
+
     [Theory(DisplayName = "Closures inherit the enclosing state at lambda creation and local function calls")]
     [InlineData("var sort = query.SortingParameters;", 0)]
     [InlineData("var sort = query.SortingParameters; sort = SortingParameters.None;", 2)]

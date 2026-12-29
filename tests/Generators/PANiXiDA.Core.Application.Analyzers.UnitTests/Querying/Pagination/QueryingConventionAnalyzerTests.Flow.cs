@@ -65,6 +65,11 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("(var page, var sort) = (paginationParameters, sortingParameters); (paginationParameters, sortingParameters) = (page, sort);", 0)]
     [InlineData("var other = SortingParameters.None; (other, sortingParameters) = (sortingParameters, other);", 1)]
     [InlineData("var values = (new PaginationParameters(1, 5), SortingParameters.None); (paginationParameters, sortingParameters) = values;", 2)]
+    [InlineData("var values = (paginationParameters, sortingParameters); (paginationParameters, sortingParameters) = values;", 0)]
+    [InlineData("var values = (page: paginationParameters, sort: sortingParameters); values.sort = SortingParameters.None; paginationParameters = values.page; sortingParameters = values.sort;", 1)]
+    [InlineData("var values = (paginationParameters, sortingParameters); var copy = values; copy.Item1 = new(2, 5); (paginationParameters, sortingParameters) = values;", 0)]
+    [InlineData("var values = default((PaginationParameters, SortingParameters)); values.Item2 = sortingParameters; (paginationParameters, sortingParameters) = values;", 1)]
+    [InlineData("var values = (new PageQuery(paginationParameters, sortingParameters), 3); sortingParameters = values.Item1.SortingParameters;", 0)]
     public async Task Analyze_WhenAssigningTuples_ChecksEachElement(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""

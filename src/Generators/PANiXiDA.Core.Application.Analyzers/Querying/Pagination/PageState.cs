@@ -113,7 +113,7 @@ internal sealed class PageState
                 Write(assignment.Target, Origin(assignment.Value));
                 break;
             case IDeconstructionAssignmentOperation assignment:
-                Deconstruct(assignment.Target, assignment.Value, Copy());
+                Deconstruct(assignment.Target, Origin(assignment.Value));
                 break;
             case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
                 Write(argument.Value, null);
@@ -121,28 +121,22 @@ internal sealed class PageState
         }
     }
 
-    private void Deconstruct(IOperation target, IOperation? value, PageState before)
+    private void Deconstruct(IOperation target, Origins? value)
     {
         if (target is IDeclarationExpressionOperation declaration)
         {
-            Deconstruct(declaration.Expression, value, before);
+            Deconstruct(declaration.Expression, value);
         }
         else if (target is ITupleOperation tuple)
         {
-            while (value is IConversionOperation conversion)
-            {
-                value = conversion.Operand;
-            }
-
             for (var index = 0; index < tuple.Elements.Length; index++)
             {
-                var item = value is ITupleOperation items ? items.Elements.ElementAtOrDefault(index) : null;
-                Deconstruct(tuple.Elements[index], item, before);
+                Deconstruct(tuple.Elements[index], PageTuple.Get(value, index));
             }
         }
         else
         {
-            Write(target, before.Origin(value));
+            Write(target, value);
         }
     }
 
@@ -152,6 +146,10 @@ internal sealed class PageState
         {
             case IPropertyReferenceOperation property when Request(property) is { } request:
                 UpdateMember(request, value == Input);
+                break;
+            case IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field:
+                var receiver = field.Instance!;
+                Write(receiver, PageTuple.Set(Origin(receiver), PageTuple.Index(field.Field), value));
                 break;
             case ILocalReferenceOperation local:
                 Set(symbols, local.Local, value);
@@ -213,7 +211,7 @@ internal sealed class PageState
             return Origin(call.Arguments[0].Value);
         }
 
-        if (call.TargetMethod.Name is nameof(Task.ConfigureAwait) or nameof(ValueTask<int>.AsTask)
+        if (call.TargetMethod.Name is nameof(Task.ConfigureAwait) or nameof(ValueTask<>.AsTask)
             && contracts.IsAwaitable(call.TargetMethod.ContainingType))
         {
             return Origin(call.Instance);
@@ -253,6 +251,9 @@ internal sealed class PageState
     {
         return value switch
         {
+            ITupleOperation tuple => PageTuple.Create(tuple.Elements.Select(Origin)),
+            IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field
+                => PageTuple.Get(Origin(field.Instance), PageTuple.Index(field.Field)),
             ILocalReferenceOperation local => symbols.TryGetValue(local.Local, out var origin) ? origin : null,
             IParameterReferenceOperation input => symbols.TryGetValue(input.Parameter, out var origin) ? origin : null,
             IFlowCaptureReferenceOperation capture => captures.TryGetValue(capture.Id, out var origin) ? origin : null,
@@ -262,7 +263,7 @@ internal sealed class PageState
                 => Origin(creation.Arguments[0].Value),
             IObjectCreationOperation creation when ApplicationSymbolFacts.Implements(creation.Type!, query)
                 => NewQuery(creation, creation.Arguments.Any(item => SuppliesMember(item.Value))),
-            IPropertyReferenceOperation property when property.Property.Name == nameof(Task<int>.Result)
+            IPropertyReferenceOperation property when property.Property.Name == nameof(Task<>.Result)
                 && contracts.IsAwaitable(property.Property.ContainingType) => Origin(property.Instance),
             IPropertyReferenceOperation property when Request(property) is { } request && IsValid(request) => Input,
             IDelegateCreationOperation creation => Origin(creation.Target),

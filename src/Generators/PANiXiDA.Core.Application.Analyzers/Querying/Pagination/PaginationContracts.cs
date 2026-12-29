@@ -19,7 +19,8 @@ internal sealed class PaginationContracts(IAssemblySymbol application, Compilati
 
     internal bool HasPaginationParameters(ITypeSymbol type)
     {
-        return GetProperties(type).Any(property => property.RefKind == RefKind.None && ApplicationSymbolFacts.Same(property.Type, Parameters));
+        return GetProperties(type).Concat(type.AllInterfaces.SelectMany(QueryProperties.GetPublicProperties))
+            .Any(property => property.RefKind == RefKind.None && ApplicationSymbolFacts.Same(property.Type, Parameters));
     }
 
     internal bool IsFromResult(IMethodSymbol method)
