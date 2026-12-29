@@ -11,9 +11,17 @@ internal sealed class PageCapture(IMethodSymbol function, CancellationToken canc
 
     internal PageState AtReferences(ControlFlowGraph graph, PageState initial)
     {
-        var calls = new PageCalls(graph, cancellationToken);
+        var calls = new PageCalls(graph, cancellationToken, this);
         new PageFlow(graph).Traverse(initial, (block, state) => Visit(block, state, calls));
         return captured ?? declared ?? initial;
+    }
+
+    internal void Enter(IMethodSymbol target, PageState state)
+    {
+        if (SymbolEqualityComparer.Default.Equals(target, function))
+        {
+            captured = Collect(captured, state);
+        }
     }
 
     private bool Visit(BasicBlock block, PageState state, PageCalls calls)
@@ -45,23 +53,12 @@ internal sealed class PageCapture(IMethodSymbol function, CancellationToken canc
             declared = Collect(declared, state);
         }
 
-        if (IsExecution(operation, state))
+        if (operation is IArgumentOperation argument && state.References(argument.Value, function))
         {
             captured = Collect(captured, state);
         }
 
         state.Track(operation, calls);
-    }
-
-    private bool IsExecution(IOperation operation, PageState state)
-    {
-        return operation switch
-        {
-            IInvocationOperation invocation => SymbolEqualityComparer.Default.Equals(invocation.TargetMethod, function)
-                || state.References(invocation.Instance, function),
-            IArgumentOperation argument => state.References(argument.Value, function),
-            _ => false
-        };
     }
 
     private static PageState Collect(PageState? previous, PageState state)

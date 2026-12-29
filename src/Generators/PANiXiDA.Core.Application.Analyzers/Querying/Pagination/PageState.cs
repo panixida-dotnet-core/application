@@ -108,12 +108,21 @@ internal sealed partial class PageState
             case IInvocationOperation invocation:
                 if (!calls.Apply(invocation, this))
                 {
-                    InvalidateArguments(invocation);
+                    InvalidateArguments(invocation.Arguments);
                     RecordException(this);
                 }
 
                 break;
-            case IObjectCreationOperation or IPropertyReferenceOperation or IAwaitOperation or IArrayElementReferenceOperation or IThrowOperation:
+            case IObjectCreationOperation creation:
+                if (creation.Arguments.Any(Writable))
+                {
+                    results[creation] = Origin(creation);
+                    InvalidateArguments(creation.Arguments);
+                }
+
+                RecordException(this);
+                break;
+            case IPropertyReferenceOperation or IAwaitOperation or IArrayElementReferenceOperation or IThrowOperation:
                 RecordException(this);
                 break;
             case IFlowCaptureOperation capture:
@@ -132,9 +141,6 @@ internal sealed partial class PageState
                 break;
             case IDeconstructionAssignmentOperation assignment:
                 Deconstruct(assignment.Target, Origin(assignment.Value));
-                break;
-            case IArgumentOperation { Parent: not IInvocationOperation, Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
-                Write(argument.Value, null);
                 break;
         }
     }
@@ -230,7 +236,7 @@ internal sealed partial class PageState
     internal bool References(IOperation? value, IMethodSymbol method)
     {
         return PageDelegates.Targets(Origin(value)).SelectMany(targets => targets)
-            .Any(target => SymbolEqualityComparer.Default.Equals(target, method));
+            .Any(target => SymbolEqualityComparer.Default.Equals(target.Method, method));
     }
 
     private Origins? Clone(Origins? source, WithExpressionSyntax copy)
@@ -269,6 +275,7 @@ internal sealed partial class PageState
             IFlowCaptureReferenceOperation capture => captures.TryGetValue(capture.Id, out var origin) ? origin : null,
             IConversionOperation conversion => StoreValue(conversion.Operand),
             IAwaitOperation awaited => Origin(awaited.Operation),
+            IObjectCreationOperation creation when results.TryGetValue(creation, out var created) => created,
             IObjectCreationOperation creation when contracts.IsAwaitable(creation.Type!) && creation.Arguments.Length == 1
                 => StoreValue(creation.Arguments[0].Value),
             IObjectCreationOperation creation when PageSources.IsQuery(creation.Type!, query)

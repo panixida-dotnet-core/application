@@ -1,18 +1,32 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
-using Entry = (Microsoft.CodeAnalysis.IMethodSymbol Method, Microsoft.CodeAnalysis.IOperation? Addition, object? Previous);
+using Entry = (Microsoft.CodeAnalysis.IMethodSymbol Method, Microsoft.CodeAnalysis.Operations.IInvocationOperation? Factory,
+    Microsoft.CodeAnalysis.IOperation? Addition, bool Repeated, object? Previous);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal static class PageDelegates
 {
-    internal static Origins Create(IMethodSymbol method) => Origins.Empty.Add(new Entry(method, null, null));
+    internal static Origins Create(IMethodSymbol method) => Origins.Empty.Add(new Entry(method, null, null, false, null));
 
-    internal static IEnumerable<IEnumerable<IMethodSymbol>> Targets(Origins? origins)
+    internal static IEnumerable<IEnumerable<(IMethodSymbol Method, IInvocationOperation? Factory)>> Targets(Origins? origins)
     {
-        return (origins ?? Origins.Empty).OfType<Entry>().Select(entry => List(entry).Select(item => item.Method));
+        return (origins ?? Origins.Empty).OfType<Entry>().Select(entry => List(entry).Select(item => (item.Method, item.Factory)));
+    }
+
+    internal static Origins? Bind(Origins? value, IMethodSymbol function, IInvocationOperation call)
+    {
+        var bound = Origins.Empty;
+        foreach (var entry in (value ?? Origins.Empty).OfType<Entry>())
+        {
+            var items = List(entry).Select(item => SymbolEqualityComparer.Default.Equals(item.Method.ContainingSymbol, function)
+                ? item with { Factory = call } : item);
+            bound = bound.Add(Chain(items));
+        }
+
+        return bound.IsEmpty ? null : bound;
     }
 
     internal static Origins? Compose(IOperation site, BinaryOperatorKind kind, Origins? left, Origins? right)
@@ -36,21 +50,29 @@ internal static class PageDelegates
                 var change = List(second);
                 if (kind == BinaryOperatorKind.Subtract)
                 {
-                    Remove(items, change);
+                    if (Remove(items, change))
+                    {
+                        combined = combined.Add(first);
+                    }
                 }
-                else if (items.All(item => item.Addition != site))
+                else
                 {
-                    items.AddRange(change.Select(item => new Entry(item.Method, site, null)));
+                    Append(items, site, change);
                 }
 
                 if (items.Count > 0)
                 {
-                    combined = combined.Add(items.Aggregate((previous, next) => new Entry(next.Method, next.Addition, previous)));
+                    combined = combined.Add(Chain(items));
                 }
             }
         }
 
         return combined.IsEmpty ? null : combined;
+    }
+
+    private static Entry Chain(IEnumerable<Entry> items)
+    {
+        return items.Aggregate((previous, next) => next with { Previous = previous });
     }
 
     private static List<Entry> List(Entry last)
@@ -66,16 +88,31 @@ internal static class PageDelegates
         return items;
     }
 
-    private static void Remove(List<Entry> items, List<Entry> change)
+    private static void Append(List<Entry> items, IOperation site, List<Entry> change)
+    {
+        var index = items.FindIndex(item => item.Addition == site);
+        if (index < 0)
+        {
+            items.AddRange(change.Select(item => item with { Addition = site, Previous = null }));
+        }
+        else
+        {
+            items[index] = items[index] with { Repeated = true };
+        }
+    }
+
+    private static bool Remove(List<Entry> items, List<Entry> change)
     {
         for (var start = items.Count - change.Count; start >= 0; start--)
         {
             var slice = items.GetRange(start, change.Count);
-            if (slice.Select(item => item.Method).SequenceEqual(change.Select(item => item.Method), SymbolEqualityComparer.Default))
+            if (slice.Select(item => (item.Method, item.Factory)).SequenceEqual(change.Select(item => (item.Method, item.Factory))))
             {
                 items.RemoveRange(start, change.Count);
-                return;
+                return slice.Any(item => item.Repeated);
             }
         }
+
+        return false;
     }
 }

@@ -191,4 +191,35 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Constructor outputs take effect after all inputs have been evaluated")]
+    [InlineData("return new OutputQuery(out sortingParameters, paginationParameters, sortingParameters);", 0)]
+    [InlineData("return new OutputQuery(out sortingParameters, paginationParameters, SortingParameters.None);", 1)]
+    [InlineData("_ = new OutputQuery(out sortingParameters, paginationParameters, sortingParameters); return new OutputQuery(out _, paginationParameters, sortingParameters);", 1)]
+    [InlineData("var copy = new OutputQuery(out sortingParameters, paginationParameters, sortingParameters); return new OutputQuery(out _, copy.PaginationParameters, copy.SortingParameters);", 0)]
+    public async Task Analyze_WhenConstructorArgumentsAlias_AppliesOutputWritesAfterEvaluation(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class OutputQuery : IQuery<Result<PaginationResult<int>>>
+            {
+                public PaginationParameters PaginationParameters { get; }
+                public SortingParameters SortingParameters { get; }
+                public OutputQuery(out SortingParameters effective, PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    PaginationParameters = paginationParameters;
+                    SortingParameters = sortingParameters;
+                    effective = SortingParameters.None;
+                }
+            }
+            public class Mapper
+            {
+                public OutputQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    {{statement}}
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

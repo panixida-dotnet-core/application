@@ -67,13 +67,14 @@ internal sealed partial class PageState
     internal IEnumerable<PageIteration> Enumerated(IInvocationOperation call)
     {
         var method = call.TargetMethod;
-        if (method.Name is nameof(System.Collections.IEnumerator.MoveNext) or "MoveNextAsync")
+        var disposing = method.Name is nameof(IDisposable.Dispose) or "DisposeAsync";
+        if (disposing || method.Name is nameof(System.Collections.IEnumerator.MoveNext) or "MoveNextAsync")
         {
             foreach (var (function, factory, cursor) in Iterators(call.Instance))
             {
                 foreach (var (block, offset) in frames[(cursor, function)].OfType<(int, int)>())
                 {
-                    yield return new PageIteration(function, factory, cursor, block, offset, true);
+                    yield return new PageIteration(function, factory, cursor, block, offset, true, disposing);
                 }
             }
         }
@@ -90,9 +91,13 @@ internal sealed partial class PageState
 
     internal PageState ResumeIterator(PageIteration step)
     {
+        return RestoreFrame(step.Method, step.Block == 0 ? step.Factory : step.Cursor);
+    }
+
+    private PageState RestoreFrame(ISymbol owner, IInvocationOperation source)
+    {
         var state = Capture();
-        var source = step.Block == 0 ? step.Factory : step.Cursor;
-        foreach (var slot in symbols.Keys.Where(item => SymbolEqualityComparer.Default.Equals(item.ContainingSymbol, step.Method)))
+        foreach (var slot in symbols.Keys.Where(item => SymbolEqualityComparer.Default.Equals(item.ContainingSymbol, owner)))
         {
             state.symbols.Remove(slot);
         }

@@ -17,6 +17,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("callback = null; callback += Reset; callback();", 1)]
     [InlineData("callback = null; callback -= Reset; callback?.Invoke();", 0)]
     [InlineData("callback += Reset; callback += unknown; callback();", 1)]
+    [InlineData("for (int i = 0; i < 2; i++) callback += Reset; callback -= Reset; callback();", 1)]
     [InlineData("for (int i = 0; i < 3; i++) callback += Reset; callback();", 1)]
     public async Task Analyze_WhenCombiningDelegates_TracksTheInvocationList(string statement, int count)
     {

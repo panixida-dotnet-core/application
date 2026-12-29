@@ -5,7 +5,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
-internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancellationToken)
+internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToken cancellationToken, PageCapture? capture = null)
 {
     private readonly HashSet<IMethodSymbol> active = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<IMethodSymbol, ControlFlowGraph> functions = new(SymbolEqualityComparer.Default);
@@ -32,9 +32,12 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
         foreach (var targets in state.Targets(call))
         {
             var exit = state;
-            foreach (var function in targets.Select(method => method.OriginalDefinition))
+            foreach (var (target, factory) in targets)
             {
-                exit = Run(function, call, exit);
+                var function = target.OriginalDefinition;
+                var closure = exit.OpenClosure(function, factory);
+                exit = Run(function, call, closure);
+                exit.CloseClosure(function, factory);
             }
 
             Collect(ref result, exit);
@@ -82,7 +85,7 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
         if (!functions.TryGetValue(function, out var body) || !active.Add(function))
         {
             var fallback = state.Copy();
-            fallback.InvalidateArguments(call);
+            fallback.InvalidateArguments(call.Arguments);
             state.RecordException(fallback);
             fallback.Return(call, call);
             return fallback;
@@ -96,6 +99,17 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
             return initial;
         }
 
+        capture?.Enter(function, state);
+        var result = step is { Disposing: true }
+            ? DisposeIterator(body, initial, step)
+            : Execute(body, initial, state, call, step);
+        result.BindClosure(function, call);
+        active.Remove(function);
+        return result;
+    }
+
+    private PageState Execute(ControlFlowGraph body, PageState initial, PageState caller, IInvocationOperation call, PageIteration? step)
+    {
         PageState? exit = null;
         var offset = step?.Offset ?? 0;
         new PageFlow(body, step?.Block ?? 0).Traverse(initial, (block, current) =>
@@ -131,10 +145,9 @@ internal sealed class PageCalls(ControlFlowGraph graph, CancellationToken cancel
             }
 
             return true;
-        }, state);
+        }, caller);
 
-        active.Remove(function);
-        return exit ?? state.Copy();
+        return exit ?? caller.Copy();
     }
 
     private static bool IsIterator(ControlFlowGraph body)

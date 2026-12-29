@@ -7,7 +7,7 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageState
 {
-    private readonly Dictionary<IInvocationOperation, Origins?> results = [];
+    private readonly Dictionary<IOperation, Origins?> results = [];
 
     internal void RecordException(PageState state)
     {
@@ -27,6 +27,28 @@ internal sealed partial class PageState
         Set(symbols, call.TargetMethod, StoreValue(value));
     }
 
+    internal void BindClosure(IMethodSymbol function, IInvocationOperation call)
+    {
+        if (PageDelegates.Bind(ReadSlot(call.TargetMethod), function, call) is { } bound)
+        {
+            symbols[call.TargetMethod] = bound;
+            SaveFrame(function, call, 0, 0);
+        }
+    }
+
+    internal PageState OpenClosure(IMethodSymbol function, IInvocationOperation? factory)
+    {
+        return factory is null ? this : RestoreFrame(function.ContainingSymbol, factory);
+    }
+
+    internal void CloseClosure(IMethodSymbol function, IInvocationOperation? factory)
+    {
+        if (factory is not null)
+        {
+            SaveFrame((IMethodSymbol)function.ContainingSymbol, factory, 0, 0);
+        }
+    }
+
     internal void Complete(IInvocationOperation call, PageState result)
     {
         results[call] = result.ReadSlot(call.TargetMethod);
@@ -34,19 +56,21 @@ internal sealed partial class PageState
         Resume(result);
     }
 
-    internal IEnumerable<IEnumerable<IMethodSymbol>> Targets(IInvocationOperation call)
+    internal IEnumerable<IEnumerable<(IMethodSymbol Method, IInvocationOperation? Factory)>> Targets(IInvocationOperation call)
     {
         if (call.TargetMethod.MethodKind == MethodKind.DelegateInvoke)
         {
             return PageDelegates.Targets(Origin(call.Instance));
         }
 
-        return [[call.TargetMethod]];
+        return [[(call.TargetMethod, null)]];
     }
 
-    internal void InvalidateArguments(IInvocationOperation call)
+    private static bool Writable(IArgumentOperation item) => item.Parameter?.RefKind is RefKind.Ref or RefKind.Out;
+
+    internal void InvalidateArguments(IEnumerable<IArgumentOperation> arguments)
     {
-        foreach (var argument in call.Arguments.Where(item => item.Parameter?.RefKind is RefKind.Ref or RefKind.Out))
+        foreach (var argument in arguments.Where(Writable))
         {
             Deconstruct(argument.Value, null);
         }
