@@ -17,6 +17,15 @@ internal sealed partial class PageState
         {
             BindVariable(local, value);
         }
+        else if (pattern is IBinaryPatternOperation binary)
+        {
+            Bind(binary.LeftPattern, value);
+            Bind(binary.RightPattern, value);
+        }
+        else if (pattern is INegatedPatternOperation negated)
+        {
+            Bind(negated.Pattern, value);
+        }
         else if (pattern is IRecursivePatternOperation recursive)
         {
             if (recursive.DeclaredSymbol is { } receiver)

@@ -69,6 +69,9 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("query", "PageQuery(var page, var sort)", "page, SortingParameters.None", 1)]
     [InlineData("other", "PageQuery(var page, var sort)", "page, sort", 2)]
     [InlineData("(query.PaginationParameters, query.SortingParameters)", "(var page, var sort)", "page, sort", 0)]
+    [InlineData("query", "not null and { SortingParameters: var sort }", "query.PaginationParameters, sort", 0)]
+    [InlineData("query", "{ PaginationParameters: var page } and { SortingParameters: var sort }", "page, sort", 0)]
+    [InlineData("other", "not null and { SortingParameters: var sort }", "query.PaginationParameters, sort", 1)]
     [InlineData("query", "not null", "query.PaginationParameters, query.SortingParameters", 0)]
     [InlineData("query", "{ } request", "request.PaginationParameters, request.SortingParameters", 0)]
     [InlineData("other", "{ SortingParameters: var sort }", "query.PaginationParameters, sort", 1)]
@@ -90,6 +93,27 @@ public sealed partial class QueryingConventionAnalyzerTests
             """);
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Fact(DisplayName = "A guard with a negated pattern exposes the matched value on the continuation")]
+    public async Task Analyze_WhenANegatedPatternGuardsTheMapper_TracksTheBoundInput()
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + """
+            public class Mapper
+            {
+                public PageQuery Map(PageQuery query)
+                {
+                    if (query is not { SortingParameters: var sort })
+                    {
+                        throw new InvalidOperationException();
+                    }
+
+                    return new PageQuery(query.PaginationParameters, sort);
+                }
+            }
+            """);
+
+        diagnostics.ShouldBeEmpty();
     }
 
     [Theory(DisplayName = "Struct pattern bindings copy the query independently")]
