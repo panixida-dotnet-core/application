@@ -81,6 +81,8 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("sortingParameters = Outer().SelectMany(x => Inner(x)).ToArray()[0];", 0)]
     [InlineData("sortingParameters = Outer().SelectMany(x => Inner(x)).ToArray()[1];", 1)]
     [InlineData("_ = Outer().SelectMany(x => Inner(x));", 0)]
+    [InlineData("_ = Outer().SelectMany(x => Inner(x).Concat(Inner(x))).Last();", 1)]
+    [InlineData("System.Collections.Generic.IEnumerable<int> Repeat() { while (true) yield return 0; } _ = Repeat().Take(3).ToList();", 0)]
     [InlineData("sortingParameters = Outer().SelectMany(x => Inner(x), (x, y) => y).First();", 0)]
     [InlineData("sortingParameters = Outer().SelectMany(x => Inner(x), (x, y) => SortingParameters.None).First();", 1)]
     [InlineData("var pending = Outer(); pending = Outer().SelectMany(x => pending); _ = pending.ToArray();", 0)]
