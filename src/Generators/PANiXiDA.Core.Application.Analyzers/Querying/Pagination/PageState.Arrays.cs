@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
 using Allocation = (Microsoft.CodeAnalysis.IOperation Site, object? Context);
-using Entry = (int Position, object? Key, bool Optional);
+using Entry = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, int Position, object? Key, bool Optional);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 using Stored = (System.Collections.Immutable.ImmutableHashSet<object>? Value, bool Optional);
 

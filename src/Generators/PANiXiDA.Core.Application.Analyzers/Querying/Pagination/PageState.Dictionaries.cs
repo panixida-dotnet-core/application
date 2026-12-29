@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
 using Allocation = (Microsoft.CodeAnalysis.IOperation Site, object? Context);
-using Entry = (int Position, object? Key, bool Optional);
+using Entry = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, int Position, object? Key, bool Optional);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
@@ -32,17 +32,17 @@ internal sealed partial class PageState
 
     private Origins? FindEntry(Allocation site, IOperation key, Origins? fallback)
     {
-        if (site.Site is not IInvocationOperation call || !key.ConstantValue.HasValue)
+        if (!key.ConstantValue.HasValue)
         {
             return null;
         }
 
-        var identity = PageCalls.DistinctKey(call, key.ConstantValue.Value, this);
         var contents = arrays[site];
         var candidates = new List<Origins?>();
         var found = false;
         foreach (var entry in contents.OfType<Entry>())
         {
+            var identity = PageCalls.DistinctKey(entry.Call, key.ConstantValue.Value, this);
             if (entry.Key is null || Equals(identity, entry.Key))
             {
                 candidates.Add(tuples.Get(contents, entry.Position));

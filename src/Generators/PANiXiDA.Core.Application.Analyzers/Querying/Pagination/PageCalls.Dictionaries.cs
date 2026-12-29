@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis.Operations;
+
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
@@ -13,10 +15,29 @@ internal sealed partial class PageCalls
         foreach (var element in Compose(steps, state))
         {
             var item = Restore(state, element);
-            var key = selectors.Length == 0 ? item : SelectorKey(selectors[0], Callback(selectors[0], call, state, item), item);
-            var identity = key?.ConstantValue is { HasValue: true } literal ? DistinctKey(call, literal.Value, state) : null;
-            keys.Add((entries.Count, identity, state.MaySkip));
+            var key = item;
             var value = element.Value;
+            if (selectors.Length == 0)
+            {
+                if (item is ITupleOperation pair)
+                {
+                    key = pair.Elements[0];
+                    value = state.Elements(element.Value).ElementAtOrDefault(1);
+                }
+                else
+                {
+                    var arguments = item?.ChildOperations.OfType<IArgumentOperation>().Select(argument => argument.Value).ToArray() ?? [];
+                    key = arguments.ElementAtOrDefault(0);
+                    value = state.Element(arguments.ElementAtOrDefault(1));
+                }
+            }
+            else
+            {
+                key = SelectorKey(selectors[0], Callback(selectors[0], call, state, item), item);
+            }
+
+            var identity = key?.ConstantValue is { HasValue: true } literal ? DistinctKey(call, literal.Value, state) : null;
+            keys.Add((call, entries.Count, identity, state.MaySkip));
             if (selectors.Length > 1)
             {
                 Callback(selectors[1], call, state, Restore(state, element));
