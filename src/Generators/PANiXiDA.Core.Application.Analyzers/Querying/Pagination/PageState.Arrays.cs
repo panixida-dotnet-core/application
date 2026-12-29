@@ -17,6 +17,13 @@ internal sealed partial class PageState
 
     private const int MaximumTrackedLength = 4096;
 
+    internal Origins Group(IInvocationOperation call, int index, Origins? key, IEnumerable<Origins?> values)
+    {
+        Allocation site = (call, (allocationContext, index));
+        arrays[site] = tuples.Create(values);
+        return tuples.Create([key]).Add(site);
+    }
+
     private Origins AllocateArray(IArrayCreationOperation array)
     {
         if (array.Initializer is { } initializer)

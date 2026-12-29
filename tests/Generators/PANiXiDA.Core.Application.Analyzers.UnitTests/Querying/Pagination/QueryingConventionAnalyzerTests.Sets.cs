@@ -132,4 +132,30 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "A guaranteed duplicate still produces an effect if the earlier key was optional")]
+    [InlineData("optional.Concat(input).Distinct()", 0)]
+    [InlineData("input.Concat(optional).Distinct()", 0)]
+    [InlineData("optional.Concat(optional).Distinct()", 1)]
+    [InlineData("optional.Concat(input).DistinctBy(x => x)", 0)]
+    [InlineData("optional.Distinct()", 1)]
+    public async Task Analyze_WhenDeduplicatingOptionalKeys_PreservesGuaranteedEffects(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var saved = sortingParameters;
+                    sortingParameters = SortingParameters.None;
+                    var input = new[] { 0 };
+                    var optional = input.Where(_ => flag);
+                    _ = {{statement}}.Select(x => { sortingParameters = saved; return x; }).ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

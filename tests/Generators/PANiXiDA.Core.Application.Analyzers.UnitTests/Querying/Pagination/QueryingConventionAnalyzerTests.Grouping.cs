@@ -1,0 +1,61 @@
+namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Querying;
+
+public sealed partial class QueryingConventionAnalyzerTests
+{
+    [Theory(DisplayName = "GroupBy consumes the entire source before exposing a group")]
+    [InlineData("_ = Values().GroupBy(x => x).First();", 1)]
+    [InlineData("_ = Values().GroupBy(x => x);", 0)]
+    [InlineData("_ = Values().GroupBy(x => 0).Any();", 1)]
+    [InlineData("var e = Values().GroupBy(x => x).GetEnumerator(); e.MoveNext();", 1)]
+    [InlineData("var e = Values().GroupBy(x => x).GetEnumerator(); e.Dispose();", 0)]
+    [InlineData("_ = Values().Take(1).GroupBy(x => x).First();", 0)]
+    [InlineData("_ = new[] { 0, 1 }.GroupBy(_ => 0).Skip(1).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 0)]
+    [InlineData("_ = new[] { 0, 1 }.GroupBy(x => x).Skip(1).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
+    [InlineData("_ = new[] { 0, 1 }.GroupBy(x => { sortingParameters = SortingParameters.None; return x; }).First();", 1)]
+    public async Task Analyze_WhenConsumingAGroup_BuffersItsSource(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<int> Values()
+                    {
+                        yield return 0;
+                        sortingParameters = SortingParameters.None;
+                        yield return 1;
+                    }
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Grouping retains key and element provenance and separates result projection")]
+    [InlineData("input.GroupBy(x => x).First().Key", 0)]
+    [InlineData("input.GroupBy(x => SortingParameters.None).First().Key", 1)]
+    [InlineData("input.GroupBy(x => 0).First().First()", 0)]
+    [InlineData("input.GroupBy(x => 0, x => SortingParameters.None).First().First()", 1)]
+    [InlineData("input.GroupBy(x => 0, (key, items) => items.First()).First()", 0)]
+    [InlineData("input.GroupBy(x => (string)null).First().First()", 0)]
+    [InlineData("input.GroupBy(selector).First().First()", 0)]
+    public async Task Analyze_WhenProjectingAGroup_RetainsGroupedValues(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, Func<SortingParameters, int> selector)
+                {
+                    var input = new[] { sortingParameters };
+                    sortingParameters = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+}

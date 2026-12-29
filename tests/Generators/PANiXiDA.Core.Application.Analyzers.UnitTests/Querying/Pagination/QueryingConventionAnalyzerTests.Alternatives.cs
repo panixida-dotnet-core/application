@@ -326,4 +326,35 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "ElementAt tracks all possible positions after optional inputs")]
+    [InlineData("optional.Concat(replacement).ElementAt(0)", 1)]
+    [InlineData("optional.Concat(replacement).ElementAtOrDefault(0)!", 1)]
+    [InlineData("optional.Concat(replacement).ElementAt(1)", 1)]
+    [InlineData("optional.Concat(new[] { sortingParameters }).ElementAt(0)", 0)]
+    [InlineData("optional.Concat(new[] { sortingParameters }).ElementAtOrDefault(1)!", 1)]
+    [InlineData("replacement.Concat(optional).ElementAt(^1)", 1)]
+    [InlineData("replacement.Concat(optional).ElementAt(^2)", 1)]
+    [InlineData("optional.Concat(new[] { sortingParameters }).ElementAt(^1)", 0)]
+    [InlineData("optional.ElementAtOrDefault(^1)!", 1)]
+    [InlineData("optional.ElementAtOrDefault(index)!", 1)]
+    [InlineData("optional.ElementAtOrDefault(^index)!", 1)]
+    [InlineData("optional.ElementAtOrDefault(-1)!", 1)]
+    public async Task Analyze_WhenIndexingAnOptionalSequence_MergesPossibleValues(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag, int index)
+                {
+                    var optional = new[] { sortingParameters }.Where(_ => flag);
+                    var replacement = new[] { SortingParameters.None };
+                    sortingParameters = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

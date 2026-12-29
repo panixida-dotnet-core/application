@@ -119,7 +119,7 @@ internal sealed partial class PageCalls
     private static IOperation? SelectorKey(object selector, IOperation? expression, IOperation? element)
     {
         return expression is IParameterReferenceOperation parameter && PageDelegates.InvocationList(selector).Any(target =>
-            SymbolEqualityComparer.Default.Equals(target.Method, parameter.Parameter.ContainingSymbol))
+            SymbolEqualityComparer.Default.Equals(target.Method.OriginalDefinition, parameter.Parameter.ContainingSymbol))
             ? element : expression;
     }
 

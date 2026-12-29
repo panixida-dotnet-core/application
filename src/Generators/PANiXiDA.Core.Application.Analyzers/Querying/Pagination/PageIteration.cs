@@ -126,7 +126,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal static bool Buffers(IInvocationOperation call)
     {
         return call.TargetMethod.Name is nameof(Enumerable.Reverse) or nameof(Enumerable.OrderBy) or nameof(Enumerable.OrderByDescending)
-            or OrderAscending or OrderDescending || Secondary(call);
+            or OrderAscending or OrderDescending or nameof(Enumerable.GroupBy) || Secondary(call);
     }
 
     internal static bool Secondary(IInvocationOperation call)

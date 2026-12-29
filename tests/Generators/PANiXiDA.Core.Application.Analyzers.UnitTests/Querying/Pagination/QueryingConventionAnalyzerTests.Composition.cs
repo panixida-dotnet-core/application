@@ -743,4 +743,31 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "A rejecting TakeWhile disposes both SelectMany cursors")]
+    [InlineData("new[] { 0 }.SelectMany(_ => Values()).TakeWhile(_ => false)", 1)]
+    [InlineData("Values().SelectMany(_ => new[] { 0 }).TakeWhile(_ => false)", 1)]
+    [InlineData("new[] { 0 }.SelectMany(_ => Values()).TakeWhile(_ => true)", 0)]
+    [InlineData("Values().SelectMany(_ => Values()).TakeWhile(_ => false)", 1)]
+    public async Task Analyze_WhenExhaustingAFlattenedSequence_DisposesSuspendedIterators(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<int> Values()
+                    {
+                        try { yield return 0; }
+                        finally { sortingParameters = SortingParameters.None; }
+                    }
+                    var e = {{statement}}.GetEnumerator();
+                    e.MoveNext();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

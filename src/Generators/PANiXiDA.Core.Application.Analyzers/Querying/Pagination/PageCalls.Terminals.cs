@@ -39,6 +39,12 @@ internal sealed partial class PageCalls
             return state;
         }
 
+        if (call.TargetMethod.Name is nameof(Enumerable.ElementAt) or nameof(Enumerable.ElementAtOrDefault))
+        {
+            ElementAt(steps, state);
+            return state;
+        }
+
         return SelectResult(steps, caller, state);
     }
 
@@ -52,19 +58,12 @@ internal sealed partial class PageCalls
             or nameof(Enumerable.SingleOrDefault);
         var remaining = step.MatchLimit;
         var values = new List<ImmutableHashSet<object>?>();
-        var index = IndexArgument(call);
-        if (index?.ConstantValue.Value is int and < 0)
-        {
-            state.Select(call, null);
-            return state;
-        }
-
         var bounded = steps.Any(source => source.Stages.Any(stage =>
             stage.Count is null && stage.Call.TargetMethod.Name == nameof(Enumerable.Take)));
         PageState? possible = bounded ? state.Copy() : null;
         foreach (var element in Compose(steps, state))
         {
-            var match = TestTerminal(step, state, Restore(state, element), (index, values.Count));
+            var match = TestTerminal(step, state, Restore(state, element));
             if (match != false)
             {
                 selected = Choose(hasSelection, match is null || state.MaySkip, selected, element.Value);
@@ -84,7 +83,7 @@ internal sealed partial class PageCalls
             }
         }
 
-        StoreResult(state, call, values, FromEnd(index, values, selected));
+        StoreResult(state, call, values, selected);
         Collect(ref possible, state);
         return possible!;
     }
@@ -102,23 +101,6 @@ internal sealed partial class PageCalls
         }
     }
 
-    private static IOperation? IndexArgument(IInvocationOperation call)
-    {
-        return call.TargetMethod.Name is nameof(Enumerable.ElementAt) or nameof(Enumerable.ElementAtOrDefault)
-            ? call.Arguments.First(argument => argument.Parameter!.Name == "index").Value
-            : null;
-    }
-
-    private static ImmutableHashSet<object>? FromEnd(IOperation? index, List<ImmutableHashSet<object>?> values, ImmutableHashSet<object>? selected)
-    {
-        if (index is IUnaryOperation { Operand.ConstantValue.Value: int offset })
-        {
-            return offset > 0 && offset <= values.Count ? values[values.Count - offset] : null;
-        }
-
-        return selected;
-    }
-
     private static ImmutableHashSet<object>? Choose(bool hasSelection, bool uncertain, ImmutableHashSet<object>? previous, ImmutableHashSet<object>? current)
     {
         return hasSelection && uncertain ? PageState.MergeValues([previous, current]) : current;
@@ -129,18 +111,8 @@ internal sealed partial class PageCalls
         return bounded || step.ShortCircuit && (match is null || state.MaySkip);
     }
 
-    private bool? TestTerminal(PageIteration step, PageState state, IOperation? item, (IOperation? Argument, int Position) index)
+    private bool? TestTerminal(PageIteration step, PageState state, IOperation? item)
     {
-        if (index.Argument is { } argument)
-        {
-            if (argument is IUnaryOperation)
-            {
-                return false;
-            }
-
-            return argument.ConstantValue.Value is int target ? index.Position == target : null;
-        }
-
         if (step.Cursor.TargetMethod.Name == nameof(Enumerable.Contains))
         {
             return Contains(step.Cursor, state, item);
@@ -268,6 +240,7 @@ internal sealed partial class PageCalls
     private IOperation? InvokeCallback(IMethodSymbol predicate, IInvocationOperation call, PageState state, Element element, Element? inner)
     {
         EnsureIndex();
+        predicate = predicate.OriginalDefinition;
         if (!functions.TryGetValue(predicate, out var body))
         {
             return state.ExternalProjection(predicate, call, element.Item);
@@ -334,7 +307,7 @@ internal sealed partial class PageCalls
             return null;
         }
 
-        var function = PageDelegates.InvocationList(predicate).Last().Method;
+        var function = PageDelegates.InvocationList(predicate).Last().Method.OriginalDefinition;
         if (!SymbolEqualityComparer.Default.Equals(parameter.Parameter.ContainingSymbol, function))
         {
             return null;

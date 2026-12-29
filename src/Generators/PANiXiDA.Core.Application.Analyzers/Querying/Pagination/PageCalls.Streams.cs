@@ -140,6 +140,11 @@ internal sealed partial class PageCalls
             return source;
         }
 
+        if (stage.Call.TargetMethod.Name == nameof(Enumerable.GroupBy))
+        {
+            return GroupBy(stage, state, source);
+        }
+
         if (PageIteration.Buffers(stage.Call))
         {
             var secondary = step.Pipeline.SkipWhile(item => item.Call != stage.Call).Skip(1)

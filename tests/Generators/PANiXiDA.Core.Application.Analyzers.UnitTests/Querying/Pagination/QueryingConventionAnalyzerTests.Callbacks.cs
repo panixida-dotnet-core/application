@@ -368,4 +368,28 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Constructed generic callbacks execute the indexed local definition")]
+    [InlineData("_ = new[] { 0 }.Select(Project<int>).ToArray();", 1)]
+    [InlineData("_ = new[] { 0 }.Select(Identity<int>).ToArray();", 0)]
+    [InlineData("_ = new[] { 1 }.OrderBy(Project<int>).First();", 1)]
+    [InlineData("sortingParameters = new[] { sortingParameters }.Select(Identity<SortingParameters>).First();", 0)]
+    [InlineData("sortingParameters = new[] { SortingParameters.None }.Select(Identity<SortingParameters>).First();", 1)]
+    public async Task Analyze_WhenBindingGenericMethodGroups_AnalyzesTheDeclaredBody(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    T Project<T>(T value) { sortingParameters = SortingParameters.None; return value; }
+                    T Identity<T>(T value) => value;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

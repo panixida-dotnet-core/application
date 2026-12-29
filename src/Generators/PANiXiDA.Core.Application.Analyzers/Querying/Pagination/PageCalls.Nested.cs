@@ -64,7 +64,13 @@ internal sealed partial class PageCalls
                 return state;
             }
 
-            if (exhausted || !rejected.Add((inner[0].Block, inner[0].Offset)))
+            if (exhausted)
+            {
+                DisposeInner(call, step, stage, state);
+                return state;
+            }
+
+            if (!rejected.Add((inner[0].Block, inner[0].Offset)))
             {
                 return state;
             }

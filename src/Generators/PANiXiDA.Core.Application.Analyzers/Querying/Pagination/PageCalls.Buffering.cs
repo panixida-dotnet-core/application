@@ -142,12 +142,12 @@ internal sealed partial class PageCalls
         }
 
         var key = (call, DistinctKey(call, item.ConstantValue.Value, state));
-        if (counts.ContainsKey(key))
+        if (counts.TryGetValue(key, out var present) && present > 0)
         {
             return true;
         }
 
-        counts[key] = 1;
+        counts[key] = state.MaySkip ? 0 : 1;
         return false;
     }
 

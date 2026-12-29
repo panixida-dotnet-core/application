@@ -314,6 +314,8 @@ internal sealed partial class PageState
         return member switch
         {
             IPropertyReferenceOperation { Property.IsIndexer: true } indexer => ReadIndex(indexer, source),
+            IPropertyReferenceOperation { Property.Name: nameof(IGrouping<,>.Key) } group
+                when group.Property.ContainingType.MetadataName == typeof(IGrouping<,>).Name => tuples.Get(source, 0),
             IPropertyReferenceOperation { Property.Name: nameof(System.Collections.IEnumerator.Current) } when HasCursor(source)
                 => Current(source!),
             IPropertyReferenceOperation property when property.Property.Name is "Value" or "ValueOrDefault"
