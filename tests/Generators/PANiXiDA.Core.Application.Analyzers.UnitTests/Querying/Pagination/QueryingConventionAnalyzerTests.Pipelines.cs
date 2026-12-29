@@ -246,12 +246,14 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("sortingParameters = Enumerable.Repeat(SortingParameters.None, 2).First();", 1)]
     [InlineData("sortingParameters = Enumerable.Repeat(sortingParameters, count).FirstOrDefault(SortingParameters.None);", 1)]
     [InlineData("Enumerable.Empty<int>().Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 0)]
+    [InlineData("sortingParameters = external.Current;", 1)]
     public async Task Analyze_WhenConsumingGenerators_ExecutesCallbacksAccordingToCount(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
             public class Mapper
             {
-                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int count)
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int count,
+                    System.Collections.Generic.IEnumerator<SortingParameters> external)
                 {
                     var saved = sortingParameters;
                     {{statement}}
