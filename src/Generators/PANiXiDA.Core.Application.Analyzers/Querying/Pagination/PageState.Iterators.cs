@@ -99,9 +99,14 @@ internal sealed partial class PageState
         return result;
     }
 
-    internal void SetCurrent(PageIteration step, Origins? value)
+    internal void SetCurrent(IEnumerable<(PageIteration Step, Origins? Value)> elements)
     {
-        Set(frames, (step.Cursor, step.Method.ReturnType), value);
+        foreach (var group in elements.GroupBy(element => (element.Step.Cursor, element.Step.Method.ReturnType)))
+        {
+            var alternatives = group.Select(element => element.Value).ToArray();
+            var value = alternatives.Contains(null) ? null : Origins.Empty.Union(alternatives.SelectMany(item => item!));
+            Set(frames, group.Key, value);
+        }
     }
 
     internal IEnumerable<PageIteration> Enumerated(IInvocationOperation call)

@@ -76,10 +76,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
             }
 
             state.Complete(call, advanced!);
-            foreach (var (step, value) in elements)
-            {
-                state.SetCurrent(step, value);
-            }
+            state.SetCurrent(elements);
 
             if (found)
             {

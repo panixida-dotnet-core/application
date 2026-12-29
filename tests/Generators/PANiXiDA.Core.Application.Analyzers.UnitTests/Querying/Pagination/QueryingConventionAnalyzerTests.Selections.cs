@@ -38,6 +38,8 @@ public sealed partial class QueryingConventionAnalyzerTests
 
     [Theory(DisplayName = "Current returns the value of the last successful advance")]
     [InlineData("var e = Values().GetEnumerator(); e.MoveNext(); return Map(e.Current);", 0)]
+    [InlineData("var e = new[] { SortingParameters.None }.AsEnumerable().GetEnumerator(); e.MoveNext(); return Map(e.Current);", 1)]
+    [InlineData("var e = Values().OrderBy(value => 0).GetEnumerator(); e.MoveNext(); return Map(e.Current);", 0)]
     [InlineData("var e = Values().GetEnumerator(); e.MoveNext(); e.MoveNext(); return Map(e.Current);", 1)]
     [InlineData("var e = Values().Select(value => SortingParameters.None).GetEnumerator(); e.MoveNext(); return Map(e.Current);", 1)]
     [InlineData("var e = Values().Take(1).GetEnumerator(); e.MoveNext(); return Map(e.Current);", 0)]
