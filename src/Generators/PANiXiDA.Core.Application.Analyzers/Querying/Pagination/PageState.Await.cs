@@ -111,12 +111,12 @@ internal sealed partial class PageState
             var pending = frames[((factory, context), method)];
             if (pending.IsEmpty)
             {
-                yield return new PageIteration(method, factory, factory, (0, 0), PageConsumption.Cached) { TaskContext = context };
+                yield return new PageIteration(method, factory, factory, (0, 0), PageConsumption.Cached, taskContext: context);
             }
 
             foreach (var (block, offset) in pending.OfType<(int, int)>())
             {
-                yield return new PageIteration(method, factory, factory, (block, offset), PageConsumption.Complete) { TaskContext = context };
+                yield return new PageIteration(method, factory, factory, (block, offset), PageConsumption.Complete, taskContext: context);
             }
         }
     }
