@@ -6,7 +6,6 @@ internal sealed class PagePairings
     private readonly Stack<int> pending = new();
     private int position;
     private int omitted;
-    private int fixedPrefix;
 
     internal bool? Include()
     {
@@ -16,7 +15,7 @@ internal sealed class PagePairings
         }
 
         var bit = 1 << position++;
-        if (bit > fixedPrefix)
+        if (bit > omitted)
         {
             pending.Push(omitted | bit);
         }
@@ -33,7 +32,6 @@ internal sealed class PagePairings
 
         position = 0;
         omitted = pending.Pop();
-        fixedPrefix = omitted;
         return true;
     }
 }

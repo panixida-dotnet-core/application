@@ -410,6 +410,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("optional.Concat(replacement).Zip(one, (a,b) => a).First()", 1)]
     [InlineData("one.Zip(optional.Concat(replacement), (a,b) => b).First()", 1)]
     [InlineData("optional.Concat(input).Zip(one, (a,b) => a).First()", 0)]
+    [InlineData("optional.Concat(input).Zip(one.Concat(one), (a,b) => a).Last()", 0)]
     [InlineData("optional.Concat(replacement).Zip(one).First().First", 1)]
     [InlineData("one.Zip(one, optional.Concat(replacement)).First().Third", 1)]
     [InlineData("optional.Concat(input).Zip(optional.Concat(input), (a,b) => a).First()", 0)]
