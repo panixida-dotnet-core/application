@@ -8,6 +8,7 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 internal sealed partial class PageState
 {
     private static readonly Func<IArgumentOperation, bool> Writable = item => item.Parameter?.RefKind is RefKind.Ref or RefKind.Out;
+    private readonly Dictionary<IInvocationOperation, int> callbackCounts = [];
     private readonly Dictionary<IOperation, Origins?> results = [];
     private readonly Dictionary<IInvocationOperation, Origins> returnedStorage = [];
 
@@ -27,7 +28,7 @@ internal sealed partial class PageState
     internal void Return(IInvocationOperation call, IOperation value)
     {
         ReturnsCompletedTask = Completed(value);
-        if (call.TargetMethod.ReturnsByRef && BindStorage(call.TargetMethod, value))
+        if ((call.TargetMethod.ReturnsByRef || call.TargetMethod.ReturnsByRefReadonly) && BindStorage(call.TargetMethod, value))
         {
             return;
         }
@@ -134,6 +135,15 @@ internal sealed partial class PageState
         {
             Deconstruct(argument.Value, null);
         }
+    }
+
+    internal PageState EnterCallback(IInvocationOperation call, IOperation? item)
+    {
+        callbackCounts.TryGetValue(call, out var index);
+        callbackCounts[call] = index + 1;
+        var initial = Capture();
+        initial.allocationContext = (allocationContext, call, item, index);
+        return initial;
     }
 
     internal PageState Enter(IMethodSymbol function, IInvocationOperation call)

@@ -291,7 +291,7 @@ internal sealed partial class PageCalls
     private IOperation? ExecuteCallback(IMethodSymbol predicate, IInvocationOperation call, PageState state, Element element, Element? inner,
         ControlFlowGraph body)
     {
-        var initial = state.Capture();
+        var initial = state.EnterCallback(call, element.Item);
         initial.BindElement(predicate, element.Value);
         if (inner is { } second)
         {

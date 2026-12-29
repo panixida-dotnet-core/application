@@ -30,15 +30,21 @@ internal enum PageConsumption
 }
 
 internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation factory, IInvocationOperation cursor,
-    (int Block, int Offset) position, PageConsumption consumption, (int Order, bool ShortCircuit, object? Predicate)? terminal = null, object? pipeline = null,
-    object? taskContext = null)
+    (int Block, int Offset) position, PageConsumption consumption, (int Order, bool ShortCircuit, object? Predicate)? terminal = null, object? pipeline = null)
 {
     internal const int Buffered = -1;
     internal const string MinBy = "MinBy";
     internal const string MaxBy = "MaxBy";
     internal const string OrderAscending = "Order";
     internal const string OrderDescending = "OrderDescending";
-    internal object? TaskContext { get; } = taskContext;
+
+    internal PageIteration((IMethodSymbol Method, IInvocationOperation Factory, object? Context) task, (int Block, int Offset) position,
+        PageConsumption consumption) : this(task.Method, task.Factory, task.Factory, position, consumption)
+    {
+        TaskContext = task.Context;
+    }
+
+    internal object? TaskContext { get; }
     internal object TaskFrame => (Factory, TaskContext);
     internal IMethodSymbol Method { get; } = method;
     internal IInvocationOperation Factory { get; } = factory;

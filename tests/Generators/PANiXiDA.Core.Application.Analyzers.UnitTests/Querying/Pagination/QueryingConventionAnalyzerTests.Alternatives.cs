@@ -278,4 +278,27 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "An optional element can still leave a sequence empty")]
+    [InlineData("input.Where(_ => flag).DefaultIfEmpty(SortingParameters.None).First()", 1)]
+    [InlineData("input.Where(_ => flag).DefaultIfEmpty(sortingParameters).First()", 0)]
+    [InlineData("input.Where(_ => flag).DefaultIfEmpty(SortingParameters.None).Last()", 1)]
+    [InlineData("input.Where(_ => flag).Concat(input).DefaultIfEmpty(SortingParameters.None).Last()", 0)]
+    [InlineData("input.Concat(input.Where(_ => flag)).DefaultIfEmpty(SortingParameters.None).Last()", 0)]
+    public async Task Analyze_WhenApplyingAnOptionalDefault_MergesTheFallback(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var input = new[] { sortingParameters };
+                    sortingParameters = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

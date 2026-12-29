@@ -270,4 +270,27 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Repeated allocations in a selector belong to the individual callback invocation")]
+    [InlineData("var wrapped = input.Select(value => new[] { value }).ToArray(); sortingParameters = wrapped[0][0];", 1)]
+    [InlineData("var wrapped = input.Select(value => new[] { value }).ToArray(); sortingParameters = wrapped[1][0];", 0)]
+    [InlineData("var wrapped = input.Reverse().Select(value => new[] { value }).ToList(); sortingParameters = wrapped[0][0];", 0)]
+    [InlineData("var wrapped = input.Reverse().Select(value => new[] { value }).ToList(); sortingParameters = wrapped[1][0];", 1)]
+    [InlineData("var wrapped = input.Select(value => new[] { value }).ToArray(); wrapped[0][0] = SortingParameters.None; sortingParameters = wrapped[1][0];", 0)]
+    public async Task Analyze_WhenProjectingNestedArrays_KeepsEarlierAllocations(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var input = new[] { SortingParameters.None, sortingParameters };
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

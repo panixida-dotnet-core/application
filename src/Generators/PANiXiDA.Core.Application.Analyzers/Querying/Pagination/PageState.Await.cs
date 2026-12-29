@@ -106,17 +106,17 @@ internal sealed partial class PageState
             yield return new PageIteration(method, factory, cursor, (block, offset), disposing ? PageConsumption.ResumeDispose : PageConsumption.Resume);
         }
 
-        foreach (var (method, factory, context) in value.OfType<PendingCall>())
+        foreach (var taskCall in value.OfType<PendingCall>())
         {
-            var pending = frames[((factory, context), method)];
+            var pending = frames[((taskCall.Factory, taskCall.Context), taskCall.Method)];
             if (pending.IsEmpty)
             {
-                yield return new PageIteration(method, factory, factory, (0, 0), PageConsumption.Cached, taskContext: context);
+                yield return new PageIteration(taskCall, (0, 0), PageConsumption.Cached);
             }
 
             foreach (var (block, offset) in pending.OfType<(int, int)>())
             {
-                yield return new PageIteration(method, factory, factory, (block, offset), PageConsumption.Complete, taskContext: context);
+                yield return new PageIteration(taskCall, (block, offset), PageConsumption.Complete);
             }
         }
     }

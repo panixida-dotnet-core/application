@@ -657,4 +657,53 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "An unknown comparer allows both stopping and continuing SequenceEqual")]
+    [InlineData("_ = Values().SequenceEqual(new[] { \"a\", \"z\" }, comparer);", 1)]
+    [InlineData("_ = Values().SequenceEqual(new[] { \"a\", \"z\" }, StringComparer.Ordinal);", 0)]
+    [InlineData("_ = Values().SequenceEqual(new[] { \"a\", \"z\" }, StringComparer.OrdinalIgnoreCase);", 1)]
+    [InlineData("_ = Values().SequenceEqual(new[] { \"a\", \"z\" }, external);", 1)]
+    public async Task Analyze_WhenComparingWithAnUnknownComparer_MergesPossibleStops(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, System.Collections.Generic.IEqualityComparer<string> external)
+                {
+                    System.Collections.Generic.IEnumerable<string> Values()
+                    {
+                        yield return "A";
+                        sortingParameters = SortingParameters.None;
+                        yield return "z";
+                    }
+                    var comparer = StringComparer.OrdinalIgnoreCase;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "A captured parameter in a key selector is independent of the current element")]
+    [InlineData("_ => key", 1)]
+    [InlineData("value => value", 0)]
+    [InlineData("value => key", 1)]
+    public async Task Analyze_WhenOrderingByACapturedParameter_PreservesStableTies(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int key)
+                {
+                    _ = new[] { 1, 0 }.OrderBy({{statement}}).TakeWhile(x => x != 0)
+                        .Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

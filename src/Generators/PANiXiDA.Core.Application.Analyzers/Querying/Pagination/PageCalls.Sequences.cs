@@ -1,3 +1,4 @@
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
@@ -34,16 +35,29 @@ internal sealed partial class PageCalls
                 return;
             }
 
-            if (first.Current.Item?.ConstantValue is not { HasValue: true } a || second.Current.Item?.ConstantValue is not { HasValue: true } b)
-            {
-                Collect(ref result, state.Copy());
-            }
-            else if (!Equals(DistinctKey(call, a.Value, state), DistinctKey(call, b.Value, state)))
+            var match = EqualItems(call, state, first.Current.Item, second.Current.Item);
+            if (match == false)
             {
                 return;
+            }
+
+            if (match is null)
+            {
+                Collect(ref result, state.Copy());
             }
         }
 
         second.MoveNext();
+    }
+
+    private static bool? EqualItems(IInvocationOperation call, PageState state, IOperation? first, IOperation? second)
+    {
+        if (first?.ConstantValue is not { HasValue: true } a || second?.ConstantValue is not { HasValue: true } b)
+        {
+            return null;
+        }
+
+        var equal = Equals(DistinctKey(call, a.Value, state), DistinctKey(call, b.Value, state));
+        return state.MaySkip ? null : equal;
     }
 }

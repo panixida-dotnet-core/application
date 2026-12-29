@@ -178,13 +178,19 @@ internal sealed partial class PageCalls
     {
         if (operand == PageSet.Observed)
         {
-            counts[(call, null)] = 1;
+            counts.TryGetValue((call, null), out var seen);
+            counts[(call, null)] = state.MaySkip ? seen : 1;
             return true;
         }
 
         if (operand == PageSet.Fallback)
         {
-            return !counts.ContainsKey((call, null));
+            if (!counts.TryGetValue((call, null), out var seen))
+            {
+                return true;
+            }
+
+            return seen > 0 ? false : null;
         }
 
         var building = operand is PageSet.Exclusions or PageSet.Matches;

@@ -171,6 +171,7 @@ internal sealed partial class PageCalls
             var accepted = Filter([stage], state, ref item, counts, out var exhausted);
             if (accepted != false)
             {
+                var optional = state.MaySkip;
                 var skipped = accepted is null ? state.Copy() : null;
                 state.MaySkip |= accepted is null;
                 try
@@ -182,6 +183,7 @@ internal sealed partial class PageCalls
                     if (skipped is not null)
                     {
                         state.Merge(skipped);
+                        state.MaySkip = optional;
                     }
                 }
             }

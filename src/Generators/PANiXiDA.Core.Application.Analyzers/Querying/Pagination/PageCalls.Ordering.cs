@@ -127,7 +127,10 @@ internal sealed partial class PageCalls
         foreach (var element in elements)
         {
             var expression = Callback(stage.Predicate, stage.Call, state, Restore(state, element));
-            var key = expression is IParameterReferenceOperation ? element.Item : expression;
+            var key = expression is IParameterReferenceOperation parameter
+                && PageDelegates.InvocationList(stage.Predicate).Any(target =>
+                    SymbolEqualityComparer.Default.Equals(target.Method, parameter.Parameter.ContainingSymbol))
+                ? element.Item : expression;
             keys.Add(key?.ConstantValue ?? default);
         }
 

@@ -265,4 +265,26 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).Order().ShouldBe(Enumerable.Repeat(Forwarding, count).Prepend(MethodSorting));
     }
+
+    [Theory(DisplayName = "A ref readonly return preserves the underlying storage")]
+    [InlineData("ref readonly var alias = ref Alias(values); values[0] = SortingParameters.None;", 1)]
+    [InlineData("var alias = Alias(values); values[0] = SortingParameters.None;", 0)]
+    [InlineData("values[0] = SortingParameters.None; ref readonly var alias = ref Alias(values); values[0] = sortingParameters;", 0)]
+    public async Task Analyze_WhenReadingAReadonlyReturn_ObservesLaterChanges(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    static ref readonly SortingParameters Alias(SortingParameters[] values) => ref values[0];
+                    var values = new[] { sortingParameters };
+                    {{statement}}
+                    return new PageQuery(paginationParameters, alias);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
