@@ -103,8 +103,8 @@ internal sealed partial class PageState
             case IInvocationOperation { TargetMethod.Name: "TryGetValue" } call when contracts.IsResult(call.TargetMethod.ContainingType):
                 Deconstruct(call.Arguments[0].Value, Origin(call.Instance));
                 break;
-            case IInvocationOperation { TargetMethod.Name: nameof(System.Collections.IEnumerable.GetEnumerator) or "GetAsyncEnumerator" } cursor:
-                CreateCursor(cursor);
+            case IInvocationOperation { TargetMethod.Name: nameof(System.Collections.IEnumerable.GetEnumerator) or "GetAsyncEnumerator" } cursor
+                when CreateCursor(cursor):
                 RecordException(this);
                 break;
             case IInvocationOperation invocation:
@@ -123,6 +123,9 @@ internal sealed partial class PageState
                 }
 
                 RecordException(this);
+                break;
+            case IArgumentOperation { Parameter.RefKind: RefKind.None } argument:
+                results[argument.Value] = StoreValue(argument.Value);
                 break;
             case IAwaitOperation awaited:
                 calls.Await(awaited, this);
@@ -197,11 +200,6 @@ internal sealed partial class PageState
 
     private Origins? Invoke(IInvocationOperation call, Origins? receiver = null)
     {
-        if (results.TryGetValue(call, out var resultValue))
-        {
-            return resultValue;
-        }
-
         if (contracts.IsFromResult(call.TargetMethod) || contracts.IsSuccess(call.TargetMethod))
         {
             return StoreValue(call.Arguments[0].Value);
@@ -281,8 +279,14 @@ internal sealed partial class PageState
 
     private Origins? Origin(IOperation? value)
     {
+        if (value is not null && results.TryGetValue(value, out var evaluated))
+        {
+            return evaluated;
+        }
+
         return value switch
         {
+            ISimpleAssignmentOperation assignment => Origin(assignment.Value),
             ITupleOperation tuple => tuples.Create(tuple.Elements.Select(StoreValue)),
             IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field
                 => tuples.Get(Origin(field.Instance), PageTuple.Index(field.Field)),
@@ -290,8 +294,7 @@ internal sealed partial class PageState
             IParameterReferenceOperation input => ReadSlot(input.Parameter),
             IFlowCaptureReferenceOperation capture => captures.TryGetValue(capture.Id, out var origin) ? origin : null,
             IConversionOperation conversion => StoreValue(conversion.Operand),
-            IAwaitOperation awaited => results.TryGetValue(awaited, out var awaitedResult) ? awaitedResult : Origin(awaited.Operation),
-            IObjectCreationOperation creation when results.TryGetValue(creation, out var created) => created,
+            IAwaitOperation awaited => Origin(awaited.Operation),
             IObjectCreationOperation creation when contracts.IsAwaitable(creation.Type!) && creation.Arguments.Length == 1
                 => StoreValue(creation.Arguments[0].Value),
             IObjectCreationOperation creation when PageSources.IsQuery(creation.Type!, query)
@@ -299,7 +302,7 @@ internal sealed partial class PageState
             IPropertyReferenceOperation property => ReadMember(property, Origin(property.Instance)),
             IDelegateCreationOperation creation => Origin(creation.Target),
             IFlowAnonymousFunctionOperation function => PageDelegates.Create(function.Symbol),
-            IMethodReferenceOperation reference => PageDelegates.Create(reference.Method, Origin(reference.Instance)),
+            IMethodReferenceOperation reference => PageDelegates.Create(reference.Method, CopyValue(reference.Instance?.Type, reference, Origin(reference.Instance))),
             IBinaryOperation { Type.TypeKind: TypeKind.Delegate } binary
                 => PageDelegates.Compose(binary, binary.OperatorKind, Origin(binary.LeftOperand), Origin(binary.RightOperand)),
             IInvocationOperation { Syntax: WithExpressionSyntax copy } clone => Clone(Origin(clone.Instance), copy),

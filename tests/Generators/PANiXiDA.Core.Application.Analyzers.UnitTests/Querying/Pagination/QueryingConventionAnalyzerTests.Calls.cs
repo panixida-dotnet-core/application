@@ -253,4 +253,55 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Local value arguments snapshot the inputs before later arguments write to them")]
+    [InlineData("sortingParameters, sortingParameters = SortingParameters.None", 0)]
+    [InlineData("sortingParameters = SortingParameters.None, saved", 1)]
+    [InlineData("ignored: sortingParameters = SortingParameters.None, value: sortingParameters", 1)]
+    [InlineData("value: sortingParameters, ignored: sortingParameters = SortingParameters.None", 0)]
+    public async Task Analyze_WhenEvaluatingArguments_RespectsEvaluationOrder(string arguments, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var saved = sortingParameters;
+                    SortingParameters Keep(SortingParameters value, SortingParameters ignored) => value;
+                    var sort = Keep({{arguments}});
+                    return new PageQuery(paginationParameters, sort);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Struct method groups capture a boxed copy of the receiver")]
+    [InlineData("", "query.SortingParameters = SortingParameters.None;", 0)]
+    [InlineData("query.SortingParameters = SortingParameters.None;", "query.SortingParameters = original;", 1)]
+    public async Task Analyze_WhenBindingAStructMethod_CopiesTheReceiver(string before, string after, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public struct Request : IQuery<Result<PaginationResult<int>>>
+            {
+                public PaginationParameters PaginationParameters { get; set; }
+                public SortingParameters SortingParameters { get; set; }
+                public SortingParameters Read() => SortingParameters;
+            }
+            public class Mapper
+            {
+                public PageQuery Map(Request query)
+                {
+                    var original = query.SortingParameters;
+                    {{before}}
+                    Func<SortingParameters> read = query.Read;
+                    {{after}}
+                    return new PageQuery(query.PaginationParameters, read());
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

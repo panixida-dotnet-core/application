@@ -42,6 +42,9 @@ public sealed partial class QueryingConventionAnalyzerTests
     [Theory(DisplayName = "Iterator creation defers captured writes until enumeration")]
     [InlineData("var values = Enumerable.Range(1, 3); var iterator = values.GetEnumerator(); iterator.MoveNext();", 0)]
     [InlineData("var pending = Reset();", 0)]
+    [InlineData("_ = Reset().Take(0).ToArray();", 0)]
+    [InlineData("_ = Reset().Take(-1).ToList();", 0)]
+    [InlineData("_ = Reset().Take(1).ToList();", 1)]
     [InlineData("var pending = Reset(); var iterator = pending.GetEnumerator();", 0)]
     [InlineData("var iterator = Reset().GetEnumerator(); iterator.MoveNext();", 1)]
     [InlineData("var pending = Reset(); foreach (var value in pending) { }", 1)]
@@ -190,5 +193,68 @@ public sealed partial class QueryingConventionAnalyzerTests
             """);
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Bounded enumeration advances only as far as its limit or matching predicate")]
+    [InlineData("First(value => value == 1)", 1)]
+    [InlineData("Any(value => value == 1)", 1)]
+    [InlineData("FirstOrDefault(value => value != 0)", 1)]
+    [InlineData("First(value => value == 0)", 0)]
+    [InlineData("Any(value => true)", 0)]
+    [InlineData("Any(value => false)", 0)]
+    [InlineData("Any(value => value > 0)", 1)]
+    [InlineData("First(Matches)", 1)]
+    [InlineData("Any(value => flag)", 1)]
+    [InlineData("Take(1).ToArray()", 0)]
+    [InlineData("Take(2).ToList()", 1)]
+    [InlineData("Take(3).ToList()", 0)]
+    [InlineData("Take(2).Take(1).ToList()", 0)]
+    public async Task Analyze_WhenFilteringOrLimitingASource_StopsAtTheSelectedElement(string terminal, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper(bool flag)
+            {
+                static bool Matches(int value) => value == 1;
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<int> Values()
+                    {
+                        var saved = sortingParameters;
+                        yield return 0;
+                        sortingParameters = SortingParameters.None;
+                        yield return 1;
+                        sortingParameters = saved;
+                    }
+                    _ = Values().{{terminal}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Enumerator names alone never bypass ordinary local function execution")]
+    [InlineData("GetEnumerator")]
+    [InlineData("GetAsyncEnumerator")]
+    public async Task Analyze_WhenLocalFunctionsShareEnumeratorNames_TracksTheirWrites(string method)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerator<int> {{method}}()
+                    {
+                        sortingParameters = SortingParameters.None;
+                        return Enumerable.Empty<int>().GetEnumerator();
+                    }
+                    _ = {{method}}();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe([Forwarding]);
     }
 }

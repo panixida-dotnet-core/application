@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
 using Iterator = (Microsoft.CodeAnalysis.IMethodSymbol Method, Microsoft.CodeAnalysis.Operations.IInvocationOperation Factory,
-    Microsoft.CodeAnalysis.Operations.IInvocationOperation Cursor, int Order);
+    Microsoft.CodeAnalysis.Operations.IInvocationOperation Cursor, int Order, int Limit);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
@@ -53,26 +53,32 @@ internal sealed partial class PageState
         return changed;
     }
 
-    internal BasicBlock? Yielded { get; private set; }
+    internal (BasicBlock Block, int Offset, IOperation? Value)? Yielded { get; private set; }
 
     internal bool Suspended { get; private set; }
 
     internal void Defer(IMethodSymbol method, IInvocationOperation call)
     {
-        symbols[call.TargetMethod] = Origins.Empty.Add(new Iterator(method, call, call, 0));
+        symbols[call.TargetMethod] = Origins.Empty.Add(new Iterator(method, call, call, 0, int.MaxValue));
         SaveFrame(method, call, 0, 0);
     }
 
-    internal void CreateCursor(IInvocationOperation call)
+    internal bool CreateCursor(IInvocationOperation call)
     {
         var instances = Origins.Empty;
-        foreach (var (method, factory, _, order) in Iterators(call.Instance))
+        foreach (var (method, factory, _, order, limit) in Iterators(call.Instance))
         {
-            instances = instances.Add(new Iterator(method, factory, call, order));
+            instances = instances.Add(new Iterator(method, factory, call, order, limit));
             frames[(call, method)] = Origins.Empty.Add((0, 0));
         }
 
-        results[call] = instances.IsEmpty ? null : instances;
+        if (instances.IsEmpty)
+        {
+            return false;
+        }
+
+        results[call] = instances;
+        return true;
     }
 
     internal IEnumerable<PageIteration> Enumerated(IInvocationOperation call)
@@ -81,11 +87,12 @@ internal sealed partial class PageState
         var disposing = method.Name is nameof(IDisposable.Dispose) or "DisposeAsync";
         if (disposing || method.Name is nameof(System.Collections.IEnumerator.MoveNext) or "MoveNextAsync")
         {
-            foreach (var (function, factory, cursor, _) in Iterators(call.Instance))
+            var consumption = disposing ? PageConsumption.Dispose : PageConsumption.Advance;
+            foreach (var (function, factory, cursor, _, _) in Iterators(call.Instance))
             {
                 foreach (var (block, offset) in frames[(cursor, function)].OfType<(int, int)>())
                 {
-                    yield return new PageIteration(function, factory, cursor, block, offset, true, disposing);
+                    yield return new PageIteration(function, factory, cursor, (block, offset), consumption);
                 }
             }
         }
@@ -107,14 +114,26 @@ internal sealed partial class PageState
             yield break;
         }
 
-        foreach (var (function, factory, _, order) in Iterators(call.Arguments[0].Value))
+        var predicate = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Type.TypeKind == TypeKind.Delegate);
+        var filter = predicate is null ? null : PageDelegates.Targets(Origin(predicate.Value)).SelectMany(items => items).FirstOrDefault().Method;
+        foreach (var (function, factory, _, order, limit) in Iterators(call.Arguments[0].Value))
         {
-            yield return new PageIteration(function, factory, call, 0, 0, first, order: order, terminal: first);
+            var bounded = first || limit < int.MaxValue;
+            var count = first && predicate is null ? 1 : limit;
+            yield return new PageIteration(function, factory, call, (0, 0), bounded ? PageConsumption.First : PageConsumption.Complete,
+                order, (count, filter));
         }
     }
 
     private Origins? Pipeline(IInvocationOperation call)
     {
+        var limit = call.TargetMethod.Name == nameof(Enumerable.Take) && call.Arguments[1].Value.ConstantValue.Value is int count
+            ? count : int.MaxValue;
+        if (limit <= 0)
+        {
+            return null;
+        }
+
         var origins = Origins.Empty;
         var seen = new HashSet<IInvocationOperation>();
         var order = 0;
@@ -124,7 +143,7 @@ internal sealed partial class PageState
             {
                 foreach (var source in group.Where(item => seen.Add(item.Factory)))
                 {
-                    origins = origins.Add(source with { Order = order });
+                    origins = origins.Add(source with { Order = order, Limit = Math.Min(limit, source.Limit) });
                 }
 
                 order++;
@@ -157,10 +176,10 @@ internal sealed partial class PageState
         return state;
     }
 
-    internal void Suspend(PageIteration step, BasicBlock block, int offset)
+    internal void Suspend(PageIteration step, BasicBlock block, int offset, IOperation? value = null)
     {
         Suspended = true;
-        Yielded = block.Kind == BasicBlockKind.Exit ? null : block;
+        Yielded = block.Kind == BasicBlockKind.Exit ? null : (block, offset, value);
         SaveFrame(step.Method, step.Cursor, block.Ordinal, offset);
     }
 

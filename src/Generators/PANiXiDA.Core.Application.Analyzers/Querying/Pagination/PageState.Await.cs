@@ -37,16 +37,25 @@ internal sealed partial class PageState
         var value = Origin(awaited.Operation) ?? Origins.Empty;
         foreach (var (method, factory) in value.OfType<PendingCall>())
         {
-            foreach (var (block, offset) in frames[(factory, method)].OfType<(int, int)>())
+            var pending = frames[(factory, method)];
+            if (pending.IsEmpty)
             {
-                yield return new PageIteration(method, factory, factory, block, offset, false);
+                frames.TryGetValue((factory, method.ReturnType), out var completed);
+                results[awaited] = completed;
+            }
+
+            foreach (var (block, offset) in pending.OfType<(int, int)>())
+            {
+                yield return new PageIteration(method, factory, factory, (block, offset), PageConsumption.Complete);
             }
         }
     }
 
     internal void FinishAwait(IAwaitOperation operation, PageIteration step, PageState result)
     {
-        results[operation] = result.ReadSlot(step.Factory.TargetMethod);
+        var returned = result.ReadSlot(step.Factory.TargetMethod);
+        results[operation] = returned;
+        Set(result.frames, (step.Factory, step.Method.ReturnType), returned);
         result.symbols.Remove(step.Factory.TargetMethod);
         result.frames[(step.Factory, step.Method)] = Origins.Empty;
         Resume(result);

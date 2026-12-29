@@ -57,13 +57,9 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
             var found = false;
             foreach (var step in group)
             {
-                var result = Run(step.Method, step.Factory, state, step);
-                if (step.Terminal && result.Yielded is { } block)
-                {
-                    found = true;
-                    result = DisposeIterator(functions[step.Method], result, step, block);
-                }
-
+                var result = step.Consumption == PageConsumption.First
+                    ? Consume(step, state, ref found)
+                    : Run(step.Method, step.Factory, state, step);
                 Collect(ref advanced, result);
             }
 
@@ -119,7 +115,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
         }
 
         capture?.Enter(function, initial);
-        var result = step is { Disposing: true }
+        var result = step is { Consumption: PageConsumption.Dispose }
             ? DisposeIterator(body, initial, step)
             : Execute(function, body, initial, state, call, step);
         result.BindClosure(function, call);
@@ -149,7 +145,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
                 index++;
                 if (step is { Advance: true } && operation.Kind == OperationKind.YieldReturn)
                 {
-                    current.Suspend(step, block, index);
+                    current.Suspend(step, block, index, ((IReturnOperation)operation).ReturnedValue);
                     Collect(ref exit, current);
                     return true;
                 }

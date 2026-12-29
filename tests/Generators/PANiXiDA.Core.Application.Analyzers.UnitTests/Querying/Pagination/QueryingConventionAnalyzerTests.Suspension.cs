@@ -55,4 +55,31 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Multiple awaits reuse a completed task's result without repeating its writes")]
+    [InlineData("sortingParameters", 0)]
+    [InlineData("SortingParameters.None", 1)]
+    public async Task Analyze_WhenAwaitingTheSameTaskTwice_KeepsItsResult(string value, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public async Task<PageQuery> Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    async Task<SortingParameters> Read()
+                    {
+                        await Task.Yield();
+                        return {{value}};
+                    }
+                    var pending = Read();
+                    _ = await pending;
+                    sortingParameters = SortingParameters.None;
+                    var sort = await pending;
+                    return new PageQuery(paginationParameters, sort);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
