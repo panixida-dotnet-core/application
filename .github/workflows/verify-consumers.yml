@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: panixida-dotnet-core/application
-          ref: 74b466bf708ab8435067cb9a69afdf8d88ccf20e
+          ref: f6de17ba7edf04ded930f7dc0efddd61fc446274
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-dotnet@v6
