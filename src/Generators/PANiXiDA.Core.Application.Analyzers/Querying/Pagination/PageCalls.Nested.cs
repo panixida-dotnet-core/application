@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 using Current = (PANiXiDA.Core.Application.Analyzers.Querying.Pagination.PageIteration Step, System.Collections.Immutable.ImmutableHashSet<object>? Value);
 using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
-using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int Count, object? Previous);
+using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int? Count, object? Previous);
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
@@ -31,8 +31,9 @@ internal sealed partial class PageCalls
         var remaining = step.Stages.SkipWhile(part => part.Call != stage.Call).Skip(1).ToArray();
         var counts = state.CursorCounts(step);
         var rejected = new HashSet<(int Block, int Offset)>();
-        if (Limited(remaining, counts))
+        if (step.Consumption == PageConsumption.Dispose || Limited(remaining, counts))
         {
+            DisposeInner(call, step, stage, state);
             return state;
         }
 
@@ -41,37 +42,55 @@ internal sealed partial class PageCalls
         {
             var inner = state.InnerSteps(stage.Call, step.Consumption, out var outer);
             var next = MoveInner(call, state, inner);
-            if (next is { } selected)
+            if (next is not { } selected)
             {
-                var element = selector is null ? selected : Combine(stage, selector, state, (stage.Call, outer), selected);
-                var item = Restore(state, element);
-                var accepted = Filter(remaining, state, ref item, counts, out var exhausted);
-                state.SaveCounts(step, counts);
-                if (accepted != false)
-                {
-                    elements.Add((step, state.Element(item)));
-                    return state;
-                }
-
-                if (exhausted || !rejected.Add((inner[0].Block, inner[0].Offset)))
+                if (!AdvanceOuter(call, step, stage, state, visited))
                 {
                     return state;
                 }
 
+                rejected.Clear();
                 continue;
             }
 
-            rejected.Clear();
-            state.CloseInner(stage.Call);
-            var source = state.OuterStep(step, stage.Previous);
-            if (!visited.Add((source.Block, source.Offset)) || MoveInner(call, state, [source]) is not { } input)
+            var element = selector is null ? selected : Combine(stage, selector, state, (stage.Call, outer), selected);
+            var item = Restore(state, element);
+            var accepted = Filter(remaining, state, ref item, counts, out var exhausted);
+            state.SaveCounts(step, counts);
+            if (accepted != false)
             {
+                elements.Add((step, state.Element(item)));
                 return state;
             }
 
-            Callback(stage.Predicate!, stage.Call, state, Restore(state, input));
-            state.StartInner(stage.Call, input.Value);
+            if (exhausted || !rejected.Add((inner[0].Block, inner[0].Offset)))
+            {
+                return state;
+            }
         }
+    }
+
+    private void DisposeInner(IInvocationOperation call, PageIteration step, Stage stage, PageState state)
+    {
+        var inner = state.InnerSteps(stage.Call, PageConsumption.Dispose, out _);
+        MoveInner(call, state, inner);
+        state.CloseInner(stage.Call);
+        var source = state.OuterStep(step, stage.Previous, PageConsumption.Dispose);
+        MoveInner(call, state, [source]);
+    }
+
+    private bool AdvanceOuter(IInvocationOperation call, PageIteration step, Stage stage, PageState state, HashSet<(int Block, int Offset)> visited)
+    {
+        state.CloseInner(stage.Call);
+        var source = state.OuterStep(step, stage.Previous, step.Consumption);
+        if (!visited.Add((source.Block, source.Offset)) || MoveInner(call, state, [source]) is not { } input)
+        {
+            return false;
+        }
+
+        Callback(stage.Predicate!, stage.Call, state, Restore(state, input));
+        state.StartInner(stage.Call, input.Value);
+        return true;
     }
 
     private Element? MoveInner(IInvocationOperation call, PageState state, PageIteration[] steps)

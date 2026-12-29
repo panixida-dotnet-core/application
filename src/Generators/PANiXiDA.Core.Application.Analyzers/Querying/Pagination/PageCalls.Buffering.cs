@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
 using Positions = System.Collections.Generic.Dictionary<(Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Key), int>;
-using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int Count, object? Previous);
+using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int? Count, object? Previous);
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
@@ -174,6 +174,42 @@ internal sealed partial class PageCalls
         return value;
     }
 
+    private static bool? MatchesType(IOperation? item, ITypeSymbol target)
+    {
+        while (item is IConversionOperation conversion)
+        {
+            item = conversion.Operand;
+        }
+
+        if (item?.ConstantValue is { HasValue: true, Value: null })
+        {
+            return false;
+        }
+
+        if (item?.Type is not { } type)
+        {
+            return null;
+        }
+
+        if (SymbolEqualityComparer.Default.Equals(type, target) || target.SpecialType == SpecialType.System_Object)
+        {
+            return true;
+        }
+
+        return type.IsSealed ? type.AllInterfaces.Contains(target, SymbolEqualityComparer.Default) : null;
+    }
+
+    private bool? ApplyFilter(object? predicate, IInvocationOperation call, int? count, PageState state, ref IOperation? item,
+        Positions counts, ref bool exhausted)
+    {
+        if (predicate is not null)
+        {
+            return ApplyStage(predicate, call, state, ref item, counts);
+        }
+
+        return count.HasValue ? !PageIteration.Skip(call, count.Value, counts, ref exhausted) : null;
+    }
+
     private bool? Filter(IEnumerable<Stage> stages, PageState state, ref IOperation? item, Positions counts, out bool exhausted)
     {
         exhausted = false;
@@ -190,9 +226,9 @@ internal sealed partial class PageCalls
                 continue;
             }
 
-            var result = predicate is null
-                ? !PageIteration.Skip(call, count, counts, ref exhausted)
-                : ApplyStage(predicate, call, state, ref item, counts);
+            var result = call.TargetMethod.Name == nameof(Enumerable.OfType)
+                ? MatchesType(item, call.TargetMethod.TypeArguments[0])
+                : ApplyFilter(predicate, call, count, state, ref item, counts, ref exhausted);
             if (result == false)
             {
                 exhausted |= call.TargetMethod.Name == nameof(Enumerable.TakeWhile);

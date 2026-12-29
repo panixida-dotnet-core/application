@@ -179,10 +179,10 @@ internal sealed partial class PageState
 
     internal void CloseInner(IInvocationOperation stage) => cursors.Remove((stage, Inner));
 
-    internal PageIteration OuterStep(PageIteration step, object? pipeline)
+    internal PageIteration OuterStep(PageIteration step, object? pipeline, PageConsumption consumption)
     {
         var position = cursors[(step.Cursor, step.Order)].OfType<(int, int)>().First();
-        return new PageIteration(step.Method, step.Factory, step.Cursor, position, step.Consumption, (step.Order, true, null), pipeline);
+        return new PageIteration(step.Method, step.Factory, step.Cursor, position, consumption, (step.Order, true, null), pipeline);
     }
 
     private IEnumerable<PageIteration> EnumerateSource(IInvocationOperation call)

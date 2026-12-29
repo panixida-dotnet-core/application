@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
 using Positions = System.Collections.Generic.Dictionary<(Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Key), int>;
-using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int Count, object? Previous);
+using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int? Count, object? Previous);
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
@@ -52,10 +52,11 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
         return call.TargetMethod.Name is nameof(Enumerable.Concat) or nameof(Enumerable.Append) or nameof(Enumerable.Prepend);
     }
 
-    internal static int Bound(IInvocationOperation call)
+    internal static int? Bound(IInvocationOperation call)
     {
         return call.TargetMethod.Name is nameof(Enumerable.Take) or nameof(Enumerable.Skip)
-            && call.Arguments[1].Value.ConstantValue.Value is int count ? count : int.MaxValue;
+            ? call.Arguments[1].Value.ConstantValue.Value as int?
+            : int.MaxValue;
     }
 
     internal static bool Skip(IInvocationOperation call, int count, Positions counts, ref bool exhausted)
@@ -84,9 +85,9 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
 
     internal static bool Includes(object? previous, IInvocationOperation call) => Walk(previous).Any(stage => stage.Call == call);
 
-    internal static object? Append(object? previous, IInvocationOperation call, object? predicate, int count)
+    internal static object? Append(object? previous, IInvocationOperation call, object? predicate, int? count)
     {
-        if (predicate is null && count == int.MaxValue && !Buffers(call) && !Combines(call) && call.TargetMethod.Name != nameof(Enumerable.Distinct))
+        if (predicate is null && count == int.MaxValue && !Buffers(call) && !Combines(call) && call.TargetMethod.Name is not (nameof(Enumerable.Distinct) or nameof(Enumerable.OfType)))
         {
             return previous;
         }

@@ -30,7 +30,9 @@ internal sealed partial class PageCalls
         var fallback = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "defaultValue");
         var selected = caller.Element(fallback?.Value);
         var values = new List<ImmutableHashSet<object>?>();
-        PageState? possible = null;
+        var bounded = steps.Any(source => source.Stages.Any(stage =>
+            stage.Count is null && stage.Call.TargetMethod.Name == nameof(Enumerable.Take)));
+        PageState? possible = bounded ? state.Copy() : null;
         foreach (var element in Compose(steps, state))
         {
             var match = TestTerminal(step, state, Restore(state, element));
@@ -45,7 +47,7 @@ internal sealed partial class PageCalls
                 break;
             }
 
-            if (step.ShortCircuit && (match is null || state.MaySkip))
+            if (bounded || step.ShortCircuit && (match is null || state.MaySkip))
             {
                 state.Select(call, selected);
                 Collect(ref possible, state.Copy());

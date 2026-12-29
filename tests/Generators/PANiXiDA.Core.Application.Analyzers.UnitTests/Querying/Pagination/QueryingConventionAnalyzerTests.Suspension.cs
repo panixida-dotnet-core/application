@@ -367,4 +367,35 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Already-completed ValueTasks keep subsequent writes in the synchronous prefix")]
+    [InlineData("await new ValueTask<int>(0);", 1)]
+    [InlineData("var alias = new ValueTask<int>(0); await alias;", 1)]
+    [InlineData("await default(ValueTask);", 1)]
+    [InlineData("ValueTask<int> pending = default; await pending;", 1)]
+    [InlineData("await new ValueTask();", 1)]
+    [InlineData("await new ValueTask<int>();", 1)]
+    [InlineData("await new ValueTask(Task.CompletedTask);", 1)]
+    [InlineData("var gate = new TaskCompletionSource<int>(); await new ValueTask<int>(gate.Task);", 0)]
+    [InlineData("await new ValueTask<int>(Task.FromResult(0));", 1)]
+    public async Task Analyze_WhenAwaitingAValueTask_RecognizesInlineAndDefaultResults(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    async Task Reset()
+                    {
+                        {{statement}}
+                        sortingParameters = SortingParameters.None;
+                    }
+                    _ = Reset();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

@@ -47,12 +47,26 @@ internal sealed partial class PageState
     {
         return value switch
         {
+            IDefaultValueOperation => contracts.IsValueTask(value.Type!),
+            IConversionOperation { Operand: IDefaultValueOperation } => contracts.IsValueTask(value.Type!),
+            IObjectCreationOperation creation when contracts.IsValueTask(creation.Type!) => CompletedValueTask(creation),
             IPropertyReferenceOperation property => contracts.IsCompletedTask(property.Property),
             IInvocationOperation { TargetMethod.Name: nameof(Task.ConfigureAwait) } configured
                 when contracts.IsAwaitable(configured.TargetMethod.ContainingType) => Completed(configured.Instance!),
             IInvocationOperation invocation => completedCalls.Contains(invocation) || contracts.IsFromResult(invocation.TargetMethod),
             _ => Slot(value) is { } slot && completedTasks.Contains(slot)
         };
+    }
+
+    private bool CompletedValueTask(IObjectCreationOperation creation)
+    {
+        if (creation.Arguments.Length == 0)
+        {
+            return true;
+        }
+
+        var argument = creation.Arguments[0];
+        return argument.Parameter!.Name == "result" || Completed(argument.Value);
     }
 
     internal IEnumerable<Origins?> AwaitedValues(Origins? task) => tuples.Elements(task);

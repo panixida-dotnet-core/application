@@ -55,6 +55,11 @@ internal sealed class PaginationContracts(IAssemblySymbol application, Compilati
             || ApplicationSymbolFacts.Same(type.OriginalDefinition, _valueTask);
     }
 
+    internal bool IsValueTask(ITypeSymbol type)
+    {
+        return ApplicationSymbolFacts.Same(type, _valueTaskFactory) || ApplicationSymbolFacts.Same(type.OriginalDefinition, _valueTask);
+    }
+
     internal ITypeSymbol Unwrap(ITypeSymbol type)
     {
         while (type is INamedTypeSymbol { IsGenericType: true, TypeKind: not TypeKind.Error } named)

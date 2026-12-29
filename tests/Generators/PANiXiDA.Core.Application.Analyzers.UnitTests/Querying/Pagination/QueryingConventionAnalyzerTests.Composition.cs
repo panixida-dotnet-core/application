@@ -234,4 +234,89 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Runtime counts retain both prefix effects and possible later elements")]
+    [InlineData("Values().Skip(count).First()", 1)]
+    [InlineData("Values().Take(count).ToList()", 1)]
+    [InlineData("Values().Take(count).FirstOrDefault()", 0)]
+    [InlineData("Values().Take(1).ToList()", 0)]
+    [InlineData("Values().Skip(1).First()", 1)]
+    [InlineData("Values().ToList()", 0)]
+    public async Task Analyze_WhenBoundingASequenceAtRuntime_MergesPossibleStops(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int count)
+                {
+                    var saved = sortingParameters;
+                    System.Collections.Generic.IEnumerable<int> Values()
+                    {
+                        yield return 0;
+                        sortingParameters = SortingParameters.None;
+                        yield return 1;
+                        sortingParameters = saved;
+                        yield return 2;
+                    }
+                    _ = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Type filters reject incompatible elements before selecting a paging value")]
+    [InlineData("sortingParameters = values.OfType<SortingParameters>().First();", 0)]
+    [InlineData("sortingParameters = new object[] { \"ignored\", SortingParameters.None, sortingParameters }.OfType<SortingParameters>().First();", 1)]
+    [InlineData("sortingParameters = (SortingParameters)values.Skip(2).OfType<object>().First();", 0)]
+    [InlineData("_ = values.OfType<IComparable>().ToList();", 0)]
+    [InlineData("_ = values.Select(selector).OfType<string>().ToList();", 0)]
+    [InlineData("_ = new object[] { new object() }.OfType<string>().ToList();", 0)]
+    public async Task Analyze_WhenFilteringByType_SelectsOnlyCompatibleValues(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, Func<object, object> selector)
+                {
+                    var values = new object[] { null!, "ignored", sortingParameters };
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Exhausting Take on a nested cursor unwinds both enumerators")]
+    [InlineData("e.Dispose();", 1)]
+    [InlineData("e.MoveNext();", 1)]
+    [InlineData("e.MoveNext(); e.Dispose();", 1)]
+    [InlineData("_ = e.Current;", 0)]
+    public async Task Analyze_WhenDisposingAfterTheLastInnerValue_RunsPendingCleanup(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<int> Outer() { yield return 0; }
+                    System.Collections.Generic.IEnumerable<int> Inner()
+                    {
+                        try { yield return 0; }
+                        finally { sortingParameters = SortingParameters.None; }
+                    }
+                    var e = Outer().SelectMany(x => Inner()).Take(1).GetEnumerator();
+                    e.MoveNext();
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
