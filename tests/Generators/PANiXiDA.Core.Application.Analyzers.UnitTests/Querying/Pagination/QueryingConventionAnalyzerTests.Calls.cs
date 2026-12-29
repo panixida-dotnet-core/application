@@ -148,6 +148,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     }
 
     [Theory(DisplayName = "Ref and out arguments in analyzed functions refer to the caller's storage")]
+    [InlineData("Trace(__arglist(sortingParameters));", "sortingParameters", 0)]
     [InlineData("Restore(out sortingParameters);", "sortingParameters", 0)]
     [InlineData("Restore(out var copy);", "copy", 0)]
     [InlineData("Restore(out _);", "sortingParameters", 0)]
@@ -168,6 +169,7 @@ public sealed partial class QueryingConventionAnalyzerTests
             public class Mapper
             {
                 delegate void Change(ref SortingParameters value);
+                static void Trace(__arglist) { }
                 static void External(ref SortingParameters value) => value = SortingParameters.None;
                 class Other
                 {
