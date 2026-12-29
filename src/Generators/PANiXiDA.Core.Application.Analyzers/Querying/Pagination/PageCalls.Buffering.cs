@@ -253,7 +253,7 @@ internal sealed partial class PageCalls
 
         if (count.HasValue)
         {
-            return !PageIteration.Skip(call, count.Value, counts, ref exhausted);
+            return PageIteration.WithinLimit(call, count.Value, counts, state.MaySkip, ref exhausted);
         }
 
         return call.TargetMethod.Name == nameof(Enumerable.Take) ? true : null;

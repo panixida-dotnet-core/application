@@ -109,7 +109,32 @@ internal sealed partial class PageState
 
     private Origins? ReadIndex(IPropertyReferenceOperation indexer, Origins? source)
     {
-        return Index(indexer) is int index ? tuples.Get(ArrayContents(source), index) : null;
+        return Index(indexer) is int index ? ReadPosition(ArrayContents(source), index) : null;
+    }
+
+    private Origins? ReadPosition(Origins contents, int position)
+    {
+        if (!contents.OfType<int>().Any())
+        {
+            return tuples.Get(contents, position);
+        }
+
+        var earliest = 0;
+        var candidates = new List<Origins?>();
+        foreach (var index in PageTuple.Indices(contents))
+        {
+            if (index >= position)
+            {
+                candidates.Add(tuples.Get(contents, index));
+            }
+
+            if (!contents.Contains(index) && ++earliest > position)
+            {
+                break;
+            }
+        }
+
+        return MergeValues(candidates.DefaultIfEmpty());
     }
 
     private static int? Index(IPropertyReferenceOperation indexer)
@@ -220,7 +245,7 @@ internal sealed partial class PageState
 
     private Origins? ReadArraySlot((Allocation Site, int? Index) slot)
     {
-        return slot.Index is int index ? tuples.Get(arrays[slot.Site], index) : null;
+        return slot.Index is int index ? ReadPosition(arrays[slot.Site], index) : null;
     }
 
     private void UpdateCompletion(Allocation site, int? index, bool ready)

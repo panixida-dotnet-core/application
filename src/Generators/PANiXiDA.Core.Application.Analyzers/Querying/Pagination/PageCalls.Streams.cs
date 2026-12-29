@@ -34,7 +34,7 @@ internal sealed partial class PageCalls
 
     private IEnumerable<Element> Compose(PageIteration[] steps, PageState state, IInvocationOperation? until = null)
     {
-        var pending = new Dictionary<IInvocationOperation, IEnumerable<Element>>();
+        var pending = new Dictionary<IInvocationOperation, List<IEnumerable<Element>>>();
         var sets = new Positions();
         foreach (var step in steps)
         {
@@ -44,7 +44,7 @@ internal sealed partial class PageCalls
                 if (PageIteration.Combines(stage.Call))
                 {
                     var operand = SetOperand(stage, state, stream, sets);
-                    stream = Join(steps, step, stage, pending, operand);
+                    stream = Join(steps, step, stage, pending, operand, state);
                 }
                 else
                 {
@@ -69,21 +69,29 @@ internal sealed partial class PageCalls
         return stage.Predicate is PageSet ? Stream(stage, state, stream, sets) : stream;
     }
 
-    private static IEnumerable<Element> Join(PageIteration[] steps, PageIteration step, Stage stage,
-        Dictionary<IInvocationOperation, IEnumerable<Element>> pending, IEnumerable<Element> stream)
+    private IEnumerable<Element> Join(PageIteration[] steps, PageIteration step, Stage stage,
+        Dictionary<IInvocationOperation, List<IEnumerable<Element>>> pending, IEnumerable<Element> stream, PageState state)
     {
-        if (pending.TryGetValue(stage.Call, out var previous))
+        if (!pending.TryGetValue(stage.Call, out var sources))
         {
-            stream = previous.Concat(stream);
+            sources = [];
+            pending.Add(stage.Call, sources);
         }
 
+        var operand = stage.Predicate as (int Index, object? Selector)?;
+        var slot = operand?.Index ?? 0;
+        while (sources.Count <= slot)
+        {
+            sources.Add([]);
+        }
+
+        sources[slot] = sources[slot].Concat(stream);
         if (steps.Any(next => next.Order > step.Order && next.Pipeline.Any(part => part.Call == stage.Call)))
         {
-            pending[stage.Call] = stream;
             return [];
         }
 
-        return stream;
+        return operand is null ? sources[0] : Zip(stage.Call, operand.Value.Selector, state, sources);
     }
 
     private IEnumerable<Element> Source(PageIteration step, PageState state)

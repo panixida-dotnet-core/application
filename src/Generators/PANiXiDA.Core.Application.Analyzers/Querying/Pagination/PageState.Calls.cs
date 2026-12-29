@@ -74,7 +74,7 @@ internal sealed partial class PageState
     internal IOperation? Projection(IInvocationOperation call, IMethodSymbol selector, IOperation expression, IOperation? item)
     {
         var projected = results[call];
-        if (expression is IParameterReferenceOperation parameter
+        if (expression is IParameterReferenceOperation { Parameter.Ordinal: 0 } parameter
             && SymbolEqualityComparer.Default.Equals(parameter.Parameter.ContainingSymbol, selector)
             && projected == Origin(item))
         {

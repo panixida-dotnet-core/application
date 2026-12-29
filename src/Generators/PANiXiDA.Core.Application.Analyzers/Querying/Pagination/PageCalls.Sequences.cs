@@ -1,10 +1,35 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
+using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
+
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageCalls
 {
+    private IEnumerable<Element> Zip(IInvocationOperation call, object? selector, PageState state, List<IEnumerable<Element>> sources)
+    {
+        using var first = sources[0].GetEnumerator();
+        using var second = sources[1].GetEnumerator();
+        using var third = sources.Count == 3 ? sources[2].GetEnumerator() : null;
+        while (first.MoveNext() && second.MoveNext() && third?.MoveNext() != false)
+        {
+            var left = first.Current;
+            var right = second.Current;
+            if (selector is null)
+            {
+                yield return (call, third is null
+                    ? state.Tuple([left.Value, right.Value])
+                    : state.Tuple([left.Value, right.Value, third.Current.Value]));
+            }
+            else
+            {
+                var item = Callback(selector, call, state, Restore(state, left), right);
+                yield return (item, state.Element(call));
+            }
+        }
+    }
+
     private void CompareSequences(IInvocationOperation call, PageState state)
     {
         PageState? result = null;

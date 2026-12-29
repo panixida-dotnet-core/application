@@ -367,7 +367,7 @@ internal sealed partial class PageState
             IArrayCreationOperation array => AllocateArray(array),
             ICollectionExpressionOperation collection => Allocate(collection, collection.Elements.SelectMany(CollectionItems)),
             IArrayElementReferenceOperation { Indices.Length: 1 } element when element.Indices[0].ConstantValue.Value is int index
-                => tuples.Get(ArrayContents(Origin(element.ArrayReference)), index),
+                => ReadPosition(ArrayContents(Origin(element.ArrayReference)), index),
             ITupleOperation tuple => tuples.Create(tuple.Elements.Select(StoreValue)),
             IAnonymousObjectCreationOperation creation => tuples.Create(creation.Initializers.Select(StoreValue)),
             IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field

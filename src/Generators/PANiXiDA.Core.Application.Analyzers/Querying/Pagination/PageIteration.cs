@@ -64,7 +64,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal PageConsumption Consumption { get; } = consumption;
     internal bool Advance => Consumption is PageConsumption.Advance or PageConsumption.First or PageConsumption.Resume;
     internal IEnumerable<Stage> Pipeline => Walk(pipeline).Reverse();
-    internal IEnumerable<Stage> Stages => Pipeline.Where(stage => !Combines(stage.Call) || stage.Predicate is PageSet);
+    internal IEnumerable<Stage> Stages => Pipeline.Where(stage => !Combines(stage.Call) || stage.Predicate is PageSet || stage.Call.TargetMethod.Name == nameof(Enumerable.Zip));
     internal Allocation? ArraySource => (Walk(pipeline).LastOrDefault().Previous ?? pipeline) as Allocation?;
     internal IInvocationOperation? Buffer => Stages.FirstOrDefault(stage => Buffers(stage.Call)).Call;
 
@@ -82,7 +82,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal static bool Combines(IInvocationOperation call)
     {
         return call.TargetMethod.Name is nameof(Enumerable.Concat) or nameof(Enumerable.Append) or nameof(Enumerable.Prepend)
-            or nameof(Enumerable.Union) or nameof(Enumerable.DefaultIfEmpty) || ReadsSecondFirst(call);
+            or nameof(Enumerable.Union) or nameof(Enumerable.DefaultIfEmpty) or nameof(Enumerable.Zip) || ReadsSecondFirst(call);
     }
 
     internal static bool ReadsSecondFirst(IInvocationOperation call)
@@ -97,6 +97,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
         {
             nameof(Enumerable.Except) => second ? PageSet.Exclusions : PageSet.Difference,
             nameof(Enumerable.Intersect) => second ? PageSet.Matches : PageSet.Intersection,
+            nameof(Enumerable.Zip) => (argument.Parameter.Ordinal, predicate),
             nameof(Enumerable.Union) => PageSet.Union,
             nameof(Enumerable.DefaultIfEmpty) => PageSet.Observed,
             _ => predicate
@@ -110,23 +111,26 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
             : int.MaxValue;
     }
 
-    internal static bool Skip(IInvocationOperation call, int count, Positions counts, ref bool exhausted)
+    internal static bool? WithinLimit(IInvocationOperation call, int count, Positions counts, bool optional, ref bool exhausted)
     {
-        counts.TryGetValue((call, null), out var previous);
-        counts[(call, null)] = Math.Min(count, previous + 1);
-        if (call.TargetMethod.Name == nameof(Enumerable.Skip))
+        counts.TryGetValue((call, null), out var minimum);
+        counts.TryGetValue((call, call), out var maximum);
+        counts[(call, null)] = Math.Min(count, optional ? minimum : minimum + 1);
+        counts[(call, call)] = Math.Min(count, maximum + 1);
+        var skipping = call.TargetMethod.Name == nameof(Enumerable.Skip);
+        exhausted |= !skipping && counts[(call, null)] >= count;
+        if (minimum < count && maximum >= count)
         {
-            return previous < count;
+            return null;
         }
 
-        exhausted |= previous + 1 >= count;
-        return false;
+        return skipping == (minimum >= count);
     }
 
     internal static bool Buffers(IInvocationOperation call)
     {
         return call.TargetMethod.Name is nameof(Enumerable.Reverse) or nameof(Enumerable.OrderBy) or nameof(Enumerable.OrderByDescending)
-            or OrderAscending or OrderDescending or nameof(Enumerable.GroupBy) || Secondary(call);
+            or OrderAscending or OrderDescending or nameof(Enumerable.GroupBy) or nameof(Enumerable.Zip) || Secondary(call);
     }
 
     internal static bool Secondary(IInvocationOperation call)

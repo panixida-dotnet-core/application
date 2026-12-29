@@ -264,4 +264,24 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "An indexed selector does not substitute the source for the returned index")]
+    [InlineData("(value, index) => index", 1)]
+    [InlineData("(value, index) => value", 0)]
+    public async Task Analyze_WhenProjectingTheIndex_KeepsElementAndIndexSeparate(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    _ = new[] { 42 }.Select({{statement}}).Where(x => x == 0)
+                        .Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

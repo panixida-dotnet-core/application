@@ -357,4 +357,52 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Materialized indexers use the possible runtime positions of optional members")]
+    [InlineData("source.ToArray()[0]", 1)]
+    [InlineData("source.ToList()[0]", 1)]
+    [InlineData("source.ToArray()[1]", 1)]
+    [InlineData("new[] { sortingParameters }.Where(_ => flag).Append(sortingParameters).ToArray()[0]", 0)]
+    [InlineData("source.Append(sortingParameters).ToArray()[1]", 1)]
+    public async Task Analyze_WhenIndexingMaterializedResults_ConsidersMissingMembers(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var source = new[] { sortingParameters }.Where(_ => flag).Concat(new[] { SortingParameters.None });
+                    sortingParameters = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Optional inputs contribute a range of consumed positions to Skip and Take")]
+    [InlineData("optional.Concat(new[] { 1 }).Skip(1)", 1)]
+    [InlineData("optional.Concat(new[] { 1, 2 }).Skip(1)", 0)]
+    [InlineData("optional.Concat(new[] { 1, 2 }).Skip(2)", 1)]
+    [InlineData("optional.Concat(new[] { 1 }).Skip(0)", 0)]
+    [InlineData("optional.Concat(new[] { 1 }).Take(1).Where(x => x == 1)", 1)]
+    public async Task Analyze_WhenLimitingAnOptionalSequence_PreservesSkippedAlternatives(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var saved = sortingParameters;
+                    sortingParameters = SortingParameters.None;
+                    var optional = new[] { 0 }.Where(_ => flag);
+                    _ = {{statement}}.Select(x => { sortingParameters = saved; return x; }).ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

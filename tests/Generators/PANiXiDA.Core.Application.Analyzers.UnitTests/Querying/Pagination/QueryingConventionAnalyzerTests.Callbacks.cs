@@ -392,4 +392,29 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Deferred LINQ callbacks observe values when the consumer invokes them")]
+    [InlineData("sortingParameters = saved; pending.ToArray();", 0)]
+    [InlineData("pending.ToArray(); sortingParameters = saved;", 1)]
+    [InlineData("sortingParameters = saved; pending.First(); sortingParameters = SortingParameters.None; pending.ToArray();", 1)]
+    [InlineData("sortingParameters = saved; pending.GetEnumerator().MoveNext();", 0)]
+    public async Task Analyze_WhenEnumeratingALaterProjection_ReadsTheClosureAtExecution(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var saved = sortingParameters;
+                    sortingParameters = SortingParameters.None;
+                    var pending = new[] { 0 }.Select(_ => new PageQuery(paginationParameters, sortingParameters));
+                    {{statement}}
+                    sortingParameters = saved;
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
