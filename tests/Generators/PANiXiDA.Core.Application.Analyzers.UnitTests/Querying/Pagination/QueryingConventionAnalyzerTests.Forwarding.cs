@@ -148,6 +148,7 @@ public sealed partial class QueryingConventionAnalyzerTests
         var diagnostics = await AnalyzeAsync(PageSource + """
             public class Endpoints
             {
+                public static readonly PageQuery Cached = Map(new PaginationParameters(1, 5), SortingParameters.None);
                 private static PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
                     => new(paginationParameters, sortingParameters);
                 private static PageQuery Lost(PaginationParameters paginationParameters, SortingParameters sortingParameters)
