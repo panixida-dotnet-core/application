@@ -44,6 +44,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("var e = Values().GetEnumerator(); e.MoveNext(); return Map(e.Current);", 0)]
     [InlineData("var e = Values().Reverse().GetEnumerator(); e.MoveNext(); return Map(e.Current);", 1)]
     [InlineData("var e = Values().Reverse().GetEnumerator(); e.MoveNext(); e.MoveNext(); return Map(e.Current);", 0)]
+    [InlineData("var e = Enumerable.Repeat(SortingParameters.None, 1).GetEnumerator(); e.MoveNext(); return Map(e.Current);", 1)]
     [InlineData("var e = new[] { SortingParameters.None }.AsEnumerable().GetEnumerator(); e.MoveNext(); return Map(e.Current);", 1)]
     [InlineData("var e = Values().OrderBy(value => 0).GetEnumerator(); e.MoveNext(); return Map(e.Current);", 0)]
     [InlineData("var e = Values().GetEnumerator(); e.MoveNext(); e.MoveNext(); return Map(e.Current);", 1)]

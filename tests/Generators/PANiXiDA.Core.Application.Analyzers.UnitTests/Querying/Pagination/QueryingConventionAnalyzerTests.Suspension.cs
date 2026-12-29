@@ -292,6 +292,7 @@ public sealed partial class QueryingConventionAnalyzerTests
                         await gate.Task;
                         sortingParameters = saved;
                         yield return SortingParameters.None;
+                        await gate.Task;
                     }
                     var e = Values().GetAsyncEnumerator();
                     {{statement}}
