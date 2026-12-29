@@ -27,16 +27,30 @@ internal sealed partial class PageState
         foreach (var site in sites)
         {
             var values = tuples.Elements(arrays[site]).ToList();
+            var length = values.Count;
             if (!Mutate(values, call, range))
             {
                 return false;
             }
 
-            changedSlots = changedSlots.Add((site, (int?)null));
+            if (changedSlots.Contains((site, call)) && values.Count > length)
+            {
+                SummarizeGrowth(values, length);
+            }
+
+            changedSlots = changedSlots.Add((site, (int?)null)).Add((site, call));
             arrays[site] = sites.Length == 1 ? tuples.Create(values) : MergeContents(arrays[site], values);
         }
 
         return true;
+    }
+
+    private static void SummarizeGrowth(List<Origins?> values, int length)
+    {
+        var start = Math.Max(0, length - 1);
+        var tail = MergeValues(values.Skip(start));
+        values.RemoveRange(start, values.Count - start);
+        values.Add(tail);
     }
 
     private Origins MergeContents(Origins previous, List<Origins?> updated)

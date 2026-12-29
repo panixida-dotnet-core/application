@@ -95,4 +95,29 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Repeated additions reach a stable summary without losing possible replacements")]
+    [InlineData("values.Add(sortingParameters);", 0)]
+    [InlineData("values.Add(SortingParameters.None);", 1)]
+    [InlineData("values.AddRange(new[] { sortingParameters, SortingParameters.None });", 1)]
+    [InlineData("values.Reverse();", 0)]
+    public async Task Analyze_WhenAppendingInALoop_MergesTheVariableTail(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int count)
+                {
+                    var values = new[] { sortingParameters }.ToList();
+                    for (var index = 0; index < count; index++)
+                    {
+                        {{statement}}
+                    }
+                    return new PageQuery(paginationParameters, values.Last());
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
