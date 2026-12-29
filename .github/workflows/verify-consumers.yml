@@ -5,44 +5,6 @@ on:
 permissions:
   contents: read
 jobs:
-  a-tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          repository: panixida-dotnet-core/application
-          ref: f441fd01085a8400dacb770784a4eb624f6cf91c
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: 10.0.x
-      - name: Run analyzer tests
-        run: |
-          p=$(echo tests/Generators/*Analyzers.UnitTests/*.csproj)
-          dotnet test --project "$p" -c Debug --coverage --coverage-output-format cobertura --coverage-output report.xml --results-directory "$RUNNER_TEMP/results" --filter-class "*.QueryingConventionAnalyzerTests"
-      - name: Report missing branches
-        if: always()
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import xml.etree.ElementTree as ET,os
-          folder=Path(os.environ["RUNNER_TEMP"])/"results"
-          root=ET.parse(next(folder.rglob("report.xml")))
-          for p in root.iter("package"):
-              if p.get("name")!="PANiXiDA.Core.Application.Analyzers":
-                  continue
-              print("COVERAGE",p.get("line-rate"),p.get("branch-rate"))
-              for c in p.iter("class"):
-                  if "Query" in c.get("filename","") or "PageInput" in c.get("filename",""):
-                      if c.get("branch-rate")!="1": print("DETAIL",c.get("name"),c.get("branch-rate"))
-                  if not any(x in c.get("filename","") for x in ("PageInput","PageState","PageFlow","QueryingConvention","HttpPagination","PaginationPairs","HttpRegistration","ReadOperation")):
-                      continue
-                  for l in c.findall("./lines/line"):
-                      if l.get("hits")=="0" or not l.get("condition-coverage","100%").startswith("100%"):
-                          print("GAP",c.get("filename").split("/")[-1],l.get("number"),l.get("condition-coverage","line"))
-          PY
   api:
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -50,7 +12,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: panixida-dotnet-core/application
-          ref: f441fd01085a8400dacb770784a4eb624f6cf91c
+          ref: 29b594edc1b52ee3c9a21182e71c292bad7d8b44
           persist-credentials: false
           fetch-depth: 0
           path: application
@@ -177,7 +139,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: panixida-dotnet-core/application
-          ref: f441fd01085a8400dacb770784a4eb624f6cf91c
+          ref: 29b594edc1b52ee3c9a21182e71c292bad7d8b44
           persist-credentials: false
           fetch-depth: 0
           path: application
