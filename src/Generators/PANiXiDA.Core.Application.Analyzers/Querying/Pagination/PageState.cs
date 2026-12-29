@@ -146,7 +146,7 @@ internal sealed class PageState
             IFlowCaptureReferenceOperation capture => captures.TryGetValue(capture.Id, out var origin) ? origin : null,
             IConversionOperation conversion => Origin(conversion.Operand),
             IPropertyReferenceOperation property when Request(property) is not null => Input,
-            IInvocationOperation { IsImplicit: true, Syntax: WithExpressionSyntax } clone
+            IInvocationOperation { Syntax: WithExpressionSyntax } clone
                 when Origin(clone.Instance) is not null => Origins.Empty.Add(clone),
             IInvocationOperation call when IsInput(call.Instance) || call.Arguments.Any(argument => IsInput(argument.Value)) => Input,
             _ => null

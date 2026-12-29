@@ -79,7 +79,7 @@ internal sealed class PageInput(IArgumentOperation argument, CancellationToken c
         }
 
         if (operation is IArgumentOperation current && current.Syntax.Span == argument.Syntax.Span
-            && current.Parameter?.Ordinal == argument.Parameter!.Ordinal)
+            && SymbolEqualityComparer.Default.Equals(current.Parameter, argument.Parameter))
         {
             return state.IsInput(current.Value);
         }

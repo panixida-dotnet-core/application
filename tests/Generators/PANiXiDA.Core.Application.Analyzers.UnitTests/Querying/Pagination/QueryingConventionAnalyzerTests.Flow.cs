@@ -54,6 +54,22 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
 
+    [Fact(DisplayName = "Both omitted optional page inputs belong to the same invocation")]
+    public async Task Analyze_WhenBothArgumentsAreOmitted_ReportsEachReplacement()
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + """
+            public class Mapper
+            {
+                private static PageQuery Optional(PaginationParameters paginationParameters = default!, SortingParameters sortingParameters = default!)
+                    => new(paginationParameters, sortingParameters);
+                public static PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                    => Optional();
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe([Forwarding, Forwarding]);
+    }
+
     [Fact(DisplayName = "Lambda and local function parameters belong to their own control-flow graphs")]
     public async Task Analyze_WhenTheMapperIsNested_UsesItsOwnInputs()
     {
