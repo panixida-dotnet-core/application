@@ -55,6 +55,13 @@ internal sealed partial class PageState
         }
     }
 
+    internal Origins? Element(IOperation? element) => Origin(element);
+
+    internal void Select(IInvocationOperation terminal, Origins? value)
+    {
+        Set(symbols, terminal.TargetMethod, value);
+    }
+
     internal void BindElement(IMethodSymbol predicate, IOperation? element)
     {
         Set(symbols, predicate.Parameters[0], Origin(element));

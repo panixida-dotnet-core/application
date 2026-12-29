@@ -16,6 +16,11 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
     {
         if (call.TargetMethod.MethodKind is not (MethodKind.LocalFunction or MethodKind.DelegateInvoke))
         {
+            if (call.TargetMethod.Name is nameof(Task.Wait) or "GetResult")
+            {
+                Await(call, call.Instance, state);
+            }
+
             Enumerate(call, state);
             return false;
         }
@@ -153,24 +158,19 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
                 }
             }
 
-            FinishBlock(block, current, call, step, asyncPrefix, ref exit);
+            FinishBlock(block, current, call, step, ref exit);
 
             return true;
-        }, asyncPrefix ? null : caller);
+        }, caller, asyncPrefix ? fault => Collect(ref exit, fault) : null);
 
         return exit ?? caller.Copy();
     }
 
-    private static void FinishBlock(BasicBlock block, PageState current, IInvocationOperation call, PageIteration? step, bool asyncPrefix, ref PageState? exit)
+    private static void FinishBlock(BasicBlock block, PageState current, IInvocationOperation call, PageIteration? step, ref PageState? exit)
     {
         if (block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.Return })
         {
             current.Return(call, block.BranchValue!);
-        }
-
-        if (asyncPrefix && block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow })
-        {
-            Collect(ref exit, current);
         }
 
         if (block.Kind == BasicBlockKind.Exit)
@@ -196,9 +196,9 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
         return operation.ChildOperations.SelectMany(Evaluate).Append(operation);
     }
 
-    internal void Await(IAwaitOperation operation, PageState state)
+    internal void Await(IOperation operation, IOperation? task, PageState state)
     {
-        foreach (var step in state.Pending(operation))
+        foreach (var step in state.Pending(operation, task))
         {
             var result = Run(step.Method, step.Factory, state, step);
             state.FinishAwait(operation, step, result);

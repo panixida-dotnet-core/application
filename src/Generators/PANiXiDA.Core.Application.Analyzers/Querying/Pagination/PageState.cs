@@ -132,7 +132,11 @@ internal sealed partial class PageState
                 results[argument.Value] = StoreValue(argument.Value);
                 break;
             case IAwaitOperation awaited:
-                calls.Await(awaited, this);
+                calls.Await(awaited, awaited.Operation, this);
+                RecordException(this);
+                break;
+            case IPropertyReferenceOperation { Property.Name: nameof(Task<>.Result) } result when contracts.IsAwaitable(result.Property.ContainingType):
+                calls.Await(result, result.Instance, this);
                 RecordException(this);
                 break;
             case IPropertyReferenceOperation or IArrayElementReferenceOperation or IThrowOperation:
@@ -209,7 +213,7 @@ internal sealed partial class PageState
             return StoreValue(call.Arguments[0].Value);
         }
 
-        if (call.TargetMethod.Name is nameof(Task.ConfigureAwait) or nameof(ValueTask<>.AsTask)
+        if (call.TargetMethod.Name is nameof(Task.ConfigureAwait) or nameof(ValueTask<>.AsTask) or nameof(Task.GetAwaiter)
             && contracts.IsAwaitable(call.TargetMethod.ContainingType))
         {
             return Origin(call.Instance);

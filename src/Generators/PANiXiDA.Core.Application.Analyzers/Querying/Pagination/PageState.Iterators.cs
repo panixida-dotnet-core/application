@@ -20,7 +20,7 @@ internal sealed partial class PageState
         [nameof(Enumerable.First), nameof(Enumerable.FirstOrDefault), nameof(Enumerable.Any)];
 
     private static readonly HashSet<string> Materializers =
-        [nameof(Enumerable.ToArray), nameof(Enumerable.ToList), nameof(Enumerable.Count), nameof(Enumerable.ToDictionary), nameof(Enumerable.Last)];
+        [nameof(Enumerable.ToArray), nameof(Enumerable.ToList), nameof(Enumerable.Count), nameof(Enumerable.ToDictionary), nameof(Enumerable.Last), nameof(Enumerable.LastOrDefault)];
     private readonly Dictionary<(IInvocationOperation Source, ISymbol Slot), Origins> frames = [];
 
     private bool MergeFrames(PageState incoming)
@@ -117,7 +117,7 @@ internal sealed partial class PageState
         var predicate = Predicate(call);
         foreach (var (function, factory, _, order, pipeline) in Iterators(call.Arguments[0].Value))
         {
-            var bounded = first || pipeline is not null;
+            var bounded = first || pipeline is not null || name is nameof(Enumerable.Last) or nameof(Enumerable.LastOrDefault);
             yield return new PageIteration(function, factory, call, (0, 0), bounded ? PageConsumption.First : PageConsumption.Complete,
                 (order, first, predicate), pipeline);
         }

@@ -12,7 +12,7 @@ internal sealed class PageFlow(ControlFlowGraph graph, int start = 0)
         .Where(edge => graph.Blocks[edge.Handler.FirstBlockOrdinal].IsReachable)
         .ToLookup(edge => edge.From, edge => edge.Handler);
 
-    internal bool Traverse(PageState initial, Func<BasicBlock, PageState, bool> visit, PageState? caller = null)
+    internal bool Traverse(PageState initial, Func<BasicBlock, PageState, bool> visit, PageState? caller = null, Action<PageState>? faulted = null)
     {
         var entry = GetStep(graph.Blocks[start], null);
         var pending = new Queue<Step>();
@@ -38,9 +38,9 @@ internal sealed class PageFlow(ControlFlowGraph graph, int start = 0)
                 state.RecordException(state);
             }
 
-            if (caller is not null)
+            if (caller is not null || faulted is not null)
             {
-                PropagateExceptions(current, state, caller);
+                PropagateExceptions(current, state, caller, faulted);
             }
 
             foreach (var (next, incoming) in Successors(current, state))
@@ -60,26 +60,42 @@ internal sealed class PageFlow(ControlFlowGraph graph, int start = 0)
         return true;
     }
 
-    private void PropagateExceptions(Step current, PageState state, PageState caller)
+    private void PropagateExceptions(Step current, PageState state, PageState? caller, Action<PageState>? faulted)
     {
         var block = current.Block;
-        if (handlers[block.Ordinal].Any(handler => handler.Kind == ControlFlowRegionKind.Finally
-            || handler.Kind == ControlFlowRegionKind.Catch && (handler.ExceptionType!.SpecialType == SpecialType.System_Object
-                || handler.ExceptionType.ToDisplayString() == typeof(Exception).FullName)))
+        if (HandledLocally(block))
         {
+            return;
+        }
+
+        var unwound = current.Continuation is null && block.EnclosingRegion.Kind == ControlFlowRegionKind.Finally
+            && block.FallThroughSuccessor!.Semantics == ControlFlowBranchSemantics.StructuredExceptionHandling;
+        if (faulted is not null)
+        {
+            if (unwound || block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow })
+            {
+                faulted(state);
+            }
+
             return;
         }
 
         if (state.Exceptional is { } exceptional)
         {
-            caller.RecordException(exceptional);
+            caller!.RecordException(exceptional);
         }
 
-        if (current.Continuation is null && block.EnclosingRegion.Kind == ControlFlowRegionKind.Finally
-            && block.FallThroughSuccessor!.Semantics == ControlFlowBranchSemantics.StructuredExceptionHandling)
+        if (unwound)
         {
-            caller.RecordException(state);
+            caller!.RecordException(state);
         }
+    }
+
+    private bool HandledLocally(BasicBlock block)
+    {
+        return handlers[block.Ordinal].Any(handler => handler.Kind == ControlFlowRegionKind.Finally
+            || handler.Kind == ControlFlowRegionKind.Catch && (handler.ExceptionType!.SpecialType == SpecialType.System_Object
+                || handler.ExceptionType.ToDisplayString() == typeof(Exception).FullName));
     }
 
     private Step GetStep(BasicBlock block, Step? continuation, (Step Source, ControlFlowRegion Handler)? filter = null)

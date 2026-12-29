@@ -63,8 +63,20 @@ internal sealed partial class PageCalls
             known &= result.HasValue;
         }
 
-        var match = step.Predicate is null ? true : Matches(step.Predicate, step.Cursor, state, item);
+        var match = SelectResult(step, state, item);
         return Stop(exhausted, step.ShortCircuit, known, match);
+    }
+
+    private bool? SelectResult(PageIteration step, PageState state, IOperation? item)
+    {
+        var selected = state.Element(item);
+        var matched = step.Predicate is null ? true : Matches(step.Predicate, step.Cursor, state, item);
+        if (matched != false)
+        {
+            state.Select(step.Cursor, selected);
+        }
+
+        return matched;
     }
 
     private static bool? Stop(bool exhausted, bool shortCircuit, bool known, bool? match)

@@ -46,9 +46,9 @@ internal sealed partial class PageState
         };
     }
 
-    internal IEnumerable<PageIteration> Pending(IAwaitOperation awaited)
+    internal IEnumerable<PageIteration> Pending(IOperation awaited, IOperation? task)
     {
-        var value = Origin(awaited.Operation) ?? Origins.Empty;
+        var value = Origin(task) ?? Origins.Empty;
         foreach (var (method, factory) in value.OfType<PendingCall>())
         {
             var pending = frames[(factory, method)];
@@ -65,7 +65,7 @@ internal sealed partial class PageState
         }
     }
 
-    internal void FinishAwait(IAwaitOperation operation, PageIteration step, PageState result)
+    internal void FinishAwait(IOperation operation, PageIteration step, PageState result)
     {
         var returned = result.ReadSlot(step.Factory.TargetMethod);
         results[operation] = returned;

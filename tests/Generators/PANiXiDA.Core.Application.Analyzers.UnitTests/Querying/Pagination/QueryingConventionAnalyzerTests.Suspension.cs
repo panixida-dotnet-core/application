@@ -4,6 +4,11 @@ public sealed partial class QueryingConventionAnalyzerTests
 {
     [Theory(DisplayName = "Async functions apply synchronous writes before suspension and continue at await")]
     [InlineData("await gate.Task; sortingParameters = SortingParameters.None;", "_ = Reset();", 0)]
+    [InlineData("await gate.Task; sortingParameters = SortingParameters.None;", "Reset().Wait();", 1)]
+    [InlineData("await gate.Task; sortingParameters = SortingParameters.None;", "Reset().GetAwaiter().GetResult();", 1)]
+    [InlineData("await Task.CompletedTask; try { sortingParameters = SortingParameters.None; throw new Exception(); } catch { sortingParameters = saved; }", "_ = Reset();", 0)]
+    [InlineData("await Task.CompletedTask; try { sortingParameters = SortingParameters.None; throw new Exception(); } finally { sortingParameters = saved; }", "_ = Reset();", 0)]
+    [InlineData("await Task.CompletedTask; try { throw new Exception(); } finally { sortingParameters = SortingParameters.None; }", "_ = Reset();", 1)]
     [InlineData("await gate.Task; sortingParameters = SortingParameters.None;", "await Reset().ConfigureAwait(false);", 1)]
     [InlineData("await gate.Task.ConfigureAwait(false); sortingParameters = SortingParameters.None;", "_ = Reset();", 0)]
     [InlineData("await Task.CompletedTask.ConfigureAwait(false); sortingParameters = SortingParameters.None;", "_ = Reset();", 1)]
@@ -139,6 +144,35 @@ public sealed partial class QueryingConventionAnalyzerTests
                     }
                     {{statement}}
                     return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Blocking task reads resume pending work and reuse the completed value")]
+    [InlineData("sortingParameters", "pending.Result", 0)]
+    [InlineData("SortingParameters.None", "pending.Result", 1)]
+    [InlineData("sortingParameters", "pending.GetAwaiter().GetResult()", 0)]
+    [InlineData("sortingParameters", "await pending", 0)]
+    public async Task Analyze_WhenReadingATaskResult_CompletesTheContinuationOnce(string result, string read, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public async Task<PageQuery> Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    async Task<SortingParameters> Read()
+                    {
+                        await Task.Yield();
+                        return {{result}};
+                    }
+                    var pending = Read();
+                    var first = {{read}};
+                    sortingParameters = SortingParameters.None;
+                    var second = pending.Result;
+                    return new PageQuery(paginationParameters, second);
                 }
             }
             """);
