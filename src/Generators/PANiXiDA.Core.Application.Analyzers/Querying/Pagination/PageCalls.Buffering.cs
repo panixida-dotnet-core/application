@@ -207,7 +207,12 @@ internal sealed partial class PageCalls
             return ApplyStage(predicate, call, state, ref item, counts);
         }
 
-        return count.HasValue ? !PageIteration.Skip(call, count.Value, counts, ref exhausted) : null;
+        if (count.HasValue)
+        {
+            return !PageIteration.Skip(call, count.Value, counts, ref exhausted);
+        }
+
+        return call.TargetMethod.Name == nameof(Enumerable.Take) ? true : null;
     }
 
     private bool? Filter(IEnumerable<Stage> stages, PageState state, ref IOperation? item, Positions counts, out bool exhausted)
