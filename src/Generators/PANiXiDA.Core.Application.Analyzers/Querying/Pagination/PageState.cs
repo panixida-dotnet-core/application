@@ -1,0 +1,155 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FlowAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+
+using PANiXiDA.Core.Application.Shared;
+
+using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
+
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+
+internal sealed class PageState
+{
+    private static readonly Origins Input = Origins.Empty;
+    private readonly Dictionary<ISymbol, Origins> symbols = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<CaptureId, Origins> captures = [];
+    private readonly ITypeSymbol expected;
+
+    internal PageState(IMethodSymbol caller, ITypeSymbol expected, INamedTypeSymbol? query)
+    {
+        this.expected = expected;
+        foreach (var parameter in caller.Parameters)
+        {
+            if (ApplicationSymbolFacts.Same(parameter.Type, expected))
+            {
+                symbols.Add(parameter, Input);
+            }
+            else if (ApplicationSymbolFacts.Implements(parameter.Type, query))
+            {
+                symbols.Add(parameter, Origins.Empty.Add(new object()));
+            }
+        }
+    }
+
+    private PageState(PageState state)
+    {
+        expected = state.expected;
+        symbols = new Dictionary<ISymbol, Origins>(state.symbols, SymbolEqualityComparer.Default);
+        captures = new Dictionary<CaptureId, Origins>(state.captures);
+    }
+
+    internal PageState Copy() => new(this);
+
+    internal bool Merge(PageState incoming)
+    {
+        var changed = Merge(symbols, incoming.symbols);
+        return Merge(captures, incoming.captures) || changed;
+    }
+
+    private static bool Merge<TKey>(Dictionary<TKey, Origins> current, Dictionary<TKey, Origins> incoming) where TKey : notnull
+    {
+        var changed = false;
+        foreach (var pair in current.ToArray())
+        {
+            if (!incoming.TryGetValue(pair.Key, out var other))
+            {
+                current.Remove(pair.Key);
+                changed = true;
+            }
+            else if (!other.IsSubsetOf(pair.Value))
+            {
+                current[pair.Key] = pair.Value.Union(other);
+                changed = true;
+            }
+        }
+
+        return changed;
+    }
+
+    internal void Track(IOperation operation)
+    {
+        switch (operation)
+        {
+            case IFlowCaptureOperation capture:
+                Set(captures, capture.Id, Origin(capture.Value));
+                break;
+            case ISimpleAssignmentOperation assignment:
+                Write(assignment.Target, Origin(assignment.Value));
+                break;
+            case IDeconstructionAssignmentOperation assignment:
+                Write(assignment.Target, null);
+                break;
+            case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
+                Write(argument.Value, null);
+                break;
+        }
+    }
+
+    private void Write(IOperation target, Origins? value)
+    {
+        switch (target)
+        {
+            case ITupleOperation tuple:
+                foreach (var element in tuple.Elements)
+                {
+                    Write(element, null);
+                }
+
+                break;
+            case IPropertyReferenceOperation property when Request(property) is { } request && value != Input:
+                Invalidate(symbols, request);
+                Invalidate(captures, request);
+                break;
+            case ILocalReferenceOperation local:
+                Set(symbols, local.Local, value);
+                break;
+            case IParameterReferenceOperation input:
+                Set(symbols, input.Parameter, value);
+                break;
+        }
+    }
+
+    private static void Invalidate<TKey>(Dictionary<TKey, Origins> sources, Origins request) where TKey : notnull
+    {
+        foreach (var pair in sources.Where(pair => pair.Value.Overlaps(request)).ToArray())
+        {
+            sources.Remove(pair.Key);
+        }
+    }
+
+    private static void Set<TKey>(Dictionary<TKey, Origins> sources, TKey key, Origins? value) where TKey : notnull
+    {
+        if (value is null)
+        {
+            sources.Remove(key);
+        }
+        else
+        {
+            sources[key] = value;
+        }
+    }
+
+    internal bool IsInput(IOperation? operation) => Origin(operation) == Input;
+
+    private Origins? Request(IPropertyReferenceOperation property)
+    {
+        return property.Property.Name == expected.Name ? Origin(property.Instance) : null;
+    }
+
+    private Origins? Origin(IOperation? value)
+    {
+        return value switch
+        {
+            ILocalReferenceOperation local => symbols.TryGetValue(local.Local, out var origin) ? origin : null,
+            IParameterReferenceOperation input => symbols.TryGetValue(input.Parameter, out var origin) ? origin : null,
+            IFlowCaptureReferenceOperation capture => captures.TryGetValue(capture.Id, out var origin) ? origin : null,
+            IConversionOperation conversion => Origin(conversion.Operand),
+            IPropertyReferenceOperation property when Request(property) is not null => Input,
+            IInvocationOperation { IsImplicit: true, Syntax: WithExpressionSyntax } clone
+                when Origin(clone.Instance) is not null => Origins.Empty.Add(clone),
+            IInvocationOperation call when IsInput(call.Instance) || call.Arguments.Any(argument => IsInput(argument.Value)) => Input,
+            _ => null
+        };
+    }
+}
