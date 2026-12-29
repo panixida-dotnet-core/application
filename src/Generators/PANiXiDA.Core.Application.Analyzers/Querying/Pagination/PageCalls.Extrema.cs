@@ -61,8 +61,8 @@ internal sealed partial class PageCalls
             return expression?.ConstantValue.Value as int?;
         }
 
-        if (candidate.Item?.ConstantValue.Value is IComparable left && key.Item?.ConstantValue.Value is { } right
-            && left.GetType() == right.GetType())
+        var right = key.Item?.ConstantValue.Value;
+        if (candidate.Item?.ConstantValue.Value is IComparable left && left.GetType() == right?.GetType())
         {
             return left.CompareTo(right);
         }

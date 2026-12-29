@@ -4,6 +4,7 @@ public sealed partial class QueryingConventionAnalyzerTests
 {
     [Theory(DisplayName = "Set operations discard duplicates and consume the exclusion sequence before yielding")]
     [InlineData("new[] { 0 }.Except(new[] { 0 })", 0)]
+    [InlineData("new[] { 0 }.Select(selector).Except(new[] { 0 })", 1)]
     [InlineData("new[] { 0, 0 }.Except(new[] { 1 }).Skip(1)", 0)]
     [InlineData("new[] { 0, 1 }.Except(new[] { 1 })", 1)]
     [InlineData("new[] { \"a\" }.Except(new[] { \"A\" }, StringComparer.OrdinalIgnoreCase)", 0)]
@@ -20,7 +21,7 @@ public sealed partial class QueryingConventionAnalyzerTests
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
             public class Mapper
             {
-                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, Func<int, int> selector)
                 {
                     var seen = 0;
                     _ = {{statement}}.Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();

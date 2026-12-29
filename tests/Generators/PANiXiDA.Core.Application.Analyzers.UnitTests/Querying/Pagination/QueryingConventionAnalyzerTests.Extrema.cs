@@ -37,6 +37,11 @@ public sealed partial class QueryingConventionAnalyzerTests
 
     [Theory(DisplayName = "Extrema evaluate selectors and comparisons as items arrive")]
     [InlineData("new[] { 2, 1 }.Min()", 0)]
+    [InlineData("new[] { 1, 2, 3, 4 }.Select(selector).Max()", 0)]
+    [InlineData("new string[] { null }.Min()", 0)]
+    [InlineData("new[] { 1, 2, 3, 4 }.Min(selector)", 0)]
+    [InlineData("new[] { unknown, 1, 2 }.Max()", 0)]
+    [InlineData("new[] { 1, unknown, 2 }.Max()", 0)]
     [InlineData("new[] { 1, 2 }.Max()", 0)]
     [InlineData("new[] { 1, 2 }.Min(System.Collections.Generic.Comparer<int>.Create((a,b) => { sortingParameters = SortingParameters.None; return a.CompareTo(b); }))", 1)]
     [InlineData("new[] { 1 }.Max(System.Collections.Generic.Comparer<int>.Create((a,b) => { sortingParameters = SortingParameters.None; return 0; }))", 0)]
@@ -47,7 +52,7 @@ public sealed partial class QueryingConventionAnalyzerTests
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
             public class Mapper
             {
-                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int unknown, Func<int, int> selector)
                 {
                     _ = {{statement}};
                     return new PageQuery(paginationParameters, sortingParameters);
