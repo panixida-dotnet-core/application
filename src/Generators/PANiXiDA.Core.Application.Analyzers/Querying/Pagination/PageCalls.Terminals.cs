@@ -74,6 +74,11 @@ internal sealed partial class PageCalls
 
     private bool? TestTerminal(PageIteration step, PageState state, IOperation? item)
     {
+        if (step.Cursor.TargetMethod.Name == nameof(Enumerable.Contains))
+        {
+            return Contains(step.Cursor, state, item);
+        }
+
         var matched = step.Predicate is null ? true : Matches(step.Predicate, step.Cursor, state, item);
         if (step.Cursor.TargetMethod.Name == nameof(Enumerable.ToDictionary))
         {
@@ -84,6 +89,17 @@ internal sealed partial class PageCalls
         }
 
         return step.Cursor.TargetMethod.Name == nameof(Enumerable.All) ? !matched : matched;
+    }
+
+    private static bool? Contains(IInvocationOperation call, PageState state, IOperation? item)
+    {
+        var value = call.Arguments.First(argument => argument.Parameter!.Name == "value").Value;
+        if (item?.ConstantValue is not { HasValue: true } element || !value.ConstantValue.HasValue)
+        {
+            return null;
+        }
+
+        return Equals(DistinctKey(call, element.Value, state), DistinctKey(call, value.ConstantValue.Value, state));
     }
 
     private bool? ApplyStage(object predicate, IInvocationOperation call, PageState state, ref IOperation? item,

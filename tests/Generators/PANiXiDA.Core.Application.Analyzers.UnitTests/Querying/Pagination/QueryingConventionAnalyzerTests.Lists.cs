@@ -37,4 +37,62 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "List construction and range mutation enumerate deferred arguments in source order")]
+    [InlineData("values.AddRange(Added()); sortingParameters = values.Last();", 1)]
+    [InlineData("values.AddRange(Added());", 1)]
+    [InlineData("values.AddRange(Added().Take(1));", 0)]
+    [InlineData("values.AddRange(Added().Select(x => sortingParameters).Take(1)); sortingParameters = values.Last();", 0)]
+    [InlineData("values.InsertRange(0, Added()); sortingParameters = values.First();", 1)]
+    [InlineData("values.InsertRange(index, Added());", 1)]
+    [InlineData("values.InsertRange(3, Added());", 1)]
+    [InlineData("values = new System.Collections.Generic.List<SortingParameters>(Added()); sortingParameters = values.First();", 1)]
+    [InlineData("values = new System.Collections.Generic.List<SortingParameters>(Added().Take(1));", 0)]
+    public async Task Analyze_WhenInsertingARange_EvaluatesTheSuppliedSequence(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int index)
+                {
+                    var values = new[] { sortingParameters }.ToList();
+                    System.Collections.Generic.IEnumerable<SortingParameters> Added()
+                    {
+                        yield return SortingParameters.None;
+                        sortingParameters = SortingParameters.None;
+                        yield return sortingParameters;
+                    }
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Updates through uncertain receivers retain the original contents of unselected lists")]
+    [InlineData("selected.Clear(); selected.Add(sortingParameters); sortingParameters = first.Last();", 1)]
+    [InlineData("selected.Clear(); selected.Add(sortingParameters); sortingParameters = second.Last();", 1)]
+    [InlineData("selected.Add(sortingParameters); sortingParameters = first.Last();", 1)]
+    [InlineData("selected.Reverse(); sortingParameters = first.Last();", 1)]
+    [InlineData("first.Clear(); first.Add(sortingParameters); sortingParameters = first.Last();", 0)]
+    public async Task Analyze_WhenMutatingAlternativeReceivers_PreservesUnmodifiedPaths(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var first = new[] { SortingParameters.None }.ToList();
+                    var second = new[] { SortingParameters.None }.ToList();
+                    var selected = flag ? first : second;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

@@ -35,11 +35,16 @@ internal sealed partial class PageState
 
     private void Expand(ISpreadOperation spread, PageCalls calls)
     {
-        var items = Allocations(Origin(spread.Operand)).SelectMany(site => tuples.Elements(arrays[site]));
-        var steps = Iterators(spread.Operand).OrderBy(source => source.Order).Select(source =>
-            new PageIteration(source.Method, source.Factory, source.Factory, (0, 0), PageConsumption.First,
-                (source.Order, false, null), source.Pipeline)).ToArray();
-        arrays[spread] = tuples.Create(items.Concat(calls.ExpandSpread(steps, this)));
+        arrays[spread] = tuples.Create(Items(spread.Operand, calls));
+    }
+
+    private IEnumerable<Origins?> Items(IOperation source, PageCalls calls)
+    {
+        var items = tuples.Elements(ArrayContents(Origin(source)));
+        var steps = Iterators(source).OrderBy(iterator => iterator.Order).Select(iterator =>
+            new PageIteration(iterator.Method, iterator.Factory, iterator.Factory, (0, 0), PageConsumption.First,
+                (iterator.Order, false, null), iterator.Pipeline)).ToArray();
+        return items.Concat(calls.ExpandSpread(steps, this));
     }
 
     private IEnumerable<Origins?> CollectionItems(IOperation element)

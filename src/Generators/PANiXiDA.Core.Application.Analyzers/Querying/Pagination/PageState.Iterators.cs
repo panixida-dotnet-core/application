@@ -17,7 +17,7 @@ internal sealed partial class PageState
     }
 
     private static readonly HashSet<string> ShortTerminals =
-        [nameof(Enumerable.First), nameof(Enumerable.FirstOrDefault), nameof(Enumerable.Any), nameof(Enumerable.All)];
+        [nameof(Enumerable.First), nameof(Enumerable.FirstOrDefault), nameof(Enumerable.Any), nameof(Enumerable.All), nameof(Enumerable.Contains)];
 
     private static readonly HashSet<string> Materializers =
         [

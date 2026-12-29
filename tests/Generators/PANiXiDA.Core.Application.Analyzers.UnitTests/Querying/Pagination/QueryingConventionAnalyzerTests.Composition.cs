@@ -355,4 +355,41 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Contains stops at the first equal element and preserves captured writes when it continues")]
+    [InlineData("Values().Contains(0)", 0)]
+    [InlineData("Values().Contains(1)", 1)]
+    [InlineData("Values().Contains(2)", 1)]
+    [InlineData("Values().Contains(index)", 1)]
+    [InlineData("Values().Select(selector).Contains(0)", 1)]
+    [InlineData("Values().Take(1).Contains(1)", 0)]
+    [InlineData("Names().Contains(\"A\", StringComparer.OrdinalIgnoreCase)", 0)]
+    [InlineData("Names().Contains(\"A\", StringComparer.Ordinal)", 1)]
+    public async Task Analyze_WhenTestingMembership_RespectsTheEqualityPolicy(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int index, Func<int, int> selector)
+                {
+                    System.Collections.Generic.IEnumerable<int> Values()
+                    {
+                        yield return 0;
+                        sortingParameters = SortingParameters.None;
+                        yield return 1;
+                    }
+                    System.Collections.Generic.IEnumerable<string> Names()
+                    {
+                        yield return "a";
+                        sortingParameters = SortingParameters.None;
+                        yield return "b";
+                    }
+                    _ = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

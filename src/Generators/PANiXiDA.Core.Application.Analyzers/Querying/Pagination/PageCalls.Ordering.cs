@@ -42,7 +42,7 @@ internal sealed partial class PageCalls
             comparer = conversion.Operand;
         }
 
-        if (comparer is IPropertyReferenceOperation { Property.Name: nameof(Comparer<int>.Default) } property
+        if (comparer is IPropertyReferenceOperation { Property.Name: nameof(Comparer<>.Default) } property
             && property.Property.ContainingType.MetadataName == typeof(Comparer<>).Name)
         {
             return false;
