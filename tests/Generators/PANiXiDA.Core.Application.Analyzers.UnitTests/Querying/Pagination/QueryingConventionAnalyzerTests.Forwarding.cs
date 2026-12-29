@@ -47,6 +47,9 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("query.PaginationParameters", "First(query.SortingParameters)", 0)]
     [InlineData("query.PaginationParameters", "query.SortingParameters.WithDefault(SortingParameters.None)", 0)]
     [InlineData("query.PaginationParameters", "alias", 0)]
+    [InlineData("request.PaginationParameters", "request.SortingParameters", 0)]
+    [InlineData("query.PaginationParameters", "changed.SortingParameters", 1)]
+    [InlineData("query.PaginationParameters", "((PageQuery)request).SortingParameters", 0)]
     [InlineData("new PaginationParameters(1, 10)", "SortingParameters.None", 2)]
     [InlineData("query.PaginationParameters", "SortingParameters.None", 1)]
     [InlineData("query.PaginationParameters", "other.SortingParameters", 1)]
@@ -62,6 +65,9 @@ public sealed partial class QueryingConventionAnalyzerTests
             {
                 public async Task<Result<PaginationResult<int>>> HandleAsync(PageQuery query, CancellationToken token)
                 {
+                    var request = query;
+                    var changed = request;
+                    changed = other;
                     var alias = query.SortingParameters;
                     var replaced = alias;
                     replaced = SortingParameters.None;
@@ -71,7 +77,33 @@ public sealed partial class QueryingConventionAnalyzerTests
                     return Result.Success(result);
                 }
 
-                private static SortingParameters First(SortingParameters input) => input;
+                private static SortingParameters First(SortingParameters sortingParameters) => sortingParameters;
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Overwriting the original query or a paging input breaks forwarding")]
+    [InlineData("query = other;", "query.PaginationParameters", "query.SortingParameters", 2)]
+    [InlineData("sortingParameters = SortingParameters.None;", "paginationParameters", "sortingParameters", 1)]
+    [InlineData("Replace(ref sortingParameters);", "paginationParameters", "sortingParameters", 1)]
+    [InlineData("Reset(out paginationParameters);", "paginationParameters", "sortingParameters", 1)]
+    [InlineData("(sortingParameters, _) = (SortingParameters.None, 1);", "paginationParameters", "sortingParameters", 1)]
+    [InlineData("var request = query; query = other;", "request.PaginationParameters", "request.SortingParameters", 0)]
+    public async Task Analyze_WhenAnInputChanges_ChecksWritesBeforeUse(string statement, string page, string sort, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $"""
+            public class Mapper(PageQuery other)
+            {
+                public PageQuery Map(PageQuery query, PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    {{statement}}
+                    return new PageQuery({{page}}, {{sort}});
+                }
+
+                private static void Replace(ref SortingParameters sortingParameters) => sortingParameters = SortingParameters.None;
+                private static void Reset(out PaginationParameters paginationParameters) => paginationParameters = new(1, 10);
             }
             """);
 

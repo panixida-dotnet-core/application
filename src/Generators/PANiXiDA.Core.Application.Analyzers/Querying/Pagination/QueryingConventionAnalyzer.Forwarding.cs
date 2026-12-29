@@ -25,7 +25,7 @@ public sealed partial class QueryingConventionAnalyzer
             return;
         }
 
-        var source = new PageInput(parameter.Type, types.Query, context.CancellationToken);
+        var source = new PageInput(method, parameter.Type, types.Query, context.CancellationToken);
         if (!source.IsForwarded(argument.Value))
         {
             context.ReportDiagnostic(Diagnostic.Create(QueryingRules.Forwarding, argument.Syntax.GetLocation(),
