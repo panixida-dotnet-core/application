@@ -26,7 +26,7 @@ internal sealed partial class PageCalls
 
             var comparison = selected is null ? null : CompareKeys(call, state, comparer, candidate, key);
             var value = byKey ? element : candidate;
-            if (selected is null || (minimum ? comparison < 0 : comparison > 0))
+            if (selected is null || IsBetter(comparison, minimum))
             {
                 selected = value;
                 key = candidate;
@@ -39,6 +39,11 @@ internal sealed partial class PageCalls
         }
 
         state.Select(call, selected?.Value);
+    }
+
+    private static bool IsBetter(int? comparison, bool minimum)
+    {
+        return minimum ? comparison < 0 : comparison > 0;
     }
 
     private Element ExtremumKey(PageIteration step, PageState state, Element element)

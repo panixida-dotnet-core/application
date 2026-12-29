@@ -43,7 +43,7 @@ internal sealed partial class PageCalls
             {
                 if (PageIteration.Combines(stage.Call))
                 {
-                    var operand = stage.Predicate is PageSet ? Stream(stage, state, stream, sets) : stream;
+                    var operand = SetOperand(stage, state, stream, sets);
                     stream = Join(steps, step, stage, pending, operand);
                 }
                 else
@@ -62,6 +62,11 @@ internal sealed partial class PageCalls
                 yield return item;
             }
         }
+    }
+
+    private IEnumerable<Element> SetOperand(Stage stage, PageState state, IEnumerable<Element> stream, Positions sets)
+    {
+        return stage.Predicate is PageSet ? Stream(stage, state, stream, sets) : stream;
     }
 
     private static IEnumerable<Element> Join(PageIteration[] steps, PageIteration step, Stage stage,
@@ -147,7 +152,7 @@ internal sealed partial class PageCalls
             return source.SelectMany(element => Expand(stage, state, element));
         }
 
-        return Stream(stage, state, source, new Positions());
+        return Stream(stage, state, source, []);
     }
 
     private IEnumerable<Element> Ordered(Stage stage, IEnumerable<Stage> secondary, PageState state, IEnumerable<Element> source)

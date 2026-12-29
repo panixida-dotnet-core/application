@@ -347,4 +347,25 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Recursive LINQ callbacks summarize repeated entry without exhausting the stack")]
+    [InlineData("int Project(int value) => value == 0 ? 0 : new[] { 0 }.Select(Project).First();", 0)]
+    [InlineData("int Project(int value) { sortingParameters = SortingParameters.None; return value == 0 ? 0 : new[] { 0 }.Select(Project).First(); }", 1)]
+    [InlineData("int Project(int value) => new[] { value }.Select(Next).First(); int Next(int value) => value == 0 ? 0 : new[] { 0 }.Select(Project).First();", 0)]
+    public async Task Analyze_WhenInvokingARecursiveProjection_BoundsReentry(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    {{statement}}
+                    _ = new[] { 1 }.Select(Project).ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

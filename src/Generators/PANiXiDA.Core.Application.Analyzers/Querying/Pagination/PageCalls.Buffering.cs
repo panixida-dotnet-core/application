@@ -176,6 +176,17 @@ internal sealed partial class PageCalls
 
     private static bool? Include(PageSet operand, IInvocationOperation call, IOperation? item, PageState state, Positions counts)
     {
+        if (operand == PageSet.Observed)
+        {
+            counts[(call, null)] = 1;
+            return true;
+        }
+
+        if (operand == PageSet.Fallback)
+        {
+            return !counts.ContainsKey((call, null));
+        }
+
         var building = operand is PageSet.Exclusions or PageSet.Matches;
         if (item is not { ConstantValue.HasValue: true })
         {

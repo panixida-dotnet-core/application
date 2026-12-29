@@ -39,6 +39,13 @@ internal sealed partial class PageCalls
             return state;
         }
 
+        return SelectResult(steps, caller, state);
+    }
+
+    private PageState SelectResult(PageIteration[] steps, PageState caller, PageState state)
+    {
+        var step = steps[0];
+        var call = step.Cursor;
         var fallback = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "defaultValue");
         var selected = caller.Element(fallback?.Value);
         var hasSelection = call.TargetMethod.Name is nameof(Enumerable.FirstOrDefault) or nameof(Enumerable.LastOrDefault)
@@ -265,6 +272,25 @@ internal sealed partial class PageCalls
             return state.ExternalProjection(predicate, call, element.Item);
         }
 
+        if (!active.Add(predicate))
+        {
+            state.RecordValue(call, null);
+            return null;
+        }
+
+        try
+        {
+            return ExecuteCallback(predicate, call, state, element, inner, body);
+        }
+        finally
+        {
+            active.Remove(predicate);
+        }
+    }
+
+    private IOperation? ExecuteCallback(IMethodSymbol predicate, IInvocationOperation call, PageState state, Element element, Element? inner,
+        ControlFlowGraph body)
+    {
         var initial = state.Capture();
         initial.BindElement(predicate, element.Value);
         if (inner is { } second)

@@ -614,4 +614,47 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "SequenceEqual advances both inputs only as far as the first mismatch")]
+    [InlineData("Values().SequenceEqual(new[] { 0 })", 1)]
+    [InlineData("new[] { 0 }.SequenceEqual(Values())", 1)]
+    [InlineData("Longer().SequenceEqual(new[] { 1, 1 })", 0)]
+    [InlineData("new[] { 1, 1 }.SequenceEqual(Longer())", 0)]
+    [InlineData("new[] { 0 }.SequenceEqual(Longer())", 1)]
+    [InlineData("Longer().SequenceEqual(new[] { 0 })", 1)]
+    [InlineData("Longer().SequenceEqual(new int[0])", 0)]
+    [InlineData("new int[0].SequenceEqual(Values())", 1)]
+    [InlineData("new[] { unknown }.SequenceEqual(Longer())", 1)]
+    [InlineData("Longer().SequenceEqual(new[] { unknown, 1 })", 1)]
+    [InlineData("external.SequenceEqual(Values())", 1)]
+    [InlineData("new[] { 1 }.Select(selector).SequenceEqual(Values())", 1)]
+    [InlineData("Values().SequenceEqual(new[] { 1 }.Select(selector))", 1)]
+    [InlineData("new[] { 0, 1 }.SequenceEqual(Longer())", 1)]
+    [InlineData("new[] { \"a\" }.SequenceEqual(new[] { \"A\" }, StringComparer.OrdinalIgnoreCase)", 0)]
+    public async Task Analyze_WhenComparingSequences_StopsAtTheFirstMismatch(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int unknown, int[] external, Func<int, int> selector)
+                {
+                    System.Collections.Generic.IEnumerable<int> Values()
+                    {
+                        sortingParameters = SortingParameters.None;
+                        yield return 0;
+                    }
+                    System.Collections.Generic.IEnumerable<int> Longer()
+                    {
+                        yield return 0;
+                        sortingParameters = SortingParameters.None;
+                        yield return 1;
+                    }
+                    _ = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

@@ -489,4 +489,36 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Each asynchronous call through the same wrapper has its own continuation")]
+    [InlineData("sortingParameters = await first;", 1)]
+    [InlineData("sortingParameters = await second;", 0)]
+    [InlineData("_ = await second; sortingParameters = await first;", 1)]
+    [InlineData("_ = await first; sortingParameters = await second;", 0)]
+    [InlineData("_ = await first; _ = await second; sortingParameters = await first;", 1)]
+    public async Task Analyze_WhenResumingWrappedCalls_PreservesSeparateParameters(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public async Task<PageQuery> Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var gate = new TaskCompletionSource<bool>();
+                    async Task<SortingParameters> Later(SortingParameters value)
+                    {
+                        await gate.Task;
+                        return value;
+                    }
+                    Task<SortingParameters> Start(SortingParameters value) => Later(value);
+                    var first = Start(SortingParameters.None);
+                    var second = Start(sortingParameters);
+                    gate.SetResult(true);
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

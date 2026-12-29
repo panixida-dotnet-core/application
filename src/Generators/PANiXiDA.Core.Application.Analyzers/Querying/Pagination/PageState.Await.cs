@@ -5,7 +5,7 @@ using Microsoft.CodeAnalysis.Operations;
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 using PendingAdvance = (Microsoft.CodeAnalysis.IMethodSymbol Method, Microsoft.CodeAnalysis.Operations.IInvocationOperation Factory,
     Microsoft.CodeAnalysis.Operations.IInvocationOperation Cursor, int Block, int Offset, bool Disposing);
-using PendingCall = (Microsoft.CodeAnalysis.IMethodSymbol Method, Microsoft.CodeAnalysis.Operations.IInvocationOperation Factory);
+using PendingCall = (Microsoft.CodeAnalysis.IMethodSymbol Method, Microsoft.CodeAnalysis.Operations.IInvocationOperation Factory, object? Context);
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
@@ -37,10 +37,10 @@ internal sealed partial class PageState
         pendingWork = true;
         Suspended = true;
         object continuation = step is null
-            ? new PendingCall(function, call)
+            ? new PendingCall(function, call, allocationContext)
             : new PendingAdvance(function, step.Factory, step.Cursor, block.Ordinal, index, step.Consumption == PageConsumption.Dispose);
         symbols[call.TargetMethod] = Origins.Empty.Add(continuation);
-        SaveFrame(function, step?.Cursor ?? call, block.Ordinal, index);
+        SaveFrame(function, step is null ? (call, allocationContext) : Identity(step.Cursor), block.Ordinal, index);
         return true;
     }
 
@@ -106,17 +106,17 @@ internal sealed partial class PageState
             yield return new PageIteration(method, factory, cursor, (block, offset), disposing ? PageConsumption.ResumeDispose : PageConsumption.Resume);
         }
 
-        foreach (var (method, factory) in value.OfType<PendingCall>())
+        foreach (var (method, factory, context) in value.OfType<PendingCall>())
         {
-            var pending = frames[(factory, method)];
+            var pending = frames[((factory, context), method)];
             if (pending.IsEmpty)
             {
-                yield return new PageIteration(method, factory, factory, (0, 0), PageConsumption.Cached);
+                yield return new PageIteration(method, factory, factory, (0, 0), PageConsumption.Cached) { TaskContext = context };
             }
 
             foreach (var (block, offset) in pending.OfType<(int, int)>())
             {
-                yield return new PageIteration(method, factory, factory, (block, offset), PageConsumption.Complete);
+                yield return new PageIteration(method, factory, factory, (block, offset), PageConsumption.Complete) { TaskContext = context };
             }
         }
     }
@@ -125,7 +125,7 @@ internal sealed partial class PageState
     {
         if (step.Consumption == PageConsumption.Cached)
         {
-            frames.TryGetValue((step.Factory, step.Method.ReturnType), out var completed);
+            frames.TryGetValue((step.TaskFrame, step.Method.ReturnType), out var completed);
             return completed;
         }
 
@@ -138,8 +138,8 @@ internal sealed partial class PageState
     {
         foreach (var (step, value) in outcomes)
         {
-            Set(result.frames, (step.Factory, step.Method.ReturnType), value);
-            result.frames[(step.Factory, step.Method)] = Origins.Empty;
+            Set(result.frames, (step.TaskFrame, step.Method.ReturnType), value);
+            result.frames[(step.TaskFrame, step.Method)] = Origins.Empty;
         }
 
         Resume(result);

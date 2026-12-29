@@ -98,7 +98,7 @@ internal sealed partial class PageState
     internal void Defer(IMethodSymbol method, IInvocationOperation call)
     {
         symbols[call.TargetMethod] = Origins.Empty.Add(new Iterator(method, call, call, 0, null));
-        SaveFrame(method, call, 0, 0);
+        SaveFrame(method, Identity(call), 0, 0);
     }
 
     internal bool CreateCursor(IInvocationOperation call)
@@ -229,6 +229,20 @@ internal sealed partial class PageState
         }
     }
 
+    internal IEnumerable<PageIteration[]> Operands(IInvocationOperation call, int ordinal)
+    {
+        var argument = call.Arguments.First(item => item.Parameter!.Ordinal == ordinal).Value;
+        var sources = Sources(argument, call).ToArray();
+        if (sources.Length == 0)
+        {
+            sources = [UnknownSource(call, argument, true), UnknownSource(call, argument, false)];
+        }
+
+        var steps = sources.OrderBy(source => source.Order).Select(source => new PageIteration(source.Method, source.Factory,
+            call, (0, 0), PageConsumption.First, (source.Order, false, null), source.Pipeline)).ToArray();
+        return PageIteration.Alternatives(steps);
+    }
+
     internal IEnumerable<PageIteration> Nested(IInvocationOperation call)
     {
         foreach (var (function, factory, _, order, pipeline) in Sources(call, call))
@@ -260,7 +274,7 @@ internal sealed partial class PageState
         var predicate = Predicate(call);
         var origins = Origins.Empty;
         var order = 0;
-        var arguments = call.Arguments.Where(argument => argument.Parameter!.Name != "comparer").OrderBy(argument => argument.Parameter!.Ordinal);
+        var arguments = call.Arguments.Where(argument => argument.Parameter!.Name is not ("comparer" or "defaultValue")).OrderBy(argument => argument.Parameter!.Ordinal);
         var reverse = call.TargetMethod.Name == nameof(Enumerable.Prepend) || PageIteration.ReadsSecondFirst(call);
         foreach (var argument in reverse ? arguments.Reverse() : arguments)
         {
@@ -275,6 +289,15 @@ internal sealed partial class PageState
 
                 order++;
             }
+        }
+
+        if (call.TargetMethod.Name == nameof(Enumerable.DefaultIfEmpty))
+        {
+            var fallback = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "defaultValue");
+            (IOperation, object?) site = (call, allocationContext);
+            arrays[site] = tuples.Create([Origin(fallback?.Value)]);
+            var chain = PageIteration.Append(site, call, PageSet.Fallback, limit);
+            origins = origins.Add(new Iterator(call.TargetMethod, call, call, order, chain));
         }
 
         return origins.IsEmpty ? null : origins;
@@ -322,10 +345,17 @@ internal sealed partial class PageState
 
     internal PageState ResumeIterator(PageIteration step)
     {
-        return RestoreFrame(step.Method, step.Block == 0 ? step.Factory : step.Cursor);
+        if (step.Consumption == PageConsumption.Complete)
+        {
+            var resumed = RestoreFrame(step.Method, step.TaskFrame);
+            resumed.allocationContext = step.TaskContext;
+            return resumed;
+        }
+
+        return RestoreFrame(step.Method, Identity(step.Block == 0 ? step.Factory : step.Cursor));
     }
 
-    private PageState RestoreFrame(ISymbol owner, IInvocationOperation source)
+    private PageState RestoreFrame(ISymbol owner, object source)
     {
         var state = Capture();
         foreach (var slot in symbols.Keys.Where(item => SymbolEqualityComparer.Default.Equals(item.ContainingSymbol, owner)))
@@ -333,7 +363,7 @@ internal sealed partial class PageState
             state.symbols.Remove(slot);
         }
 
-        foreach (var pair in frames.Where(item => item.Key.Source.Equals(Identity(source)) && item.Key.Slot is not IMethodSymbol))
+        foreach (var pair in frames.Where(item => item.Key.Source.Equals(source) && item.Key.Slot is not IMethodSymbol))
         {
             state.symbols[pair.Key.Slot] = pair.Value;
         }
@@ -345,24 +375,24 @@ internal sealed partial class PageState
     {
         Suspended = true;
         Yielded = block.Kind == BasicBlockKind.Exit ? null : (block, offset, value);
-        SaveFrame(step.Method, step.Cursor, block.Ordinal, offset);
+        SaveFrame(step.Method, Identity(step.Cursor), block.Ordinal, offset);
         if (cursors.ContainsKey((Identity(step.Cursor), step.Order)))
         {
             cursors[(Identity(step.Cursor), step.Order)] = Origins.Empty.Add((block.Ordinal, offset));
         }
     }
 
-    private void SaveFrame(IMethodSymbol method, IInvocationOperation source, int block, int offset)
+    private void SaveFrame(IMethodSymbol method, object source, int block, int offset)
     {
-        foreach (var key in frames.Keys.Where(item => item.Source.Equals(Identity(source))).ToArray())
+        foreach (var key in frames.Keys.Where(item => item.Source.Equals(source)).ToArray())
         {
             frames.Remove(key);
         }
 
-        frames[(Identity(source), method)] = Origins.Empty.Add((block, offset));
+        frames[(source, method)] = Origins.Empty.Add((block, offset));
         foreach (var pair in symbols.Where(item => SymbolEqualityComparer.Default.Equals(item.Key.ContainingSymbol, method)))
         {
-            frames[(Identity(source), pair.Key)] = pair.Value;
+            frames[(source, pair.Key)] = pair.Value;
         }
     }
 }

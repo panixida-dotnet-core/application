@@ -68,6 +68,12 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
 
     private void Enumerate(IInvocationOperation call, PageState state)
     {
+        if (call.TargetMethod.Name == nameof(Enumerable.SequenceEqual) && call.TargetMethod.ContainingType.ToDisplayString() == typeof(Enumerable).FullName)
+        {
+            CompareSequences(call, state);
+            return;
+        }
+
         var steps = state.Enumerated(call).OrderBy(step => step.Order).ToArray();
         if (steps.Length == 0)
         {

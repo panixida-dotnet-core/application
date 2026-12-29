@@ -250,4 +250,32 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "DefaultIfEmpty emits one fallback for the entire sequence")]
+    [InlineData("sortingParameters = empty.DefaultIfEmpty(SortingParameters.None).Concat(input).First();", 1)]
+    [InlineData("sortingParameters = empty.DefaultIfEmpty(sortingParameters).First();", 0)]
+    [InlineData("sortingParameters = input.DefaultIfEmpty(SortingParameters.None).Last();", 0)]
+    [InlineData("sortingParameters = input.Where(_ => false).DefaultIfEmpty(sortingParameters).First();", 0)]
+    [InlineData("sortingParameters = empty.Concat(input).DefaultIfEmpty(SortingParameters.None).Last();", 0)]
+    [InlineData("sortingParameters = empty.DefaultIfEmpty().Concat(input).First();", 1)]
+    [InlineData("sortingParameters = Enumerable.Empty<SortingParameters>().DefaultIfEmpty(sortingParameters).First();", 0)]
+    [InlineData("var e = empty.DefaultIfEmpty(sortingParameters).GetEnumerator(); e.MoveNext(); sortingParameters = e.Current;", 0)]
+    [InlineData("var e = input.DefaultIfEmpty(SortingParameters.None).Concat(input).GetEnumerator(); e.MoveNext(); e.MoveNext(); sortingParameters = e.Current;", 0)]
+    public async Task Analyze_WhenChoosingAnEmptyDefault_UsesTheFallbackOnlyWhenEmpty(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var empty = new SortingParameters[0];
+                    var input = new[] { sortingParameters };
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

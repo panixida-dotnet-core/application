@@ -9,6 +9,8 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal enum PageSet
 {
+    Observed,
+    Fallback,
     Exclusions,
     Matches,
     Difference,
@@ -35,6 +37,8 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal const string MaxBy = "MaxBy";
     internal const string OrderAscending = "Order";
     internal const string OrderDescending = "OrderDescending";
+    internal object? TaskContext { get; init; }
+    internal object TaskFrame => (Factory, TaskContext);
     internal IMethodSymbol Method { get; } = method;
     internal IInvocationOperation Factory { get; } = factory;
     internal IInvocationOperation Cursor { get; } = cursor;
@@ -64,7 +68,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal static bool Combines(IInvocationOperation call)
     {
         return call.TargetMethod.Name is nameof(Enumerable.Concat) or nameof(Enumerable.Append) or nameof(Enumerable.Prepend)
-            or nameof(Enumerable.Union) || ReadsSecondFirst(call);
+            or nameof(Enumerable.Union) or nameof(Enumerable.DefaultIfEmpty) || ReadsSecondFirst(call);
     }
 
     internal static bool ReadsSecondFirst(IInvocationOperation call)
@@ -80,6 +84,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
             nameof(Enumerable.Except) => second ? PageSet.Exclusions : PageSet.Difference,
             nameof(Enumerable.Intersect) => second ? PageSet.Matches : PageSet.Intersection,
             nameof(Enumerable.Union) => PageSet.Union,
+            nameof(Enumerable.DefaultIfEmpty) => PageSet.Observed,
             _ => predicate
         };
     }
