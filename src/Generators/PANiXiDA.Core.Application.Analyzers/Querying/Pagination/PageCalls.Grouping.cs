@@ -33,18 +33,19 @@ internal sealed partial class PageCalls
         }
     }
 
-    private List<(Element Key, List<Origins?> Values, bool Optional)> CollectGroups(Stage stage, PageState state, IEnumerable<Element> source)
+    private List<(Element Key, List<(Origins? Value, bool Optional)> Values, bool Optional)> CollectGroups(Stage stage, PageState state, IEnumerable<Element> source)
     {
-        var groups = new List<(Element Key, List<Origins?> Values, bool Optional)>();
+        var groups = new List<(Element Key, List<(Origins? Value, bool Optional)> Values, bool Optional)>();
         var indices = new Dictionary<object, int>();
         var call = stage.Call;
         var selector = GroupSelector(call, state, "elementSelector");
+        var writes = state.WatchGroupingKeys();
         foreach (var element in source)
         {
             var item = Restore(state, element);
             var expression = Callback(stage.Predicate!, call, state, item);
             var key = SelectorKey(stage.Predicate!, expression, item);
-            var identity = GroupIdentity(key, call, state);
+            var identity = GroupIdentity(key, call, state, writes);
             var optional = state.MaySkip || identity is null && groups.Count > 0;
             identity ??= new object();
             if (!indices.TryGetValue(identity, out var index))
@@ -63,13 +64,13 @@ internal sealed partial class PageCalls
                 Callback(selector, call, state, Restore(state, element));
             }
 
-            groups[index].Values.Add(selector is null ? element.Value : state.Element(call));
+            groups[index].Values.Add((selector is null ? element.Value : state.Element(call), state.MaySkip));
         }
 
         return groups;
     }
 
-    private static object? GroupIdentity(IOperation? key, IInvocationOperation call, PageState state)
+    private static object? GroupIdentity(IOperation? key, IInvocationOperation call, PageState state, HashSet<ISymbol> writes)
     {
         if (key?.ConstantValue is { HasValue: true } literal)
         {
@@ -78,8 +79,8 @@ internal sealed partial class PageCalls
 
         return key switch
         {
-            IParameterReferenceOperation parameter => parameter.Parameter,
-            ILocalReferenceOperation local => local.Local,
+            IParameterReferenceOperation parameter when !writes.Contains(parameter.Parameter) => parameter.Parameter,
+            ILocalReferenceOperation local when !writes.Contains(local.Local) => local.Local,
             _ => null
         };
     }

@@ -88,9 +88,11 @@ internal sealed partial class PageState
         return type.IsSealed ? false : null;
     }
 
-    internal void Materialize(IInvocationOperation call, IEnumerable<Origins?> values)
+    internal void Materialize(IInvocationOperation call, List<(Origins? Value, bool Optional)> values)
     {
-        Select(call, Allocate(call, values));
+        (IOperation, object?) site = (call, allocationContext);
+        arrays[site] = SequenceValues(values);
+        Select(call, Origins.Empty.Add(site));
     }
 
     internal bool Suspended { get; private set; }
@@ -322,8 +324,7 @@ internal sealed partial class PageState
 
     private static bool EmptySource(IOperation value)
     {
-        return value is IInvocationOperation call && (call.TargetMethod.Name == nameof(Enumerable.Empty)
-            || call.TargetMethod.Name == nameof(Enumerable.Take) && PageIteration.Bound(call) <= 0);
+        return value is IInvocationOperation call && call.TargetMethod.Name == nameof(Enumerable.Take) && PageIteration.Bound(call) <= 0;
     }
 
     private Iterator UnknownSource(IInvocationOperation call, IOperation argument, bool empty)

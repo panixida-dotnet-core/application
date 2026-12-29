@@ -90,7 +90,7 @@ internal sealed partial class PageCalls
     {
         if (step.ArraySource is { } site)
         {
-            return state.ArrayItems(site);
+            return state.BufferedItems(site).SelectMany(element => Replay(state, element.Item, element.Optional));
         }
 
         return Yield(step, state);

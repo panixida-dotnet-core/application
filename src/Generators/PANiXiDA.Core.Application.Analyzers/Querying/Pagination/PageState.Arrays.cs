@@ -17,11 +17,52 @@ internal sealed partial class PageState
 
     private const int MaximumTrackedLength = 4096;
 
-    internal Origins Group(IInvocationOperation call, int index, Origins? key, IEnumerable<Origins?> values)
+    private HashSet<ISymbol>? groupingWrites;
+
+    internal HashSet<ISymbol> WatchGroupingKeys() => groupingWrites = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+
+    private void TrackGroupingWrite(IOperation target)
+    {
+        if (groupingWrites is not null && Slot(target) is { } symbol)
+        {
+            groupingWrites.Add(symbol);
+        }
+    }
+
+    internal Origins Group(IInvocationOperation call, int index, Origins? key, List<(Origins? Value, bool Optional)> values)
     {
         Allocation site = (call, (allocationContext, index));
-        arrays[site] = tuples.Create(values);
+        arrays[site] = SequenceValues(values);
         return tuples.Create([key]).Add(site);
+    }
+
+    private Origins SequenceValues(List<(Origins? Value, bool Optional)> values)
+    {
+        var optional = Enumerable.Range(0, values.Count).Where(index => values[index].Optional).Cast<object>();
+        return tuples.Create(values.Select(item => item.Value)).Union(optional);
+    }
+
+    internal IEnumerable<((IOperation? Item, Origins? Value) Item, bool Optional)> BufferedItems(Allocation site)
+    {
+        return ArrayItems(site).Select((item, index) => (item, arrays[site].Contains(index)));
+    }
+
+    private Origins Generator(IInvocationOperation call)
+    {
+        if (call.TargetMethod.Name == nameof(Enumerable.Empty))
+        {
+            return Allocate(call, []);
+        }
+
+        var count = call.Arguments.First(argument => argument.Parameter!.Name == "count").Value;
+        var value = call.TargetMethod.Name == nameof(Enumerable.Repeat)
+            ? Origin(call.Arguments.First(argument => argument.Parameter!.Ordinal == 0).Value) : null;
+        if (count.ConstantValue.Value is not int length)
+        {
+            return Allocate(count, []).Union(Allocate(call, [value, value]));
+        }
+
+        return Allocate(call, Enumerable.Repeat(value, Math.Max(0, Math.Min(MaximumTrackedLength, length))));
     }
 
     private Origins AllocateArray(IArrayCreationOperation array)

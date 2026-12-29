@@ -44,6 +44,7 @@ internal sealed partial class PageState
 
     private PageState(PageState state)
     {
+        groupingWrites = state.groupingWrites;
         completedTasks.UnionWith(state.completedTasks);
         completedSlots.UnionWith(state.completedSlots);
         tuples = state.tuples;
@@ -184,6 +185,12 @@ internal sealed partial class PageState
             case ICompoundAssignmentOperation { Type.TypeKind: TypeKind.Delegate } update:
                 Write(update.Target, PageDelegates.Compose(update, update.OperatorKind, Origin(update.Target), Origin(update.Value)));
                 break;
+            case IIncrementOrDecrementOperation increment:
+                TrackGroupingWrite(increment.Target);
+                break;
+            case ICompoundAssignmentOperation compound:
+                TrackGroupingWrite(compound.Target);
+                break;
             case ISimpleAssignmentOperation { IsRef: true } assignment when BindReference(assignment):
                 break;
             case ISimpleAssignmentOperation assignment:
@@ -260,6 +267,12 @@ internal sealed partial class PageState
             && contracts.IsAwaitable(call.TargetMethod.ContainingType))
         {
             return Origin(call.Instance);
+        }
+
+        if (call.TargetMethod.Name is nameof(Enumerable.Range) or nameof(Enumerable.Repeat) or nameof(Enumerable.Empty)
+            && call.TargetMethod.ContainingType.ToDisplayString() == typeof(Enumerable).FullName)
+        {
+            return Generator(call);
         }
 
         if (IsDeferredOperator(call.TargetMethod))

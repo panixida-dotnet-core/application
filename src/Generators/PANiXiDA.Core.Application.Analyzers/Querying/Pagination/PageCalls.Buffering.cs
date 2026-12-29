@@ -52,7 +52,7 @@ internal sealed partial class PageCalls
     private PageState AdvanceArray(PageIteration step, PageState state, List<(PageIteration Step, IOperation? Item, ImmutableHashSet<object>? Value)> elements)
     {
         EnsureIndex();
-        state.Buffer(step, [.. state.ArrayItems(step.ArraySource!.Value).Select(item => (item, false))], []);
+        state.Buffer(step, [.. state.BufferedItems(step.ArraySource!.Value)], []);
         return ReadBuffer(step, state, elements);
     }
 

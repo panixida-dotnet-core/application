@@ -57,7 +57,7 @@ internal sealed partial class PageCalls
         var hasSelection = call.TargetMethod.Name is nameof(Enumerable.FirstOrDefault) or nameof(Enumerable.LastOrDefault)
             or nameof(Enumerable.SingleOrDefault);
         var remaining = step.MatchLimit;
-        var values = new List<ImmutableHashSet<object>?>();
+        var values = new List<(ImmutableHashSet<object>? Value, bool Optional)>();
         var bounded = steps.Any(source => source.Stages.Any(stage =>
             stage.Count is null && stage.Call.TargetMethod.Name == nameof(Enumerable.Take)));
         PageState? possible = bounded ? state.Copy() : null;
@@ -70,7 +70,7 @@ internal sealed partial class PageCalls
                 hasSelection = true;
             }
 
-            values.Add(element.Value);
+            values.Add((element.Value, state.MaySkip));
             if (match == true && !state.MaySkip && --remaining == 0)
             {
                 break;
@@ -88,7 +88,7 @@ internal sealed partial class PageCalls
         return possible!;
     }
 
-    private static void StoreResult(PageState state, IInvocationOperation call, List<ImmutableHashSet<object>?> values,
+    private static void StoreResult(PageState state, IInvocationOperation call, List<(ImmutableHashSet<object>? Value, bool Optional)> values,
         ImmutableHashSet<object>? selected)
     {
         if (call.TargetMethod.Name is nameof(Enumerable.ToArray) or nameof(Enumerable.ToList))

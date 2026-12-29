@@ -125,7 +125,7 @@ internal sealed partial class PageState
             return known;
         }
 
-        if (!bindings.TryGetValue(symbol, out var references))
+        if (!bindings.TryGetValue(symbol, out var references) || references.IsEmpty)
         {
             return null;
         }
@@ -171,6 +171,7 @@ internal sealed partial class PageState
 
         foreach (var storage in targets.OfType<ISymbol>())
         {
+            groupingWrites?.Add(storage);
             completedTasks.Remove(storage);
             if (targets.Count == 1 || value is null)
             {
@@ -182,7 +183,7 @@ internal sealed partial class PageState
             }
         }
 
-        if (targets.Count > 1)
+        if (targets.Count != 1)
         {
             Set(symbols, symbol, value);
         }

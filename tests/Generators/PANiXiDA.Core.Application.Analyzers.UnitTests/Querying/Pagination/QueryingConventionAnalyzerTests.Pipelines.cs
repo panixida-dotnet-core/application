@@ -234,4 +234,32 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Range and Repeat expose their bounds only when consumed")]
+    [InlineData("Enumerable.Range(0, 1).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
+    [InlineData("Enumerable.Range(0, 0).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 0)]
+    [InlineData("Enumerable.Range(count: 2, start: 3).Skip(1).Select(x => { sortingParameters = SortingParameters.None; return x; }).First();", 1)]
+    [InlineData("Enumerable.Range(0, count).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
+    [InlineData("sortingParameters = SortingParameters.None; Enumerable.Range(0, count).Select(x => { sortingParameters = saved; return x; }).ToArray();", 1)]
+    [InlineData("_ = Enumerable.Range(0, 1).Select(x => { sortingParameters = SortingParameters.None; return x; });", 0)]
+    [InlineData("sortingParameters = Enumerable.Repeat(sortingParameters, 2).Last();", 0)]
+    [InlineData("sortingParameters = Enumerable.Repeat(SortingParameters.None, 2).First();", 1)]
+    [InlineData("sortingParameters = Enumerable.Repeat(sortingParameters, count).FirstOrDefault(SortingParameters.None);", 1)]
+    [InlineData("Enumerable.Empty<int>().Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 0)]
+    public async Task Analyze_WhenConsumingGenerators_ExecutesCallbacksAccordingToCount(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int count)
+                {
+                    var saved = sortingParameters;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

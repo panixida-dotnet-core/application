@@ -311,4 +311,26 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "References to unknown array storage cannot establish incoming provenance")]
+    [InlineData("alias = SortingParameters.None;", 1)]
+    [InlineData("alias = sortingParameters;", 0)]
+    [InlineData("", 1)]
+    [InlineData("alias = sortingParameters; alias = SortingParameters.None;", 1)]
+    public async Task Analyze_WhenBindingExternalArrayElements_DistinguishesUntrackedStorage(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, SortingParameters[] values)
+                {
+                    ref var alias = ref values[0];
+                    {{statement}}
+                    return new PageQuery(paginationParameters, alias);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

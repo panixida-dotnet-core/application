@@ -86,4 +86,55 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Individual optional members remain optional in a guaranteed group")]
+    [InlineData("optional.Concat(replacement).GroupBy(_ => 0).First().First()", 1)]
+    [InlineData("optional.Concat(new[] { sortingParameters }).GroupBy(_ => 0).First().First()", 0)]
+    [InlineData("replacement.Concat(optional).GroupBy(_ => 0).First().Last()", 1)]
+    [InlineData("optional.Concat(replacement).GroupBy(_ => 0, (key, items) => items.First()).First()", 1)]
+    [InlineData("optional.Concat(replacement).ToList().First()", 1)]
+    [InlineData("optional.Concat(replacement).ToArray().First()", 1)]
+    public async Task Analyze_WhenGroupingFilteredValues_PreservesMemberOptionality(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var optional = new[] { sortingParameters }.Where(_ => flag);
+                    var replacement = new[] { SortingParameters.None };
+                    sortingParameters = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Writes invalidate captured grouping key identity")]
+    [InlineData("x => { key = x; return key; }", 1)]
+    [InlineData("x => { parameter = x; return parameter; }", 1)]
+    [InlineData("x => { key++; return key; }", 1)]
+    [InlineData("x => { key += x; return key; }", 1)]
+    [InlineData("x => { values[0]++; return key; }", 0)]
+    [InlineData("x => { key = x; return parameter; }", 0)]
+    public async Task Analyze_WhenUpdatingCapturedGroupingKeys_AllowsMultipleGroups(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int parameter)
+                {
+                    var key = 0;
+                    var values = new[] { 0 };
+                    _ = new[] { 0, 1 }.GroupBy({{statement}}).Skip(1)
+                        .Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
