@@ -20,6 +20,22 @@ jobs:
           dotnet-version: 10.0.x
       - name: Run analyzer tests
         run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=next(Path("tests").rglob("QueryingConventionAnalyzerTests.Sources.cs"))
+          s=p.read_text().replace('diagnostics.Count(item => item.Id == Forwarding).ShouldBe(count);','diagnostics.Select(item=>item.ToString()).ToArray().ShouldBeEmpty();')
+          s=s.replace('=> new(query.PaginationParameters, {{sorting}});\n            }\n            """);','''=> new(query.PaginationParameters, {{sorting}});
+                      }
+                      """, assertCompilation: compilation =>
+                      {
+                          var type = ((Microsoft.CodeAnalysis.IMethodSymbol)compilation.GetTypeByMetadataName("Mapper")!.GetMembers("Map")[0]).Parameters[0].Type;
+                          var assembly = compilation.GetTypeByMetadataName("PANiXiDA.Core.Application.Querying.Pagination.PaginationParameters")!.ContainingAssembly;
+                          var contracts = new PANiXiDA.Core.Application.Analyzers.Querying.Pagination.PaginationContracts(assembly, compilation);
+                          var report = type + " interfaces:" + string.Join(", ", type.AllInterfaces.Select(t=>t.Name)) + " props:" + contracts.HasPaginationParameters(type) + " constraints:" + string.Join(",", ((Microsoft.CodeAnalysis.ITypeParameterSymbol)type).ConstraintTypes.Select(t=>t.Name));
+                          report.ShouldBe("diagnose");
+                      });''')
+          p.write_text(s)
+          PY
           p=$(echo tests/Generators/*Analyzers.UnitTests/*.csproj)
           dotnet test --project "$p" -c Debug --coverage --coverage-output-format cobertura --coverage-output report.xml --results-directory "$RUNNER_TEMP/results" --filter-class "*.QueryingConventionAnalyzerTests"
       - name: Report missing branches
