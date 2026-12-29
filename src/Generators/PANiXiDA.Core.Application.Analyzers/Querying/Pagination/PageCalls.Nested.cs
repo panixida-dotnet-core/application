@@ -30,6 +30,12 @@ internal sealed partial class PageCalls
         var visited = new HashSet<(int Block, int Offset)>();
         var remaining = step.Stages.SkipWhile(part => part.Call != stage.Call).Skip(1).ToArray();
         var counts = state.CursorCounts(step);
+        var rejected = new HashSet<(int Block, int Offset)>();
+        if (Limited(remaining, counts))
+        {
+            return state;
+        }
+
         var selector = state.Selectors(stage.Call).Skip(1).FirstOrDefault();
         while (true)
         {
@@ -47,7 +53,7 @@ internal sealed partial class PageCalls
                     return state;
                 }
 
-                if (exhausted)
+                if (exhausted || !rejected.Add((inner[0].Block, inner[0].Offset)))
                 {
                     return state;
                 }
@@ -55,6 +61,7 @@ internal sealed partial class PageCalls
                 continue;
             }
 
+            rejected.Clear();
             state.CloseInner(stage.Call);
             var source = state.OuterStep(step, stage.Previous);
             if (!visited.Add((source.Block, source.Offset)) || MoveInner(call, state, [source]) is not { } input)

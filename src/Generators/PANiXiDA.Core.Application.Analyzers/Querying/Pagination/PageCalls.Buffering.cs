@@ -20,7 +20,7 @@ internal sealed partial class PageCalls
             return Flatten(call, step, flatten, state.Copy(), elements);
         }
 
-        if (step.Block == 0 && Limited(step, state.CursorCounts(step)))
+        if (step.Block == 0 && Limited(step.Stages, state.CursorCounts(step)))
         {
             return state.Copy();
         }
@@ -43,9 +43,9 @@ internal sealed partial class PageCalls
         return step.ArraySource is null ? Advance(call, step, state, elements) : AdvanceArray(step, state.Copy(), elements);
     }
 
-    private static bool Limited(PageIteration step, Positions counts)
+    private static bool Limited(IEnumerable<Stage> stages, Positions counts)
     {
-        return step.Stages.Any(stage => stage.Call.TargetMethod.Name == nameof(Enumerable.Take)
+        return stages.Any(stage => stage.Call.TargetMethod.Name == nameof(Enumerable.Take)
             && counts.TryGetValue((stage.Call, null), out var previous) && previous >= stage.Count);
     }
 
@@ -104,7 +104,7 @@ internal sealed partial class PageCalls
         var counts = state.CursorCounts(step);
         while (true)
         {
-            if (Limited(step, counts))
+            if (Limited(step.Stages, counts))
             {
                 var disposal = new PageIteration(step.Method, step.Factory, step.Cursor, (current.Block, current.Offset), PageConsumption.Dispose, (step.Order, true, null));
                 return Run(step.Method, step.Factory, state, disposal);

@@ -134,8 +134,8 @@ public sealed partial class QueryingConventionAnalyzerTests
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
             public class Mapper
             {
-                private static SortingParameters Normalize(SortingParameters sort) => sort;
-                private static int Marker(SortingParameters sort) => sort.GetHashCode();
+                private static SortingParameters Normalize(SortingParameters sortingParameters) => sortingParameters;
+                private static int Marker(SortingParameters sortingParameters) => sortingParameters.GetHashCode();
                 public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
                 {
                     var values = new[] { sortingParameters, SortingParameters.None };
