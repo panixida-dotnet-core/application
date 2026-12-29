@@ -129,6 +129,10 @@ internal sealed partial class PageState
                 when CreateCursor(cursor):
                 RecordException(this);
                 break;
+            case IInvocationOperation batch when contracts.IsWhenAll(batch.TargetMethod):
+                ConsumeBatch(batch, calls);
+                RecordException(this);
+                break;
             case IInvocationOperation mutation when UpdateArray(mutation) || UpdateList(mutation, calls):
                 RecordException(this);
                 break;

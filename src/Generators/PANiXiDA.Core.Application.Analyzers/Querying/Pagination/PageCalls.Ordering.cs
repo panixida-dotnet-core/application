@@ -22,7 +22,7 @@ internal sealed partial class PageCalls
         Group[] groups = [([.. Enumerable.Range(0, elements.Count)], false)];
         foreach (var level in secondary.Prepend(stage))
         {
-            var keys = Keys(level, state, elements);
+            var keys = Keys(level, state, buffer);
             var descending = level.Call.TargetMethod.Name is PageIteration.OrderDescending or nameof(Enumerable.OrderByDescending)
                 or nameof(Enumerable.ThenByDescending);
             var reverse = ReverseComparison(level.Call, state, elements);
@@ -126,15 +126,15 @@ internal sealed partial class PageCalls
             ? element : expression;
     }
 
-    private Optional<object?>[] Keys(Stage stage, PageState state, List<Element> elements)
+    private Optional<object?>[] Keys(Stage stage, PageState state, List<(Element Item, bool Optional)> elements)
     {
         if (stage.Predicate is null)
         {
-            return [.. elements.Select(element => element.Item?.ConstantValue ?? default)];
+            return [.. elements.Select(element => element.Item.Item?.ConstantValue ?? default)];
         }
 
         var keys = new List<Optional<object?>>();
-        foreach (var element in elements)
+        foreach (var element in elements.SelectMany(item => Replay(state, item.Item, item.Optional)))
         {
             var expression = Callback(stage.Predicate, stage.Call, state, Restore(state, element));
             var key = SelectorKey(stage.Predicate, expression, element.Item);

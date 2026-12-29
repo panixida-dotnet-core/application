@@ -209,6 +209,17 @@ internal sealed partial class PageCalls
             yield break;
         }
 
+        var include = state.Pairings?.Include();
+        if (include.HasValue)
+        {
+            if (include.Value)
+            {
+                yield return element;
+            }
+
+            yield break;
+        }
+
         var prior = state.MaySkip;
         var skipped = state.Copy();
         state.MaySkip = true;

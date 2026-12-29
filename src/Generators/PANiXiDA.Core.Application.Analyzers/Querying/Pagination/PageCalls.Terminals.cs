@@ -16,17 +16,30 @@ internal sealed partial class PageCalls
         foreach (var alternative in PageIteration.Alternatives(steps))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Collect(ref result, ConsumeAlternative(alternative, caller));
+            if (!alternative.Any(step => step.Pipeline.Any(stage => stage.Call.TargetMethod.Name == nameof(Enumerable.Zip))))
+            {
+                Collect(ref result, ConsumeAlternative(alternative, caller, null));
+                continue;
+            }
+
+            var paths = new PagePairings();
+            do
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                Collect(ref result, ConsumeAlternative(alternative, caller, paths));
+            }
+            while (paths.Next());
         }
 
         caller.Complete(steps[0].Cursor, result!);
     }
 
-    private PageState ConsumeAlternative(PageIteration[] steps, PageState caller)
+    private PageState ConsumeAlternative(PageIteration[] steps, PageState caller, PagePairings? paths)
     {
         var step = steps[0];
         var call = step.Cursor;
         var state = caller.Copy();
+        state.Pairings = paths;
         if (call.TargetMethod.Name == nameof(Enumerable.Aggregate))
         {
             Aggregate(steps, state, caller);

@@ -521,4 +521,43 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "WhenAll consumes task iterators synchronously and retains yielded continuations")]
+    [InlineData("_ = Task.WhenAll(Tasks());", 1)]
+    [InlineData("_ = Task.WhenAll(Later());", 0)]
+    [InlineData("var batch = Task.WhenAll(Later()); gate.SetResult(true); await batch;", 1)]
+    [InlineData("_ = Task.WhenAll(new[] { 1 }.Select(x => { sortingParameters = SortingParameters.None; return Task.CompletedTask; }));", 1)]
+    [InlineData("var batch = Task.WhenAll(new[] { 1 }.Select(_ => Drop())); gate.SetResult(true); await batch;", 1)]
+    [InlineData("_ = Task.WhenAll(flag ? Tasks() : Later());", 1)]
+    [InlineData("async Task Reset() { await Task.WhenAll(Enumerable.Repeat(Task.CompletedTask, 1).Select(_ => Task.CompletedTask)); sortingParameters = SortingParameters.None; } _ = Reset();", 1)]
+    public async Task Analyze_WhenCombiningADeferredTaskSource_TracksEnumerationAndCompletion(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public async Task<PageQuery> Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var gate = new TaskCompletionSource<bool>();
+                    async Task Drop()
+                    {
+                        await gate.Task;
+                        sortingParameters = SortingParameters.None;
+                    }
+                    System.Collections.Generic.IEnumerable<Task> Tasks()
+                    {
+                        sortingParameters = SortingParameters.None;
+                        yield return Task.CompletedTask;
+                    }
+                    System.Collections.Generic.IEnumerable<Task> Later()
+                    {
+                        yield return Drop();
+                    }
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

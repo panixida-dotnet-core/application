@@ -284,4 +284,27 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Optional ordering inputs also make key selector effects optional")]
+    [InlineData("source.OrderBy(x => { sortingParameters = saved; return x; })", 1)]
+    [InlineData("source.OrderBy(x => 0).ThenBy(x => { sortingParameters = saved; return x; })", 1)]
+    [InlineData("source.Append(1).OrderBy(x => { sortingParameters = saved; return x; })", 0)]
+    public async Task Analyze_WhenOrderingWithAnOptionalKey_MergesSkippedEffects(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var saved = sortingParameters;
+                    var source = new[] { 0 }.Where(x => flag);
+                    sortingParameters = SortingParameters.None;
+                    _ = {{statement}}.ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

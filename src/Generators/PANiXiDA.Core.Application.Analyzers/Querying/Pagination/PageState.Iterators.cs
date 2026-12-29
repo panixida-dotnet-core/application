@@ -62,6 +62,7 @@ internal sealed partial class PageState
     internal (BasicBlock Block, int Offset, IOperation? Value)? Yielded { get; private set; }
 
     internal bool MaySkip { get; set; }
+    internal PagePairings? Pairings { get; set; }
 
     internal bool? MatchesType(IOperation? item, ITypeSymbol target)
     {

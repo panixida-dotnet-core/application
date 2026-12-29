@@ -56,11 +56,29 @@ internal sealed partial class PageState
             IInvocationOperation { TargetMethod.Name: nameof(Task.ConfigureAwait) } configured
                 when contracts.IsAwaitable(configured.TargetMethod.ContainingType) => Completed(configured.Instance!),
             IInvocationOperation invocation when contracts.IsWhenAll(invocation.TargetMethod)
-                => AllCompleted(invocation.Arguments[0].Value),
+                => completedCalls.Contains(invocation) || AllCompleted(invocation.Arguments[0].Value),
             IInvocationOperation invocation => completedCalls.Contains(invocation) || contracts.IsFromResult(invocation.TargetMethod),
             _ => Slot(value) is { } slot && completedTasks.Contains(slot)
         };
     }
+
+    private void ConsumeBatch(IInvocationOperation call, PageCalls calls)
+    {
+        var steps = Iterators(call.Arguments[0].Value).OrderBy(source => source.Order)
+            .Select(source => new PageIteration(source.Method, source.Factory, call, (0, 0), PageConsumption.First,
+                (source.Order, false, null), source.Pipeline)).ToArray();
+        if (steps.Length == 0)
+        {
+            return;
+        }
+
+        if (calls.ConsumeTasks(steps, this))
+        {
+            completedCalls.Add(call);
+        }
+    }
+
+    internal bool CompletedElement(IOperation? item) => Completed(item!);
 
     private bool AllCompleted(IOperation argument)
     {

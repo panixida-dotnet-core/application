@@ -405,4 +405,33 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "An absent Zip source item leaves its counterpart available for the next pair")]
+    [InlineData("optional.Concat(replacement).Zip(one, (a,b) => a).First()", 1)]
+    [InlineData("one.Zip(optional.Concat(replacement), (a,b) => b).First()", 1)]
+    [InlineData("optional.Concat(input).Zip(one, (a,b) => a).First()", 0)]
+    [InlineData("optional.Concat(replacement).Zip(one).First().First", 1)]
+    [InlineData("one.Zip(one, optional.Concat(replacement)).First().Third", 1)]
+    [InlineData("optional.Concat(input).Zip(optional.Concat(input), (a,b) => a).First()", 0)]
+    [InlineData("optional.Concat(optional).Concat(optional).Concat(optional).Concat(input).Zip(one,(a,b) => a).First()", 0)]
+    [InlineData("optional.Concat(optional).Concat(optional).Concat(optional).Concat(optional).Concat(input).Zip(one,(a,b) => a).First()", 0)]
+    public async Task Analyze_WhenPairingOptionalInputs_ConsidersAlternativePositions(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var input = new[] { sortingParameters };
+                    var optional = input.Where(_ => flag);
+                    var replacement = new[] { SortingParameters.None };
+                    var one = new[] { 0 };
+                    sortingParameters = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

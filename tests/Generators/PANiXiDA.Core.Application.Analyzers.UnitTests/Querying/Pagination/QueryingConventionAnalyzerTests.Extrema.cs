@@ -90,4 +90,27 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "All-null keys retain the first source element for MinBy and MaxBy")]
+    [InlineData("input.MinBy(x => (string?)null)", 0)]
+    [InlineData("input.MaxBy(x => (string?)null)", 0)]
+    [InlineData("input.Reverse().MinBy(x => (string?)null)", 1)]
+    [InlineData("input.Reverse().MaxBy(x => (string?)null)", 1)]
+    [InlineData("input.Take(1).MinBy(x => (string?)null)", 0)]
+    public async Task Analyze_WhenComparingOnlyNullKeys_UsesTheFirstElement(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var input = new[] { sortingParameters, SortingParameters.None };
+                    sortingParameters = {{statement}}!;
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

@@ -15,10 +15,12 @@ internal sealed partial class PageCalls
         var byKey = call.TargetMethod.Name is PageIteration.MinBy or PageIteration.MaxBy;
         var comparer = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "comparer")?.Value;
         Element? selected = null;
+        Element? first = null;
         Element key = default;
         var mayBeEmpty = true;
         foreach (var element in Compose(steps, state))
         {
+            first ??= element;
             var candidate = ExtremumKey(step, state, element);
             if (candidate.Item?.ConstantValue is { HasValue: true, Value: null })
             {
@@ -39,6 +41,11 @@ internal sealed partial class PageCalls
             }
 
             mayBeEmpty &= state.MaySkip;
+        }
+
+        if (byKey)
+        {
+            selected ??= first;
         }
 
         state.Select(call, selected?.Value);

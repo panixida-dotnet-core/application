@@ -30,6 +30,28 @@ internal sealed partial class PageCalls
         }
     }
 
+    internal bool ConsumeTasks(PageIteration[] steps, PageState state)
+    {
+        PageState? result = null;
+        var ready = true;
+        var contents = state.Tuple([]);
+        foreach (var alternative in PageIteration.Alternatives(steps))
+        {
+            var branch = state.Copy();
+            var items = Compose(alternative, branch).Select(element =>
+            {
+                ready &= branch.CompletedElement(element.Item);
+                return element.Value;
+            }).ToList();
+            contents = result is null ? state.Tuple(items) : state.MergeContents(contents, items);
+            Collect(ref result, branch);
+        }
+
+        state.Resume(result!);
+        state.RecordValue(steps[0].Cursor, contents);
+        return ready;
+    }
+
     private void CompareSequences(IInvocationOperation call, PageState state)
     {
         PageState? result = null;
