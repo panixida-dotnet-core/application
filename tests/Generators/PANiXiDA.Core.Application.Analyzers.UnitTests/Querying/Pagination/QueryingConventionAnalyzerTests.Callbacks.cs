@@ -39,6 +39,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     }
 
     [Theory(DisplayName = "Iterator creation defers captured writes until enumeration")]
+    [InlineData("var values = Enumerable.Range(1, 3); var iterator = values.GetEnumerator(); iterator.MoveNext();", 0)]
     [InlineData("var pending = Reset();", 0)]
     [InlineData("var pending = Reset(); var iterator = pending.GetEnumerator();", 0)]
     [InlineData("var iterator = Reset().GetEnumerator(); iterator.MoveNext();", 1)]
