@@ -53,8 +53,14 @@ internal sealed partial class PageCalls
             return null;
         }
 
-        var expression = body.Blocks.Where(block => block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.Return })
-            .Select(block => block.BranchValue).FirstOrDefault();
+        var returns = body.Blocks.Where(block => block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.Return })
+            .Select(block => block.BranchValue).ToArray();
+        if (returns.Length != 1)
+        {
+            return null;
+        }
+
+        var expression = returns[0];
         if (expression is ILiteralOperation { ConstantValue.Value: bool known })
         {
             return known;

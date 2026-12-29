@@ -205,6 +205,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("Any(value => value > 0)", 1)]
     [InlineData("First(Matches)", 1)]
     [InlineData("Any(value => flag)", 1)]
+    [InlineData("Any(value => { if (flag) return true; return value == 1; })", 1)]
     [InlineData("Take(1).ToArray()", 0)]
     [InlineData("Take(2).ToList()", 1)]
     [InlineData("Take(3).ToList()", 0)]
