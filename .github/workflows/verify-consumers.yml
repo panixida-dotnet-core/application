@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: panixida-dotnet-core/application
-          ref: 6ddd5bd8720e7e38ef8840f0019c35a397dbd837
+          ref: 3a0eb60845a5c9ed6c4b30278d28e409d8270c2d
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-dotnet@v6
@@ -50,7 +50,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: panixida-dotnet-core/application
-          ref: 6ddd5bd8720e7e38ef8840f0019c35a397dbd837
+          ref: 3a0eb60845a5c9ed6c4b30278d28e409d8270c2d
           persist-credentials: false
           fetch-depth: 0
           path: application
@@ -135,7 +135,7 @@ jobs:
               print("CHAIN",feature)
           assert len(queries)>=8
           def check(name,content,code,label):
-              p=next((src/"Compendium").rglob(name+".cs"))
+              p=next(src.rglob(name+".cs"))
               old=p.read_text()
               new=content(old)
               assert new!=old,name
@@ -167,4 +167,83 @@ jobs:
           check("FactionsReadRepository",change("return GetPagedResultAsync","sortingParameters = SortingParameters.None;\n        return GetPagedResultAsync"),"PAPPLICATION032","overwritten-sort")
           
           check("FactionsReadRepository",change("return GetPagedResultAsync","sortingParameters = sortingParameters.WithDefault(SortingParameters.None);\n        return GetPagedResultAsync"),None,"default-sort-transformation")
+          check("GetFolderContentsHandler",change("query.SortingParameters","SortingParameters.None"),"PAPPLICATION032","wrapped-page-handler-drops-sort")
+          check("FoldersReadRepository",change("WithFoldersFirst(sortingParameters)","WithFoldersFirst(SortingParameters.None)"),"PAPPLICATION032","folder-sort-input-replaced")
+          PY
+  ef:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: panixida-dotnet-core/application
+          ref: 3a0eb60845a5c9ed6c4b30278d28e409d8270c2d
+          persist-credentials: false
+          fetch-depth: 0
+          path: application
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/checkout@v7
+        with:
+          repository: panixida-dotnet-core/infrastructure-persistence-ef
+          ref: 1d0cc9f9a628a99e22231b6fa8f401162a2efa43
+          persist-credentials: false
+          fetch-depth: 0
+          path: ef
+      - name: Pack the local dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/feed"
+          function pack_candidate() {
+            (cd "$1" && git rev-parse HEAD && dotnet pack "src/PANiXiDA.Core.$2" -c Release -v:q --output "$RUNNER_TEMP/feed" "${@:3}")
+          }
+          pack_candidate application Application
+          
+          cat > "$RUNNER_TEMP/set-versions.py" <<'PY'
+          import os,re,zipfile,xml.etree.ElementTree as ET
+          from pathlib import Path
+          props=Path('Directory.Packages.props')
+          s=props.read_text()
+          for pkg in (Path(os.environ["RUNNER_TEMP"])/"feed").glob('*.nupkg'):
+              with zipfile.ZipFile(pkg) as f:
+                  xml=ET.fromstring(f.read(next(n for n in f.namelist() if n.endswith('.nuspec'))))
+                  name=xml.find('.//{*}metadata/{*}id').text
+                  version=xml.find('.//{*}metadata/{*}version').text
+              s,n=re.subn(r'(Include="'+re.escape(name)+r'" Version=")[^"]+',lambda m:m[1]+version,s)
+              if n:
+                  print("INSTALLED",name,version)
+          props.write_text(s)
+          PY
+          (cd ef && python3 "$RUNNER_TEMP/set-versions.py" && dotnet restore -s "$RUNNER_TEMP/feed" -s https://api.nuget.org/v3/index.json -v:q)
+          pack_candidate ef Infrastructure.Persistence.Ef --no-restore
+      - name: Build EF with the proposed Application package
+        working-directory: ef
+        run: |
+          dotnet build --no-restore -v:q
+          dotnet format --verify-no-changes --no-restore --severity warn
+          dotnet build -c Release --no-restore -v:q
+          dotnet test --no-restore --no-build -c Release
+      - name: Verify forwarding between EF overloads
+        working-directory: ef
+        run: |
+          python3 -u - <<'PY'
+          import subprocess,re
+          from pathlib import Path
+          path=next(Path('src').rglob('EfReadRepository.cs'))
+          project=next(path.parent.parent.glob("*.csproj"))
+          original=path.read_text()
+          for old,new in [('sortingParameters','SortingParameters.None'),('paginationParameters','new PaginationParameters(1, 10)')]:
+              updated=original.replace("            "+old+",\n","            "+new+",\n",1)
+              assert updated!=original
+              try:
+                  path.write_text(updated)
+                  run=subprocess.run(["dotnet","build",str(project),"-c","Release","--no-restore","-p:BuildProjectReferences=false","-v:q"],text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+                  codes=sorted(set(re.findall(r'(?:warning|error) ([A-Z]+\d+):',run.stdout)))
+                  print("PROBE EF",old,run.returncode,codes)
+                  if not run.returncode or "PAPPLICATION032" not in codes:
+                      print(run.stdout[-1400:])
+                      raise AssertionError(old)
+              finally:
+                  path.write_text(original)
           PY
