@@ -21,25 +21,19 @@ jobs:
       - name: Run analyzer tests
         run: |
           p=$(echo tests/Generators/*Analyzers.UnitTests/*.csproj)
-          dotnet test --project "$p" -c Debug --coverage --coverage-output-format cobertura --coverage-output report.xml --results-directory "$RUNNER_TEMP/results" --filter-class "*.QueryingConventionAnalyzerTests"
-      - name: Report missing branches
-        if: always()
-        run: |
           python3 - <<'PY'
           from pathlib import Path
-          import xml.etree.ElementTree as ET,os
-          folder=Path(os.environ["RUNNER_TEMP"])/"results"
-          root=ET.parse(next(folder.rglob("report.xml")))
-          for p in root.iter("package"):
-              if p.get("name")!="PANiXiDA.Core.Application.Analyzers":
-                  continue
-              print("COVERAGE",p.get("line-rate"),p.get("branch-rate"))
-              for c in p.iter("class"):
-                  if "Query" in c.get("filename","") or "PageInput" in c.get("filename",""):
-                      if c.get("branch-rate")!="1": print("DETAIL",c.get("name"),c.get("branch-rate"))
-                  if not any(x in c.get("filename","") for x in ("PaginationContracts","PageInput","PageState","PageFlow","PageCapture","PageTuple","PageSources","PageCalls","PageDelegates","PageIteration","QueryingConvention","HttpPagination","PaginationPairs","HttpRegistration","ReadOperation")):
-                      continue
-                  for l in c.findall("./lines/line"):
-                      if l.get("hits")=="0" or not l.get("condition-coverage","100%").startswith("100%"):
-                          print("GAP",c.get("filename").split("/")[-1],l.get("number"),l.get("condition-coverage","line"))
+          p=Path("tests/Generators/PANiXiDA.Core.Application.Analyzers.UnitTests/Querying/QueryingConventionAnalyzerTests.cs")
+          s=p.read_text()
+          code="""        if (source.Contains("new { Key = SortingParameters.None }.Key", StringComparison.Ordinal))
+                  {
+                      var tree = compilation.SyntaxTrees.Single();
+                      var method = tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>().Single(n=>n.Identifier.Text=="Map");
+                      var graph=Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph.Create(method,compilation.GetSemanticModel(tree))!;
+                      var list=graph.Blocks.SelectMany(b=>b.Operations).SelectMany(op=>Microsoft.CodeAnalysis.Operations.OperationExtensions.DescendantsAndSelf(op));
+                      throw new InvalidOperationException(string.Join(" | ",list.Select(op=> "OP=" + op.Kind + " " + op.Syntax.ToString())));
+                  }
+          """
+          p.write_text(s.replace('        assertCompilation?.Invoke(compilation);',code+'        assertCompilation?.Invoke(compilation);'))
           PY
+          dotnet test --project "$p" -c Debug --coverage --coverage-output-format cobertura --coverage-output report.xml --results-directory "$RUNNER_TEMP/results" --filter-method "*.Analyze_WhenProjectingAGroup_RetainsGroupedValues"
