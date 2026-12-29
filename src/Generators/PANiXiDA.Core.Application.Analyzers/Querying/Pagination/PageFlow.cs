@@ -59,7 +59,8 @@ internal sealed class PageFlow(ControlFlowGraph graph)
     private IEnumerable<Step> Successors(Step current)
     {
         var block = current.Block;
-        if (current.Continuation is { } resume && block.FallThroughSuccessor is { Semantics: ControlFlowBranchSemantics.StructuredExceptionHandling })
+        if (current.Continuation is { } resume
+            && block.FallThroughSuccessor!.Semantics == ControlFlowBranchSemantics.StructuredExceptionHandling)
         {
             yield return resume;
         }
