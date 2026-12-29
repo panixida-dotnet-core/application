@@ -63,17 +63,22 @@ internal sealed partial class PageCalls
             }
         }
 
+        StoreResult(state, call, values, FromEnd(index, values, selected));
+        Collect(ref possible, state);
+        return possible!;
+    }
+
+    private static void StoreResult(PageState state, IInvocationOperation call, List<ImmutableHashSet<object>?> values,
+        ImmutableHashSet<object>? selected)
+    {
         if (call.TargetMethod.Name is nameof(Enumerable.ToArray) or nameof(Enumerable.ToList))
         {
             state.Materialize(call, values);
         }
         else
         {
-            state.Select(call, FromEnd(index, values, selected));
+            state.Select(call, selected);
         }
-
-        Collect(ref possible, state);
-        return possible!;
     }
 
     private static IOperation? IndexArgument(IInvocationOperation call)
