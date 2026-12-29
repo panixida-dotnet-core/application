@@ -47,7 +47,7 @@ internal sealed partial class PageState
     {
         foreach (var property in pattern.PropertySubpatterns)
         {
-            Bind(property.Pattern, MatchedMember(property.Member.Type, value));
+            Bind(property.Pattern, ReadMember(property.Member, value));
         }
 
         for (var index = 0; index < pattern.DeconstructionSubpatterns.Length; index++)

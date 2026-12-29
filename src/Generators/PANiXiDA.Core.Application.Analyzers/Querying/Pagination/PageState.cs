@@ -219,6 +219,18 @@ internal sealed partial class PageState
         return NewQuery(copy, source is not null && IsValid(source));
     }
 
+    private Origins? ReadMember(IOperation member, Origins? source)
+    {
+        return member switch
+        {
+            IPropertyReferenceOperation property when property.Property.Name is "Value" or "ValueOrDefault"
+                && contracts.IsResult(property.Property.ContainingType) => source,
+            IPropertyReferenceOperation property when property.Property.Name == nameof(Task<>.Result)
+                && contracts.IsAwaitable(property.Property.ContainingType) => source,
+            _ => MatchedMember(member.Type, source)
+        };
+    }
+
     private Origins? StoreValue(IOperation value) => CopyValue(value, Origin(value));
 
     private Origins? Origin(IOperation? value)
@@ -237,11 +249,7 @@ internal sealed partial class PageState
                 => StoreValue(creation.Arguments[0].Value),
             IObjectCreationOperation creation when PageSources.IsQuery(creation.Type!, query)
                 => NewQuery(creation, creation.Arguments.Any(item => SuppliesMember(item.Value))),
-            IPropertyReferenceOperation property when property.Property.Name is "Value" or "ValueOrDefault"
-                && contracts.IsResult(property.Property.ContainingType) => Origin(property.Instance),
-            IPropertyReferenceOperation property when property.Property.Name == nameof(Task<>.Result)
-                && contracts.IsAwaitable(property.Property.ContainingType) => Origin(property.Instance),
-            IPropertyReferenceOperation property when Request(property) is { } request && IsValid(request) => Input,
+            IPropertyReferenceOperation property => ReadMember(property, Origin(property.Instance)),
             IDelegateCreationOperation creation => Origin(creation.Target),
             IFlowAnonymousFunctionOperation function => Origins.Empty.Add(function.Symbol),
             IMethodReferenceOperation reference => Origins.Empty.Add(reference.Method),

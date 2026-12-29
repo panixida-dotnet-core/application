@@ -72,12 +72,14 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("query", "not null and { SortingParameters: var sort }", "query.PaginationParameters, sort", 0)]
     [InlineData("query", "{ PaginationParameters: var page } and { SortingParameters: var sort }", "page, sort", 0)]
     [InlineData("other", "not null and { SortingParameters: var sort }", "query.PaginationParameters, sort", 1)]
+    [InlineData("query", "{ Field: var index, SortingParameters: var sort }", "query.PaginationParameters, sort", 0)]
     [InlineData("query", "not null", "query.PaginationParameters, query.SortingParameters", 0)]
     [InlineData("query", "{ } request", "request.PaginationParameters, request.SortingParameters", 0)]
     [InlineData("other", "{ SortingParameters: var sort }", "query.PaginationParameters, sort", 1)]
     public async Task Analyze_WhenPatternsBindInputs_FollowsTheMatchedMember(string input, string pattern, string values, int count)
     {
-        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+        var source = PageSource.Replace(": IQuery<Result<PaginationResult<int>>>;", ": IQuery<Result<PaginationResult<int>>> { public int Field; }");
+        var diagnostics = await AnalyzeAsync(source + $$"""
             public class Mapper(PageQuery other)
             {
                 public PageQuery Map(PageQuery query)

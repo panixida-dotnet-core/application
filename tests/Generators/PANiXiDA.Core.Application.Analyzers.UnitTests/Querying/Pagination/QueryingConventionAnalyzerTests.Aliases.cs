@@ -99,6 +99,10 @@ public sealed partial class QueryingConventionAnalyzerTests
 
     [Theory(DisplayName = "ResultPattern retains the successful query and its mutable paging members")]
     [InlineData("var request = result.Value;", 0)]
+    [InlineData("if (result is not { Value: var request }) throw new InvalidOperationException();", 0)]
+    [InlineData("if (result is not { ValueOrDefault: { } request }) throw new InvalidOperationException();", 0)]
+    [InlineData("if (Task.FromResult(result) is not { Result.Value: var request }) throw new InvalidOperationException();", 0)]
+    [InlineData("if (Result.Success(query) is not { Value: var request }) throw new InvalidOperationException(); query.SortingParameters = SortingParameters.None;", 1)]
     [InlineData("var request = result.ValueOrDefault!;", 0)]
     [InlineData("if (!result.TryGetValue(out var request)) throw new InvalidOperationException();", 0)]
     [InlineData("var request = result.Value; request.SortingParameters = SortingParameters.None;", 1)]
