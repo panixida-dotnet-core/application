@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
 using PANiXiDA.Core.Application.Shared;
@@ -232,6 +233,13 @@ internal sealed partial class PageState
 
         switch (target)
         {
+            case IFlowCaptureReferenceOperation capture:
+                foreach (var location in captureTargets[capture.Id].OfType<IOperation>())
+                {
+                    Write(location, value, byReference, ready);
+                }
+
+                break;
             case IPropertyReferenceOperation { Property.IsIndexer: true } indexer:
                 WriteArray(Slots(Origin(indexer.Instance), Index(indexer)), value, ready);
                 break;

@@ -15,6 +15,7 @@ internal sealed partial class PageState
     private readonly PageTuple tuples = new();
     private readonly Dictionary<ISymbol, Origins> symbols = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<CaptureId, Origins> captures = [];
+    private readonly Dictionary<CaptureId, Origins> captureTargets = [];
     private readonly HashSet<Origins> restored = [];
     private Origins replaced = Origins.Empty;
     private readonly ITypeSymbol expected;
@@ -60,6 +61,7 @@ internal sealed partial class PageState
         contracts = state.contracts;
         symbols = new Dictionary<ISymbol, Origins>(state.symbols, SymbolEqualityComparer.Default);
         captures = new Dictionary<CaptureId, Origins>(state.captures);
+        captureTargets = new(state.captureTargets);
     }
 
     internal PageState Copy() => new(this);
@@ -68,6 +70,7 @@ internal sealed partial class PageState
     {
         var closure = Copy();
         closure.captures.Clear();
+        closure.captureTargets.Clear();
         return closure;
     }
 
@@ -88,6 +91,7 @@ internal sealed partial class PageState
         changed |= Merge(symbols, incoming.symbols);
         changed |= Merge(bindings, incoming.bindings);
         changed |= MergeFrames(incoming);
+        changed |= MergeStorage(captureTargets, incoming.captureTargets);
         changed |= MergeStorage(arrays, incoming.arrays);
         changed |= MergeStorage(cursors, incoming.cursors);
         return Merge(captures, incoming.captures) || changed || replaced.Count != previous || restored.Count != valid;
@@ -171,6 +175,7 @@ internal sealed partial class PageState
                 Expand(spread, calls);
                 break;
             case IFlowCaptureOperation capture:
+                captureTargets[capture.Id] = Origins.Empty.Add(capture.Value);
                 Set(captures, capture.Id, CopyValue(capture.Value, Origin(capture.Value)));
                 break;
             case IIsPatternOperation test:
@@ -314,6 +319,8 @@ internal sealed partial class PageState
         return member switch
         {
             IPropertyReferenceOperation { Property.IsIndexer: true } indexer => ReadIndex(indexer, source),
+            IPropertyReferenceOperation { Property.ContainingType.IsAnonymousType: true } anonymous
+                => tuples.Get(source, AnonymousIndex(anonymous.Property)),
             IPropertyReferenceOperation { Property.Name: nameof(IGrouping<,>.Key) } group
                 when group.Property.ContainingType.MetadataName == typeof(IGrouping<,>).Name => tuples.Get(source, 0),
             IPropertyReferenceOperation { Property.Name: nameof(System.Collections.IEnumerator.Current) } when HasCursor(source)
@@ -324,6 +331,12 @@ internal sealed partial class PageState
                 && contracts.IsAwaitable(property.Property.ContainingType) => source,
             _ => MatchedMember(member.Type, source)
         };
+    }
+
+    private static int AnonymousIndex(IPropertySymbol property)
+    {
+        return property.ContainingType.GetMembers().OfType<IPropertySymbol>()
+            .TakeWhile(member => !SymbolEqualityComparer.Default.Equals(member, property)).Count();
     }
 
     private Origins? StoreValue(IOperation value) => CopyValue(value, Origin(value));
@@ -343,6 +356,7 @@ internal sealed partial class PageState
             IArrayElementReferenceOperation { Indices.Length: 1 } element when element.Indices[0].ConstantValue.Value is int index
                 => tuples.Get(ArrayContents(Origin(element.ArrayReference)), index),
             ITupleOperation tuple => tuples.Create(tuple.Elements.Select(StoreValue)),
+            IAnonymousObjectCreationOperation creation => tuples.Create(creation.Initializers.Select(StoreValue)),
             IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field
                 => tuples.Get(Origin(field.Instance), PageTuple.Index(field.Field)),
             ILocalReferenceOperation local => ReadSlot(local.Local),

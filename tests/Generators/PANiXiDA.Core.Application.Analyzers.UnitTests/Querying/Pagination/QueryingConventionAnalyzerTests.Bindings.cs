@@ -287,4 +287,28 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Assignments spanning flow captures update their original target")]
+    [InlineData("sortingParameters = new { Key = sortingParameters }.Key;", 0)]
+    [InlineData("sortingParameters = new { First = sortingParameters, Key = SortingParameters.None }.Key;", 1)]
+    [InlineData("var copy = sortingParameters; copy = new { Key = SortingParameters.None }.Key; sortingParameters = copy;", 1)]
+    [InlineData("var copy = SortingParameters.None; copy = new { First = 0, Key = sortingParameters }.Key; sortingParameters = copy;", 0)]
+    [InlineData("sortingParameters = flag ? sortingParameters : SortingParameters.None;", 1)]
+    [InlineData("sortingParameters = flag ? SortingParameters.None : sortingParameters;", 1)]
+    [InlineData("sortingParameters = flag ? sortingParameters : sortingParameters;", 0)]
+    public async Task Analyze_WhenCapturingAssignmentTargets_PreservesTheLocation(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
