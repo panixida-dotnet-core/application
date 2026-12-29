@@ -32,7 +32,7 @@ jobs:
                           var assembly = compilation.GetTypeByMetadataName("PANiXiDA.Core.Application.Querying.Pagination.PaginationParameters")!.ContainingAssembly;
                           var contracts = new PANiXiDA.Core.Application.Analyzers.Querying.Pagination.PaginationContracts(assembly, compilation);
                           var report = type + " interfaces:" + string.Join(", ", type.AllInterfaces.Select(t=>t.Name)) + " props:" + contracts.HasPaginationParameters(type) + " constraints:" + string.Join(",", ((Microsoft.CodeAnalysis.ITypeParameterSymbol)type).ConstraintTypes.Select(t=>t.Name));
-                          report.ShouldBe("diagnose");
+                          report.ShouldBe("diagnose " + count);
                       });''')
           p.write_text(s)
           PY
