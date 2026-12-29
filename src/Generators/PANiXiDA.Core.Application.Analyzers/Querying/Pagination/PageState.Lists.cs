@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
+using Allocation = (Microsoft.CodeAnalysis.IOperation Site, object? Context);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
@@ -28,30 +29,39 @@ internal sealed partial class PageState
             : [];
         foreach (var site in sites)
         {
-            if (call.TargetMethod.Name is nameof(List<>.RemoveAll) or nameof(List<>.ForEach))
-            {
-                var kept = calls.VisitList(call, this, [.. ArrayItems(site)]);
-                arrays[site] = sites.Length == 1 ? tuples.Create(kept) : MergeContents(arrays[site], kept);
-                continue;
-            }
-
-            var values = tuples.Elements(arrays[site]).ToList();
-            var length = values.Count;
-            if (!Mutate(values, call, range))
+            var values = UpdatedItems(site, call, calls, range);
+            if (values is null)
             {
                 return false;
             }
 
-            if (changedSlots.Contains((site, call)) && values.Count > length)
-            {
-                SummarizeGrowth(values, length);
-            }
-
-            changedSlots = changedSlots.Add((site, (int?)null)).Add((site, call));
             arrays[site] = sites.Length == 1 ? tuples.Create(values) : MergeContents(arrays[site], values);
         }
 
         return true;
+    }
+
+    private List<Origins?>? UpdatedItems(Allocation site, IInvocationOperation call, PageCalls calls, Origins?[] range)
+    {
+        if (call.TargetMethod.Name is nameof(List<>.RemoveAll) or nameof(List<>.ForEach))
+        {
+            return calls.VisitList(call, this, [.. ArrayItems(site)]);
+        }
+
+        var values = tuples.Elements(arrays[site]).ToList();
+        var length = values.Count;
+        if (!Mutate(values, call, range))
+        {
+            return null;
+        }
+
+        if (changedSlots.Contains((site, call)) && values.Count > length)
+        {
+            SummarizeGrowth(values, length);
+        }
+
+        changedSlots = changedSlots.Add((site, (int?)null)).Add((site, call));
+        return values;
     }
 
     private static void SummarizeGrowth(List<Origins?> values, int length)

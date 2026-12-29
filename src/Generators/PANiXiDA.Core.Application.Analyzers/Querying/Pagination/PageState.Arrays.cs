@@ -107,12 +107,28 @@ internal sealed partial class PageState
         var items = site.Site switch
         {
             IArrayCreationOperation { Initializer: { } initializer } => initializer.ElementValues,
-            ICollectionExpressionOperation collection => collection.Elements,
+            ICollectionExpressionOperation collection => [.. collection.Elements.SelectMany(element => Expressions(element, site.Context))],
             _ => []
         };
 
         return PageTuple.Indices(arrays[site]).Select(index =>
             (CurrentItem(site, index, index < items.Length ? items[index] : site.Site), tuples.Get(arrays[site], index)));
+    }
+
+    private IEnumerable<IOperation> Expressions(IOperation element, object? context)
+    {
+        if (element is not ISpreadOperation spread)
+        {
+            return [element];
+        }
+
+        var count = PageTuple.Indices(arrays[(spread, context)]).Count();
+        if (spread.Operand is IArrayCreationOperation { Initializer: { } initializer })
+        {
+            return initializer.ElementValues;
+        }
+
+        return Enumerable.Repeat(element, count);
     }
 
     private IOperation? CurrentItem(Allocation site, int index, IOperation? original)

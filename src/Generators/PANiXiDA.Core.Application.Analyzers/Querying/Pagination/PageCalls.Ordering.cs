@@ -22,14 +22,14 @@ internal sealed partial class PageCalls
         {
             var keys = Keys(level, state, elements);
             var descending = level.Call.TargetMethod.Name is nameof(Enumerable.OrderByDescending) or nameof(Enumerable.ThenByDescending);
-            var reverse = ReverseComparison(level.Call, state);
+            var reverse = ReverseComparison(level.Call, state, elements);
             groups = [.. groups.SelectMany(group => Partition(group, descending ^ reverse, keys))];
         }
 
         return groups.SelectMany(group => Results(group, elements, stage));
     }
 
-    private bool? ReverseComparison(IInvocationOperation call, PageState state)
+    private bool? ReverseComparison(IInvocationOperation call, PageState state, List<Element> elements)
     {
         var comparer = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "comparer")?.Value;
         if (comparer is null || comparer.ConstantValue is { HasValue: true, Value: null })
@@ -48,7 +48,14 @@ internal sealed partial class PageCalls
             return false;
         }
 
-        var targets = PageDelegates.Targets(state.Element(comparer)).SelectMany(list => list).ToArray();
+        var origin = state.Element(comparer);
+        if (elements.Count > 1)
+        {
+            var callback = PageDelegates.Callback(origin, comparer);
+            Callback(callback, call, state, Restore(state, elements[0]), elements[1]);
+        }
+
+        var targets = PageDelegates.Targets(origin).SelectMany(list => list).ToArray();
         return targets.Length == 1 ? ReverseComparison(targets[0].Method) : null;
     }
 

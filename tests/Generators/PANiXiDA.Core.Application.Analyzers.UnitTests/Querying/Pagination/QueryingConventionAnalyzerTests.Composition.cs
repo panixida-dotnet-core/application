@@ -488,4 +488,30 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Ordering runs a comparison delegate only when it must compare elements")]
+    [InlineData("new[] { 1, 0 }.OrderBy(x => x, comparer).ToArray()", 1)]
+    [InlineData("new[] { 1 }.OrderBy(x => x, comparer).ToArray()", 0)]
+    [InlineData("new[] { 1, 0 }.OrderBy(x => x, System.Collections.Generic.Comparer<int>.Create((a,b) => { sortingParameters = SortingParameters.None; return b.CompareTo(a); })).First()", 1)]
+    [InlineData("new[] { 1, 0 }.OrderBy(x => x, comparer)", 0)]
+    public async Task Analyze_WhenOrderingWithASideEffect_EvaluatesTheComparer(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var comparer = System.Collections.Generic.Comparer<int>.Create((a, b) =>
+                    {
+                        sortingParameters = SortingParameters.None;
+                        return a.CompareTo(b);
+                    });
+                    _ = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

@@ -246,4 +246,28 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Expanded spreads align scalar expressions with their actual slots")]
+    [InlineData("_ = values.Take(2).Concat(Reset()).First(x => x == 0);", 1)]
+    [InlineData("_ = values.Take(2).Concat(Reset()).First(x => x == 2);", 0)]
+    [InlineData("_ = values.Concat(Reset()).First(x => x == 0);", 0)]
+    [InlineData("var pair = new[] { 1, 2 }; int[] copy = [.. pair, 0]; _ = copy.Take(2).Concat(Reset()).First(x => x == 0);", 1)]
+    [InlineData("int[] copy = [.. Array.Empty<int>(), 0]; _ = copy.Concat(Reset()).First(x => x == 0);", 0)]
+    public async Task Analyze_WhenFilteringExpandedSpreads_UsesAlignedLiterals(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    System.Collections.Generic.IEnumerable<int> Reset() { sortingParameters = SortingParameters.None; yield return 0; }
+                    int[] values = [.. new[] { 1, 2 }, 0];
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

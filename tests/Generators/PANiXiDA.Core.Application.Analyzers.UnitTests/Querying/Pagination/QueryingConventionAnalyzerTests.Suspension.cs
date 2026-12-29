@@ -426,4 +426,34 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "WhenAll completes synchronously for empty and completed batches")]
+    [InlineData("await Task.WhenAll(Task.CompletedTask);", 1)]
+    [InlineData("await Task.WhenAll(Task.FromResult(1), Task.FromResult(2));", 1)]
+    [InlineData("await Task.WhenAll();", 1)]
+    [InlineData("await Task.WhenAll(Array.Empty<Task>());", 1)]
+    [InlineData("var ready = new[] { Task.CompletedTask }; await Task.WhenAll(ready);", 1)]
+    [InlineData("await Task.WhenAll(Task.CompletedTask, gate.Task);", 0)]
+    [InlineData("await Task.WhenAll(batch);", 0)]
+    public async Task Analyze_WhenAwaitingACompletedBatch_ContinuesImmediately(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, Task[] batch)
+                {
+                    var gate = new TaskCompletionSource<bool>();
+                    async Task Reset()
+                    {
+                        {{statement}}
+                        sortingParameters = SortingParameters.None;
+                    }
+                    _ = Reset();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

@@ -134,4 +134,29 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Indexed predicates compare against the index at their own stage")]
+    [InlineData("new[] { 1 }.Where((value, index) => index == 1)", 0)]
+    [InlineData("new[] { 1 }.Where((value, index) => index == 0)", 1)]
+    [InlineData("new[] { 1 }.Where((value, index) => value == 1)", 1)]
+    [InlineData("new[] { 2, 2 }.Where((value, index) => index == 1)", 1)]
+    [InlineData("new[] { 1, 2 }.Skip(1).Where((value, index) => index == 0)", 1)]
+    [InlineData("new[] { 1 }.SkipWhile((value, index) => index == 0)", 0)]
+    [InlineData("new[] { 1 }.TakeWhile((value, index) => index == 0)", 1)]
+    [InlineData("new[] { 1 }.Where(value => flag == 0)", 1)]
+    public async Task Analyze_WhenFilteringWithAnIndex_CountsElementsIndependently(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int flag)
+                {
+                    _ = {{statement}}.Select(value => { sortingParameters = SortingParameters.None; return value; }).ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

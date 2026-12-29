@@ -54,9 +54,27 @@ internal sealed partial class PageState
             IPropertyReferenceOperation property => contracts.IsCompletedTask(property.Property),
             IInvocationOperation { TargetMethod.Name: nameof(Task.ConfigureAwait) } configured
                 when contracts.IsAwaitable(configured.TargetMethod.ContainingType) => Completed(configured.Instance!),
+            IInvocationOperation invocation when contracts.IsWhenAll(invocation.TargetMethod)
+                => AllCompleted(invocation.Arguments[0].Value),
             IInvocationOperation invocation => completedCalls.Contains(invocation) || contracts.IsFromResult(invocation.TargetMethod),
             _ => Slot(value) is { } slot && completedTasks.Contains(slot)
         };
+    }
+
+    private bool AllCompleted(IOperation argument)
+    {
+        while (argument is IConversionOperation conversion)
+        {
+            argument = conversion.Operand;
+        }
+
+        if (argument is IInvocationOperation { TargetMethod.Name: nameof(Array.Empty) })
+        {
+            return true;
+        }
+
+        var batches = Allocations(Origin(argument)).ToArray();
+        return batches.Length > 0 && batches.All(batch => ArrayItems(batch).All(element => Completed(element.Item!)));
     }
 
     private bool CompletedValueTask(IObjectCreationOperation creation)

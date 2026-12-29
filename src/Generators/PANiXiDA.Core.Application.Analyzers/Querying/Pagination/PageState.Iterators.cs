@@ -254,7 +254,7 @@ internal sealed partial class PageState
         return origins.IsEmpty ? null : origins;
     }
 
-    private IEnumerable<Iterator> Inputs(IInvocationOperation call, IArgumentOperation argument)
+    private Iterator[] Inputs(IInvocationOperation call, IArgumentOperation argument)
     {
         if (argument.Parameter!.Name == "element" && PageIteration.Combines(call))
         {
