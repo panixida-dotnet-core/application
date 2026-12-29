@@ -103,12 +103,16 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
 
     internal static object? Operand(IInvocationOperation call, IArgumentOperation argument, object? predicate)
     {
+        if (Pairs(call))
+        {
+            return (argument.Parameter!.Ordinal, predicate);
+        }
+
         var second = argument.Parameter!.Ordinal == 1;
         return call.TargetMethod.Name switch
         {
             nameof(Enumerable.Except) => second ? PageSet.Exclusions : PageSet.Difference,
             nameof(Enumerable.Intersect) => second ? PageSet.Matches : PageSet.Intersection,
-            nameof(Enumerable.Zip) or nameof(Enumerable.Join) or nameof(Enumerable.GroupJoin) => (argument.Parameter.Ordinal, predicate),
             nameof(Enumerable.Union) => PageSet.Union,
             nameof(Enumerable.DefaultIfEmpty) => PageSet.Observed,
             _ => predicate

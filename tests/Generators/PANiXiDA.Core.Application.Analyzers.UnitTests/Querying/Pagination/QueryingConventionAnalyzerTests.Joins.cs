@@ -12,6 +12,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("one.GroupJoin(two, x => x, x => x, (x,items) => items.Select(y => reset(x,y)).ToArray()).ToArray()", 0)]
     [InlineData("one.GroupJoin(one, x => x, x => x, (x,items) => items.Select(y => reset(x,y)).ToArray()).ToArray()", 1)]
     [InlineData("one.Join(two, x => key, x => x, reset).ToArray()", 1)]
+    [InlineData("one.Join(two, selector, x => x, reset).ToArray()", 1)]
     [InlineData("one.Join(two, x => x, x => key, reset).ToArray()", 1)]
     [InlineData("one.Join(two, x => \"a\", x => \"A\", reset, StringComparer.OrdinalIgnoreCase).First()", 1)]
     [InlineData("one.Join(two, x => (string)null, x => (string)null, reset).ToArray()", 0)]
@@ -21,7 +22,7 @@ public sealed partial class QueryingConventionAnalyzerTests
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
             public class Mapper
             {
-                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int key)
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int key, Func<int, int> selector)
                 {
                     var one = new[] { 1 };
                     var two = new[] { 2 };

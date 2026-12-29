@@ -18,16 +18,7 @@ internal sealed partial class PageCalls
             yield break;
         }
 
-        var innerSelector = GroupSelector(call, state, "innerKeySelector")!;
-        var inner = new List<(object Key, Element Item, bool Optional)>();
-        foreach (var item in sources[1])
-        {
-            if (JoinKey(call, state, innerSelector, item) is { } key)
-            {
-                inner.Add((key, item, state.MaySkip));
-            }
-        }
-
+        var inner = InnerKeys(call, state, sources[1]);
         if (inner.Count == 0 && call.TargetMethod.Name == nameof(Enumerable.Join))
         {
             yield break;
@@ -54,6 +45,21 @@ internal sealed partial class PageCalls
             }
         }
         while (outer.MoveNext());
+    }
+
+    private List<(object Key, Element Item, bool Optional)> InnerKeys(IInvocationOperation call, PageState state, IEnumerable<Element> elements)
+    {
+        var innerSelector = GroupSelector(call, state, "innerKeySelector")!;
+        var inner = new List<(object Key, Element Item, bool Optional)>();
+        foreach (var item in elements)
+        {
+            if (JoinKey(call, state, innerSelector, item) is { } key)
+            {
+                inner.Add((key, item, state.MaySkip));
+            }
+        }
+
+        return inner;
     }
 
     private object? JoinKey(IInvocationOperation call, PageState state, object selector, Element input)
