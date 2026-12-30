@@ -24,9 +24,8 @@ internal sealed partial class PageCalls
 
         PageState? result = existing.IsEmpty ? null : state.Copy();
         var contents = existing;
-        foreach (var alternative in PageIteration.Alternatives(steps))
+        foreach (var (alternative, branch) in Branches(steps, state))
         {
-            var branch = state.Copy();
             var values = Compose(alternative, branch).Select(element => (element.Value, branch.MaySkip)).ToList();
             contents = result is null ? state.SequenceValues(values) : state.MergeContents(contents, values);
             Collect(ref result, branch);

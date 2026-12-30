@@ -41,9 +41,8 @@ internal sealed partial class PageCalls
         PageState? result = null;
         var ready = true;
         var contents = state.Tuple([]);
-        foreach (var alternative in PageIteration.Alternatives(steps))
+        foreach (var (alternative, branch) in Branches(steps, state))
         {
-            var branch = state.Copy();
             var items = Compose(alternative, branch).Select(element =>
             {
                 ready &= branch.CompletedElement(element.Item);
@@ -67,9 +66,11 @@ internal sealed partial class PageCalls
         {
             foreach (var right in second)
             {
-                var branch = state.Copy();
-                ComparePairwise(call, branch, left, right, ref result);
-                Collect(ref result, branch);
+                foreach (var branch in SequenceBranches(left.Concat(right), state))
+                {
+                    ComparePairwise(call, branch, left, right, ref result);
+                    Collect(ref result, branch);
+                }
             }
         }
 

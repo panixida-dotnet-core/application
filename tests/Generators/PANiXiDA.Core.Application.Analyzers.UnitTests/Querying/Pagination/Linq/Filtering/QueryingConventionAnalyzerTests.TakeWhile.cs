@@ -11,6 +11,9 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("TakeWhile(_ => true).ToArray()", "", 0)]
     [InlineData("TakeWhile(_ => false).ToArray()", "", 1)]
     [InlineData("Where(_ => flag).ToArray()", "", 0)]
+    [InlineData("TakeWhile(_ => flag).OrderBy(x => x).GetEnumerator().MoveNext()", "", 1)]
+    [InlineData("TakeWhile(_ => flag).SequenceEqual(new[] { 1, 2 })", "", 1)]
+    [InlineData("TakeWhile(_ => flag).OrderBy(x => x).GetEnumerator().MoveNext()", "sortingParameters = input;", 0)]
     public async Task Analyze_WhenTakeWhileMayStop_MergesOnlyAfterDisposal(string terminal, string cleanup, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""

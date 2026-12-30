@@ -99,7 +99,13 @@ internal sealed partial class PageCalls
 
         var inputs = steps.Where(input => input.Buffer == step.Buffer).ToArray();
         var last = step.Stages.Last(stage => PageIteration.Buffers(stage.Call));
-        state.Buffer(step, [.. Compose(inputs, state, last.Call).Select(item => (item, state.MaySkip))], inputs);
-        return ReadBuffer(step, state, elements);
+        PageState? result = null;
+        foreach (var branch in SequenceBranches(inputs, state))
+        {
+            branch.Buffer(step, [.. Compose(inputs, branch, last.Call).Select(item => (item, branch.MaySkip))], inputs);
+            Collect(ref result, ReadBuffer(step, branch, elements));
+        }
+
+        return result!;
     }
 }

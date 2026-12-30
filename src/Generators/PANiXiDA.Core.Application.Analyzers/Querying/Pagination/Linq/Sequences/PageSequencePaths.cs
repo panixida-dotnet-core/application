@@ -1,11 +1,13 @@
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Linq.Sequences;
 
-internal sealed class PageSequencePaths
+internal sealed class PageSequencePaths(bool hasZip)
 {
     private const int MaxChoices = 4;
     private readonly Stack<int> pending = new();
     private int position;
     private int omitted;
+
+    internal bool? PairElement() => hasZip ? Include() : null;
 
     internal bool? Include()
     {

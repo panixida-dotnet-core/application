@@ -67,7 +67,7 @@ internal sealed partial class PageCalls
             var accepted = Filter([stage], state, ref item, counts, out var exhausted);
             if (accepted is null && stage.Call.TargetMethod.Name == nameof(Enumerable.TakeWhile))
             {
-                accepted = state.SequencePaths?.Include();
+                accepted = state.SequencePaths!.Include();
                 if (accepted == false)
                 {
                     yield break;
@@ -97,7 +97,7 @@ internal sealed partial class PageCalls
             yield break;
         }
 
-        var include = state.SequencePaths?.Include();
+        var include = state.SequencePaths?.PairElement();
         if (include.HasValue)
         {
             if (include.Value)

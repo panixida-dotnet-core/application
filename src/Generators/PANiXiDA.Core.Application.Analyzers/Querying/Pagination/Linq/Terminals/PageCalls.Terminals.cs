@@ -15,34 +15,42 @@ internal sealed partial class PageCalls
     private void Consume(PageIteration[] steps, PageState caller)
     {
         PageState? result = null;
-        foreach (var alternative in PageIteration.Alternatives(steps))
+        foreach (var (alternative, branch) in Branches(steps, caller))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!alternative.Any(step => step.Pipeline.Any(stage =>
-                stage.Call.TargetMethod.Name is nameof(Enumerable.Zip) or nameof(Enumerable.TakeWhile))))
-            {
-                Collect(ref result, ConsumeAlternative(alternative, caller, null));
-                continue;
-            }
-
-            var paths = new PageSequencePaths();
-            do
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                Collect(ref result, ConsumeAlternative(alternative, caller, paths));
-            }
-            while (paths.Next());
+            Collect(ref result, ConsumeAlternative(alternative, caller, branch));
         }
 
         caller.Complete(steps[0].Cursor, result!);
     }
 
-    private PageState ConsumeAlternative(PageIteration[] steps, PageState caller, PageSequencePaths? paths)
+    private IEnumerable<(PageIteration[] Steps, PageState State)> Branches(PageIteration[] steps, PageState caller)
+    {
+        foreach (var alternative in PageIteration.Alternatives(steps))
+        {
+            foreach (var state in SequenceBranches(alternative, caller))
+            {
+                yield return (alternative, state);
+            }
+        }
+    }
+
+    private IEnumerable<PageState> SequenceBranches(IEnumerable<PageIteration> steps, PageState caller)
+    {
+        var paths = new PageSequencePaths(steps.Any(step => step.Pipeline.Any(stage => stage.Call.TargetMethod.Name == nameof(Enumerable.Zip))));
+        do
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var branch = caller.Copy();
+            branch.SequencePaths = paths;
+            yield return branch;
+        }
+        while (paths.Next());
+    }
+
+    private PageState ConsumeAlternative(PageIteration[] steps, PageState caller, PageState state)
     {
         var step = steps[0];
         var call = step.Cursor;
-        var state = caller.Copy();
-        state.SequencePaths = paths;
         if (call.TargetMethod.Name == nameof(Enumerable.Any) && step.Predicate is null && steps.All(HasCheapCount))
         {
             return state;
