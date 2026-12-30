@@ -21,17 +21,15 @@ public sealed partial class ApplicationArchitectureAnalyzer
 
         private INamedTypeSymbol[]? GetAggregates(Compilation compilation, CancellationToken cancellationToken)
         {
-            var name = compilation.Assembly.Name;
-            var domainName = name.Substring(0, name.Length - ApplicationConventions.ApplicationSuffix.Length) + ApplicationSymbols.DomainSuffix;
-            var domains = compilation.SourceModule.ReferencedAssemblySymbols.Where(assembly => assembly.Name == domainName).ToArray();
-            if (domains.Length != 1 || _symbols.AggregateRoot is null)
+            var domain = ApplicationConventions.FindDomain(compilation);
+            if (domain is null || _symbols.AggregateRoot is null)
             {
                 return null;
             }
 
             return
             [
-                .. ApplicationSymbolFacts.Types(domains[0].GlobalNamespace, cancellationToken)
+                .. ApplicationSymbolFacts.Types(domain.GlobalNamespace, cancellationToken)
                     .Where(type => ApplicationSymbols.IsConcreteClass(type) && ApplicationSymbolFacts.Implements(type, _symbols.AggregateRoot))
             ];
         }

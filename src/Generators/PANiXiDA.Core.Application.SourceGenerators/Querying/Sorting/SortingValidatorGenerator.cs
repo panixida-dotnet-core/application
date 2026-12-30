@@ -3,11 +3,12 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 using PANiXiDA.Core.Application.Shared;
+using PANiXiDA.Core.Application.SourceGenerators.Enumerations;
 
 namespace PANiXiDA.Core.Application.SourceGenerators.Querying.Sorting;
 
 /// <summary>
-/// Generates sorting validators from concrete read model properties at compile time.
+/// Generates application enums and sorting validators for concrete read models.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed partial class SortingValidatorGenerator : IIncrementalGenerator
@@ -37,22 +38,28 @@ public sealed partial class SortingValidatorGenerator : IIncrementalGenerator
         ApplicationConventions.DiagnosticCategory, DiagnosticSeverity.Error, true);
 
     /// <summary>
-    /// Registers generation for source types implementing the application read model contract.
+    /// Registers enum generation and binds read models against the generated declarations before collecting sort paths.
     /// </summary>
     /// <param name="context">The incremental generator initialization context.</param>
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var readModel = context.CompilationProvider.Select(static (compilation, _) =>
-            compilation.GetTypeByMetadataName(ApplicationMetadataNames.ReadModel));
-
-        var models = context.SyntaxProvider.CreateSyntaxProvider(
+        var rootNamespace = context.AnalyzerConfigOptionsProvider.Select(static (options, _) =>
+            options.GlobalOptions.TryGetValue("build_property.RootNamespace", out var name) ? name : null);
+        var declarations = context.SyntaxProvider.CreateSyntaxProvider(
             static (node, _) => node is TypeDeclarationSyntax,
-            static (syntax, cancellationToken) => syntax.SemanticModel.GetDeclaredSymbol(syntax.Node, cancellationToken) as INamedTypeSymbol)
-            .Combine(readModel)
-            .Where(static pair => pair.Left is { IsAbstract: false } && pair.Right is not null
-                && pair.Left.AllInterfaces.Any(contract => SymbolEqualityComparer.Default.Equals(contract, pair.Right)))
-            .Select(static (pair, _) => pair.Left);
+            static (syntax, _) => (TypeDeclarationSyntax)syntax.Node);
+        var inputs = context.CompilationProvider.Combine(rootNamespace).Combine(context.ParseOptionsProvider);
 
-        context.RegisterSourceOutput(models.Collect(), Generate);
+        context.RegisterSourceOutput(inputs.Combine(declarations.Collect()), static (output, input) =>
+        {
+            var (((compilation, root), options), types) = input;
+            var updated = EnumerationGenerator.Generate(output, compilation, root, (CSharpParseOptions)options);
+            var readModel = updated.GetTypeByMetadataName(ApplicationMetadataNames.ReadModel);
+            var models = types.Select(type => updated.GetSemanticModel(type.SyntaxTree)
+                    .GetDeclaredSymbol(type, output.CancellationToken))
+                .Where(model => model is { IsAbstract: false } && readModel is not null
+                    && model.AllInterfaces.Any(contract => ApplicationSymbolFacts.Same(contract, readModel)));
+            Generate(output, models);
+        });
     }
 }
