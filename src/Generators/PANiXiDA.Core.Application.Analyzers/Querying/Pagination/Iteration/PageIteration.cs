@@ -64,15 +64,14 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
 
     internal IInvocationOperation? Buffer => Stages.FirstOrDefault(stage => Buffers(stage.Call)).Call;
 
-    internal static IEnumerable<PageIteration[]> Alternatives(PageIteration[] steps)
-    {
-        IEnumerable<PageIteration[]> paths = [[]];
-        foreach (var group in steps.GroupBy(step => step.Order))
-        {
-            paths = paths.SelectMany(_ => group, (prefix, next) => (PageIteration[])[.. prefix, next]);
-        }
+    internal bool MayBeAbsent { get; private set; }
 
-        return paths;
+    internal PageIteration AsOperand(int order, bool optional)
+    {
+        return new PageIteration(Method, Factory, Cursor, (Block, Offset), Consumption, (order, ShortCircuit, Predicate), pipeline)
+        {
+            MayBeAbsent = optional
+        };
     }
 
     internal static bool Combines(IInvocationOperation call)

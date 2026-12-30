@@ -25,7 +25,7 @@ internal sealed partial class PageCalls
 
     private IEnumerable<(PageIteration[] Steps, PageState State)> Branches(PageIteration[] steps, PageState caller)
     {
-        foreach (var alternative in PageIteration.Alternatives(steps))
+        foreach (var alternative in PageAlternatives.Expand(steps))
         {
             foreach (var state in SequenceBranches(alternative, caller))
             {

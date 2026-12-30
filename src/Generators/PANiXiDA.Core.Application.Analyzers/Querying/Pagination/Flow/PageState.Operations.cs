@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -45,6 +46,7 @@ internal sealed partial class PageState
                 calls.Await(result, result.Instance, this);
                 RecordException(this);
                 break;
+            case IConversionOperation { IsTryCast: false } conversion when CanThrowInvalidCast(conversion):
             case IPropertyReferenceOperation or IArrayElementReferenceOperation or IThrowOperation:
                 RecordException(this);
                 break;
@@ -76,6 +78,12 @@ internal sealed partial class PageState
                 Deconstruct(assignment.Target, Origin(assignment.Value));
                 break;
         }
+    }
+
+    private static bool CanThrowInvalidCast(IConversionOperation operation)
+    {
+        var conversion = operation.GetConversion();
+        return conversion.IsUnboxing || conversion.IsExplicit && (conversion.IsReference || conversion.IsNullable);
     }
 
     private void TrackInvocation(IInvocationOperation call, PageCalls calls)

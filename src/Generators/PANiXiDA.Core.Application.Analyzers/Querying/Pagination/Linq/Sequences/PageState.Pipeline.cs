@@ -21,7 +21,7 @@ internal sealed partial class PageState
         var sources = InputAlternatives(call, call.Arguments.First(item => item.Parameter!.Ordinal == ordinal).Value);
         var steps = sources.OrderBy(source => source.Order).Select(source => new PageIteration(source.Method, source.Factory,
             call, (0, 0), PageConsumption.First, (source.Order, false, null), source.Pipeline)).ToArray();
-        return PageIteration.Alternatives(steps);
+        return PageAlternatives.Expand(steps);
     }
 
     internal IEnumerable<PageIteration> Nested(IInvocationOperation call)
@@ -39,7 +39,7 @@ internal sealed partial class PageState
 
     internal IEnumerable<object> Selectors(IInvocationOperation call)
     {
-        return call.Arguments.Where(argument => argument.Parameter!.Type.TypeKind == TypeKind.Delegate)
+        return call.Arguments.Where(argument => argument.Parameter!.OriginalDefinition.Type.TypeKind == TypeKind.Delegate)
             .OrderBy(argument => argument.Parameter!.Ordinal)
             .Select(argument => PageDelegates.Callback(Origin(argument.Value), argument.Value));
     }

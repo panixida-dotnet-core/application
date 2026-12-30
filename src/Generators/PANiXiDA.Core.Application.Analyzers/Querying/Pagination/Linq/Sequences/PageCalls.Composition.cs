@@ -106,12 +106,26 @@ internal sealed partial class PageCalls
 
     private IEnumerable<Element> Source(PageIteration step, PageState state)
     {
-        if (step.ArraySource is { } site)
-        {
-            return state.BufferedItems(site).SelectMany(element => Replay(state, element.Item, element.Optional));
-        }
+        var source = step.ArraySource is { } site
+            ? state.BufferedItems(site).SelectMany(element => Replay(state, element.Item, element.Optional))
+            : Yield(step, state);
+        return step.MayBeAbsent ? OptionalOperand(source, state) : source;
+    }
 
-        return Yield(step, state);
+    private static IEnumerable<Element> OptionalOperand(IEnumerable<Element> source, PageState state)
+    {
+        var skipped = state.Copy();
+        try
+        {
+            foreach (var item in source.SelectMany(element => Replay(state, element, true)))
+            {
+                yield return item;
+            }
+        }
+        finally
+        {
+            state.Merge(skipped);
+        }
     }
 
     private IEnumerable<Element> Yield(PageIteration step, PageState state)

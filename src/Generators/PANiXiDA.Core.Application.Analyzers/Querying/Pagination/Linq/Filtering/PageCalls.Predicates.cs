@@ -47,7 +47,7 @@ internal sealed partial class PageCalls
 
     private static int? NextIndex(IInvocationOperation call, object predicate, Positions counts)
     {
-        var callback = call.TargetMethod.Parameters.First(parameter => parameter.Type.TypeKind == TypeKind.Delegate);
+        var callback = call.TargetMethod.OriginalDefinition.Parameters.First(parameter => parameter.Type.TypeKind == TypeKind.Delegate);
         var type = (INamedTypeSymbol)callback.Type;
         if (type.DelegateInvokeMethod!.Parameters.Length != IndexedCallbackParameterCount)
         {
