@@ -309,7 +309,7 @@ public sealed class EnumerationGeneratorTests
         var domain = Domain("Shop.Domain", Status + Status.Replace("Status", "StatusExtensions", StringComparison.Ordinal));
 
         var (result, application) = Generate([domain],
-            source: "namespace Shop.Application.Enumerations; public class StatusExtensions_;");
+            source: "namespace Shop.Application.Enumerations; public class StatusExtensions1;");
 
         result.Diagnostics.ShouldBeEmpty();
         Emit(application);
