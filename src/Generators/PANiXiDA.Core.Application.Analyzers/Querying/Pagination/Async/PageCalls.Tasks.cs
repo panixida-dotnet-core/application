@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.Operations;
 
 using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Async;
 using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Flow;
