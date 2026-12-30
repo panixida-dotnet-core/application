@@ -418,6 +418,9 @@ In Application, validate with `RuleFor(x => x.Status).IsInEnum()`. Use
 `order.Status.ToEnum()` to map it back. For optional values use `?.ToDomain()`
 or `?.ToEnum()`. Both methods throw `InvalidOperationException` for undeclared IDs.
 
+Use `command.Status.ToDomainResult()` to get a `Result<TDomain>`. An unknown ID
+returns a validation error with the enum type name as the field, such as `OrderStatus`.
+
 JSON uses member names and the standard `JsonStringEnumConverter<TEnum>` with
 integer values disabled. It accepts case-insensitive names and comma-separated
 combinations. Display labels do not change the JSON contract.

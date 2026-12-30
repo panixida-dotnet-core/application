@@ -9,6 +9,7 @@
 
     <ItemGroup>
         <ProjectReference Include="../PANiXiDA.Core.Application.Shared/PANiXiDA.Core.Application.Shared.csproj" />
+        <PackageReference Include="Humanizer.Core" PrivateAssets="all" />
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
     </ItemGroup>
 </Project>

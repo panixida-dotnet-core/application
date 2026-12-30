@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
 
+using Humanizer;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -195,6 +197,16 @@ internal static class EnumerationGenerator
                 /// <summary>Gets the declared domain value for this ID.</summary>
                 /// <exception cref="global::System.InvalidOperationException">The ID is not declared.</exception>
                 public static {{domain}} ToDomain(this {{name}} value) => {{domain}}.FromId((int)value);
+
+                /// <summary>Returns the declared domain value or a validation error for an unknown ID.</summary>
+                public static global::PANiXiDA.Core.ResultPattern.Result<{{domain}}> ToDomainResult(this {{name}} value)
+                {
+                    return {{domain}}.TryFromId((int)value, out var item) && item is not null
+                        ? global::PANiXiDA.Core.ResultPattern.Result.Success(item)
+                        : global::PANiXiDA.Core.ResultPattern.Result.Failure<{{domain}}>(
+                            global::PANiXiDA.Core.ResultPattern.Error.Validation($"{{type.Name.Humanize()}} '{value}' is invalid.")
+                                .WithField(nameof({{name}})));
+                }
 
                 /// <summary>Gets the application enum with the same ID.</summary>
                 /// <exception cref="global::System.ArgumentNullException">The domain value is null.</exception>
