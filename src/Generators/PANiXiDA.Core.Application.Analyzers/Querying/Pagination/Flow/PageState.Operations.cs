@@ -16,6 +16,11 @@ internal sealed partial class PageState
 
     internal void Track(IOperation operation, PageCalls calls)
     {
+        if (CanThrowArithmeticException(operation))
+        {
+            RecordException(this);
+        }
+
         switch (operation)
         {
             case IInvocationOperation invocation:

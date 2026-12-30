@@ -66,6 +66,7 @@ internal sealed partial class PageState
 
     private PageState(PageState state)
     {
+        ReturnsCompletedTask = state.ReturnsCompletedTask;
         groupingWrites = state.groupingWrites;
         completedTasks.UnionWith(state.completedTasks);
         completedSlots.UnionWith(state.completedSlots);
@@ -93,6 +94,7 @@ internal sealed partial class PageState
     internal PageState Capture()
     {
         var closure = Copy();
+        closure.ReturnsCompletedTask = false;
         closure.captures.Clear();
         closure.captureTargets.Clear();
         return closure;
@@ -101,6 +103,7 @@ internal sealed partial class PageState
     internal bool Merge(PageState incoming)
     {
         pendingWork |= incoming.pendingWork;
+        var lostCompletion = ReturnsCompletedTask && !incoming.ReturnsCompletedTask;
         ReturnsCompletedTask &= incoming.ReturnsCompletedTask;
         var completed = completedTasks.Count + completedSlots.Count;
         completedSlots.IntersectWith(incoming.completedSlots);
@@ -109,7 +112,7 @@ internal sealed partial class PageState
         var valid = restored.Count;
         restored.IntersectWith(incoming.restored);
         replaced = replaced.Union(incoming.replaced);
-        var changed = completed != completedTasks.Count + completedSlots.Count;
+        var changed = lostCompletion || completed != completedTasks.Count + completedSlots.Count;
         changed |= !incoming.changedSlots.IsSubsetOf(changedSlots);
         changedSlots = changedSlots.Union(incoming.changedSlots);
         changed |= Merge(symbols, incoming.symbols);
