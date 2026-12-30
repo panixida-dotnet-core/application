@@ -66,7 +66,7 @@ internal sealed partial class PageCalls
         foreach (var (indices, uncertain) in groups.Where(group => group.Indices.Length > 1))
         {
             var skipped = uncertain || indices.Count(index => !elements[index].Optional) < 2 ? state.Copy() : null;
-            CompareItems(call, state, comparer, elements[indices[0]].Item, elements[indices[1]].Item);
+            CompareItems(call, state, comparer, [.. indices.Select(index => elements[index].Item)]);
             if (skipped is not null)
             {
                 state.Merge(skipped);

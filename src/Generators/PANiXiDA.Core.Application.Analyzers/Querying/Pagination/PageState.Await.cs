@@ -80,6 +80,24 @@ internal sealed partial class PageState
         };
     }
 
+    internal bool WaitsForCompletion(IInvocationOperation call)
+    {
+        if (call.TargetMethod.Name != nameof(Task.Wait))
+        {
+            return call.TargetMethod.Name == nameof(System.Runtime.CompilerServices.TaskAwaiter.GetResult)
+                && contracts.IsAwaiter(call.TargetMethod.ContainingType);
+        }
+
+        if (!contracts.IsAwaitable(call.TargetMethod.ContainingType))
+        {
+            return false;
+        }
+
+        var timeout = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name is "millisecondsTimeout" or "timeout");
+        return timeout is null || timeout.Value.ConstantValue.Value is Timeout.Infinite
+            || timeout.Value is IFieldReferenceOperation { Field.Name: nameof(Timeout.InfiniteTimeSpan) };
+    }
+
     private void Schedule(IInvocationOperation call)
     {
         var callback = call.Arguments.First(argument => argument.Parameter!.Ordinal == 0).Value;

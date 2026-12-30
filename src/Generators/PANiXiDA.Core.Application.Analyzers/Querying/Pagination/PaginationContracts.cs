@@ -17,6 +17,14 @@ internal sealed class PaginationContracts(IAssemblySymbol application, Compilati
         GetRuntimeType(compilation, typeof(ConfiguredValueTaskAwaitable<>).FullName!)
     ];
 
+    private readonly INamedTypeSymbol?[] _awaiters =
+    [
+        GetRuntimeType(compilation, typeof(TaskAwaiter).FullName!),
+        GetRuntimeType(compilation, typeof(TaskAwaiter<>).FullName!),
+        GetRuntimeType(compilation, typeof(ValueTaskAwaiter).FullName!),
+        GetRuntimeType(compilation, typeof(ValueTaskAwaiter<>).FullName!)
+    ];
+
     private readonly INamedTypeSymbol? _paginationResult = application.GetTypeByMetadataName(ApplicationMetadataNames.PaginationResult);
     private readonly INamedTypeSymbol? _readModel = application.GetTypeByMetadataName(ApplicationMetadataNames.ReadModel);
     private readonly INamedTypeSymbol? _taskFactory = GetRuntimeType(compilation, ApplicationMetadataNames.TaskFactory);
@@ -76,6 +84,12 @@ internal sealed class PaginationContracts(IAssemblySymbol application, Compilati
     internal bool IsFromResult(IMethodSymbol method)
     {
         return method.Name == nameof(Task.FromResult) && IsTaskFactory(method.ContainingType);
+    }
+
+    internal bool IsAwaiter(INamedTypeSymbol type)
+    {
+        return _awaiters.Any(awaiter => ApplicationSymbolFacts.Same(awaiter, type.OriginalDefinition))
+            || type.ContainingType is { } owner && _configuredAwaitables.Any(outer => ApplicationSymbolFacts.Same(outer, owner.OriginalDefinition));
     }
 
     internal bool PreservesTask(IMethodSymbol method)

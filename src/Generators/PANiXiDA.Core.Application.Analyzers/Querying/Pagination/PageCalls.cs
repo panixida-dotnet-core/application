@@ -17,7 +17,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
     {
         if (call.TargetMethod.MethodKind is not (MethodKind.LocalFunction or MethodKind.DelegateInvoke))
         {
-            if (WaitsForCompletion(call))
+            if (state.WaitsForCompletion(call))
             {
                 Await(call, call.Instance, state);
             }
@@ -53,18 +53,6 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
 
         state.Complete(call, result);
         return true;
-    }
-
-    private static bool WaitsForCompletion(IInvocationOperation call)
-    {
-        if (call.TargetMethod.Name != nameof(Task.Wait))
-        {
-            return call.TargetMethod.Name == "GetResult";
-        }
-
-        var timeout = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name is "millisecondsTimeout" or "timeout");
-        return timeout is null || timeout.Value.ConstantValue.Value is Timeout.Infinite
-            || timeout.Value is IFieldReferenceOperation { Field.Name: nameof(Timeout.InfiniteTimeSpan) };
     }
 
     private void Enumerate(IInvocationOperation call, PageState state)

@@ -50,8 +50,16 @@ internal sealed partial class PageCalls
         state.Select(call, accumulated);
     }
 
-    internal void CompareItems(IInvocationOperation call, PageState state, Microsoft.CodeAnalysis.IOperation argument, Element first, Element second)
+    internal void CompareItems(IInvocationOperation call, PageState state, Microsoft.CodeAnalysis.IOperation argument, Element[] elements)
     {
+        var first = elements[0];
+        var second = elements[1];
+        if (elements.Length > 2)
+        {
+            var merged = PageState.MergeValues(elements.Select(item => item.Value));
+            first = second = (call, merged);
+        }
+
         var comparison = PageDelegates.Callback(state.Element(argument), argument);
         Callback(comparison, call, state, Restore(state, first), second);
     }

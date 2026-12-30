@@ -77,4 +77,33 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Comparison effects include all elements in the sorted range")]
+    [InlineData("Array.Sort(values, comparer);", 1)]
+    [InlineData("Array.Sort(values, 0, 2, comparer);", 0)]
+    [InlineData("values.ToList().Sort(comparer);", 1)]
+    [InlineData("values.ToList().Sort(0, 2, comparer);", 0)]
+    [InlineData("values.ToList().Sort((a,b) => { sortingParameters = a; return 0; });", 1)]
+    [InlineData("Array.Sort(new[] { input, input, input }, comparer);", 0)]
+    [InlineData("values.OrderBy(x => x, comparer).ToArray();", 1)]
+    [InlineData("values.OrderBy(x => 1).ThenBy(x => x, comparer).ToArray();", 1)]
+    public async Task Analyze_WhenSortingMoreThanTwoElements_ConsidersLaterInputs(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var input = sortingParameters;
+                    var other = SortingParameters.None;
+                    var values = new[] { input, input, other };
+                    var comparer = System.Collections.Generic.Comparer<SortingParameters>.Create((a,b) => { sortingParameters = b; return 0; });
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

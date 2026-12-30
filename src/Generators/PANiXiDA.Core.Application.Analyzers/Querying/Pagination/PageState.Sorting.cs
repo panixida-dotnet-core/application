@@ -35,7 +35,7 @@ internal sealed partial class PageState
         var comparison = call.Arguments.FirstOrDefault(item => item.Parameter!.Name is "comparison" or "comparer");
         if (comparison is not null && length is not < 2)
         {
-            CompareRange(call, calls, comparison.Value, sites, range.Start, count is not null && length is null);
+            CompareRange(call, calls, comparison.Value, sites, range, count is not null && length is null);
         }
 
         Reorder(sites, range);
@@ -48,27 +48,27 @@ internal sealed partial class PageState
         return true;
     }
 
-    private void CompareRange(IInvocationOperation call, PageCalls calls, IOperation comparison, Allocation[] sites, int start, bool unknownLength)
+    private void CompareRange(IInvocationOperation call, PageCalls calls, IOperation comparison, Allocation[] sites, (int Start, int Length) range, bool unknownLength)
     {
         if (sites.Length == 0)
         {
             var skipped = Copy();
-            calls.CompareItems(call, this, comparison, default, default);
+            calls.CompareItems(call, this, comparison, [default, default]);
             Merge(skipped);
             return;
         }
 
         foreach (var site in sites)
         {
-            var values = ArrayItems(site).Skip(start).Take(2).ToArray();
+            var values = ArrayItems(site).Skip(range.Start).Take(range.Length).ToArray();
             if (values.Length < 2)
             {
                 continue;
             }
 
-            var optional = unknownLength || sites.Length > 1 || StoredValues(arrays[site]).Count(item => !item.Optional) < start + 2;
+            var optional = unknownLength || sites.Length > 1 || StoredValues(arrays[site]).Count(item => !item.Optional) < range.Start + 2;
             var previous = optional ? Copy() : null;
-            calls.CompareItems(call, this, comparison, values[0], values[1]);
+            calls.CompareItems(call, this, comparison, values);
             if (previous is not null)
             {
                 Merge(previous);

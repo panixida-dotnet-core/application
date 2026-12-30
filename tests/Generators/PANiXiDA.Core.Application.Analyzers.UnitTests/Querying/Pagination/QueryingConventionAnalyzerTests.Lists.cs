@@ -435,4 +435,40 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "CopyTo updates destination slots through list and array aliases")]
+    [InlineData("values.CopyTo(destination); sortingParameters = destination[0];", 0)]
+    [InlineData("values.CopyTo(destination); sortingParameters = destination[1];", 1)]
+    [InlineData("var alias = destination; values.CopyTo(alias, 0); sortingParameters = destination[0];", 0)]
+    [InlineData("values.CopyTo(1, destination, 1, 1); sortingParameters = destination[1];", 1)]
+    [InlineData("values.CopyTo(0, destination, 0, 1); sortingParameters = destination[1];", 0)]
+    [InlineData("values.CopyTo(0, destination, 0, 1); sortingParameters = destination[0];", 0)]
+    [InlineData("values.CopyTo(index, destination, 0, 1); sortingParameters = destination[0];", 1)]
+    [InlineData("values.CopyTo(0, destination, index, 1); sortingParameters = destination[1];", 1)]
+    [InlineData("values.CopyTo(0, destination, 0, index); sortingParameters = destination[1];", 1)]
+    [InlineData("new[] { input }.CopyTo(destination, 0); sortingParameters = destination[0];", 0)]
+    [InlineData("external.CopyTo(destination); sortingParameters = destination[1];", 1)]
+    [InlineData("new[] { input }.Where(_ => flag).ToList().CopyTo(destination); sortingParameters = destination[0];", 1)]
+    [InlineData("new[] { other }.Where(_ => flag).ToList().CopyTo(destination, 1); sortingParameters = destination[1];", 1)]
+    [InlineData("new[] { input }.Where(_ => flag).ToList().CopyTo(destination, 1); sortingParameters = destination[1];", 0)]
+    [InlineData("\"x\".CopyTo(0, new char[1], 0, 1);", 0)]
+    public async Task Analyze_WhenCopyingToAnArray_UpdatesOnlyTheDestinationRange(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int index, bool flag, System.Collections.Generic.List<SortingParameters> external)
+                {
+                    var input = sortingParameters;
+                    var other = SortingParameters.None;
+                    var destination = new[] { other, input };
+                    var values = new[] { input, other }.ToList();
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

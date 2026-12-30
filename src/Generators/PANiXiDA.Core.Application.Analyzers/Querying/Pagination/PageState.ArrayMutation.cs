@@ -7,6 +7,48 @@ internal sealed partial class PageState
 {
     private const string ArrayFill = "Fill";
 
+    private bool CopyToArray(IInvocationOperation call)
+    {
+        if (call.TargetMethod.Name != nameof(List<>.CopyTo)
+            || !IsList(call.Instance?.Type) && call.TargetMethod.ContainingType.SpecialType != SpecialType.System_Array)
+        {
+            return false;
+        }
+
+        var arguments = call.Arguments.OrderBy(argument => argument.Parameter!.Ordinal).Select(argument => argument.Value).ToArray();
+        CopyRange(Origin(call.Instance), arguments);
+        return true;
+    }
+
+    private void CopyRange(System.Collections.Immutable.ImmutableHashSet<object>? receiver, IOperation[] arguments)
+    {
+        var range = arguments.Length == 4;
+        var source = ArrayContents(receiver);
+        var destination = Origin(arguments[range ? 1 : 0]);
+        var from = range ? Position(arguments[0]) : 0;
+        var start = arguments.Length == 1 ? 0 : Position(arguments[range ? 2 : 1]);
+        var count = range ? Position(arguments[3]) : PageTuple.Indices(source).Count();
+        if (from is null || start is null || count is null || !Allocations(receiver).Any())
+        {
+            WriteArray(Slots(destination, null), null, false);
+            return;
+        }
+
+        var required = StoredValues(source).Count(item => !item.Optional);
+        var previous = ArrayContents(destination);
+        for (var offset = 0; offset < Math.Min(MaximumTrackedLength, count.Value); offset++)
+        {
+            var value = ReadPosition(source, from.Value + offset);
+            var target = start.Value + offset;
+            if (!range && offset >= required)
+            {
+                value = MergeValues([value, ReadPosition(previous, target)]);
+            }
+
+            WriteArray(Slots(destination, target), value, false);
+        }
+    }
+
     private bool UpdateArray(IInvocationOperation call)
     {
         var method = call.TargetMethod;
