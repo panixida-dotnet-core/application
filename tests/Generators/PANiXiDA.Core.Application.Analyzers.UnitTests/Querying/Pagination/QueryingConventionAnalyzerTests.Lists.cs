@@ -278,4 +278,34 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Copying an untracked collection preserves empty and nonempty possibilities")]
+    [InlineData("SortingParameters[] values = [.. external, input]; sortingParameters = values[0];", 1)]
+    [InlineData("SortingParameters[] values = [.. empty, input]; sortingParameters = values[0];", 0)]
+    [InlineData("SortingParameters[] values = [input, .. external]; sortingParameters = values[0];", 0)]
+    [InlineData("var copy = new System.Collections.Generic.List<SortingParameters>(external) { input }; sortingParameters = copy[0];", 1)]
+    [InlineData("list.InsertRange(0, external); sortingParameters = list[0];", 1)]
+    [InlineData("list.AddRange(external); sortingParameters = list.Last();", 1)]
+    [InlineData("list.AddRange(empty); sortingParameters = list.Last();", 0)]
+    [InlineData("list.AddRange(external); sortingParameters = list[0];", 0)]
+    [InlineData("var first = flag ? new[] { input } : new[] { SortingParameters.None }; list.InsertRange(0, first); sortingParameters = list[0];", 1)]
+    [InlineData("var first = flag ? new[] { input } : empty; list.InsertRange(0, first); sortingParameters = list[0];", 0)]
+    public async Task Analyze_WhenCopyingASequence_AccountForUnknownElements(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag, SortingParameters[] external)
+                {
+                    var input = sortingParameters;
+                    var empty = new SortingParameters[0];
+                    var list = new System.Collections.Generic.List<SortingParameters>(1) { input };
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

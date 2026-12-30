@@ -133,7 +133,7 @@ internal sealed partial class PageState
                 ConsumeBatch(batch, calls);
                 RecordException(this);
                 break;
-            case IInvocationOperation mutation when UpdateArray(mutation) || MutateDictionary(mutation) || UpdateList(mutation, calls):
+            case IInvocationOperation mutation when SortCollection(mutation, calls) || UpdateArray(mutation) || MutateDictionary(mutation) || UpdateList(mutation, calls):
                 RecordException(this);
                 break;
             case IInvocationOperation invocation:
@@ -145,7 +145,7 @@ internal sealed partial class PageState
 
                 break;
             case IObjectCreationOperation creation when IsList(creation.Type):
-                results[creation] = AllocateStorage(creation, SequenceValues([.. creation.Arguments.SelectMany(argument => Items(argument.Value, calls))]));
+                results[creation] = AllocateStorage(creation, SequenceValues([.. creation.Arguments.Where(argument => argument.Parameter!.Name == "collection").SelectMany(argument => Items(argument.Value, calls))]));
                 RecordException(this);
                 break;
             case IObjectCreationOperation creation:

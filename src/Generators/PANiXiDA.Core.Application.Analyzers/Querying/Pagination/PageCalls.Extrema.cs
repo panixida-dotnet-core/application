@@ -18,9 +18,15 @@ internal sealed partial class PageCalls
         Element? first = null;
         Element key = default;
         var mayBeEmpty = true;
+        var seekingFirst = true;
         foreach (var element in Compose(steps, state))
         {
-            first ??= element;
+            if (seekingFirst)
+            {
+                first = first is null ? element : (null, PageState.MergeValues([first.Value.Value, element.Value]));
+                seekingFirst = state.MaySkip;
+            }
+
             var candidate = ExtremumKey(step, state, element);
             if (candidate.Item?.ConstantValue is { HasValue: true, Value: null })
             {

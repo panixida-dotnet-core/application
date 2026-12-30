@@ -102,12 +102,16 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("input.Reverse().MinBy(x => (string?)null)", 1)]
     [InlineData("input.Reverse().MaxBy(x => (string?)null)", 1)]
     [InlineData("input.Take(1).MinBy(x => (string?)null)", 0)]
+    [InlineData("input.Take(1).Where(_ => flag).Concat(input.Skip(1)).MinBy(_ => (string?)null)", 1)]
+    [InlineData("input.Take(1).Where(_ => flag).Concat(input.Skip(1)).MaxBy(_ => (string?)null)", 1)]
+    [InlineData("input.Take(1).Where(_ => flag).Concat(input).MinBy(_ => (string?)null)", 0)]
+    [InlineData("input.Take(1).Where(_ => flag).Concat(input).MaxBy(_ => (string?)null)", 0)]
     public async Task Analyze_WhenComparingOnlyNullKeys_UsesTheFirstElement(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
             public class Mapper
             {
-                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
                 {
                     var input = new[] { sortingParameters, SortingParameters.None };
                     sortingParameters = {{statement}}!;

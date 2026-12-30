@@ -102,10 +102,21 @@ internal sealed partial class PageState
     private IEnumerable<Stored> Items(IOperation source, PageCalls calls)
     {
         var value = Origin(source);
-        var items = ArrayContents(value);
+        var alternatives = Allocations(value).Select(site => arrays[site]).ToArray();
         var steps = Iterators(source).OrderBy(iterator => iterator.Order).Select(iterator =>
             new PageIteration(iterator.Method, iterator.Factory, iterator.Factory, (0, 0), PageConsumption.First,
                 (iterator.Order, false, null), iterator.Pipeline)).ToArray();
+        if (steps.Length == 0 && alternatives.Length == 0)
+        {
+            return [(null, true), (null, true)];
+        }
+
+        var items = alternatives.FirstOrDefault() ?? Origins.Empty;
+        foreach (var alternative in alternatives.Skip(1))
+        {
+            items = MergeContents(items, [.. StoredValues(alternative)]);
+        }
+
         return calls.ExpandSpread(steps, this, items);
     }
 

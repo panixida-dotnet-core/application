@@ -44,11 +44,6 @@ internal sealed partial class PageState
 
     private List<Stored>? UpdatedItems(Allocation site, IInvocationOperation call, PageCalls calls, Stored[] range)
     {
-        if (call.TargetMethod.Name == nameof(List<>.Sort))
-        {
-            calls.SortList(call, this, [.. ArrayItems(site)]);
-        }
-
         if (call.TargetMethod.Name is nameof(List<>.RemoveAll) or nameof(List<>.ForEach))
         {
             return calls.VisitList(call, this, site);
@@ -149,7 +144,6 @@ internal sealed partial class PageState
             case nameof(List<>.InsertRange):
             case nameof(List<>.Insert):
             case nameof(List<>.Reverse):
-            case nameof(List<>.Sort):
                 values.Clear();
                 values.Add((null, false));
                 break;

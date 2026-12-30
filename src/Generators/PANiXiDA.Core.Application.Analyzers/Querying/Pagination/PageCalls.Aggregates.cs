@@ -50,31 +50,10 @@ internal sealed partial class PageCalls
         state.Select(call, accumulated);
     }
 
-    internal void SortList(IInvocationOperation call, PageState state, List<Element> elements)
+    internal void CompareItems(IInvocationOperation call, PageState state, Microsoft.CodeAnalysis.IOperation argument, Element first, Element second)
     {
-        if (elements.Count < 2 || call.Arguments.Length == 0)
-        {
-            return;
-        }
-
-        var arguments = call.Arguments.OrderBy(argument => argument.Parameter!.Ordinal).Select(argument => argument.Value).ToArray();
-        var start = 0;
-        if (call.Arguments.Length == 3)
-        {
-            if (arguments[1].ConstantValue.Value is int and < 2)
-            {
-                return;
-            }
-
-            start = arguments[0].ConstantValue.Value as int? ?? 0;
-        }
-
-        var argument = arguments[arguments.Length - 1];
         var comparison = PageDelegates.Callback(state.Element(argument), argument);
-        if ((uint)start < elements.Count - 1)
-        {
-            Callback(comparison, call, state, Restore(state, elements[start]), elements[start + 1]);
-        }
+        Callback(comparison, call, state, Restore(state, first), second);
     }
 
     internal List<Stored> VisitList(IInvocationOperation call, PageState state, Allocation site)
