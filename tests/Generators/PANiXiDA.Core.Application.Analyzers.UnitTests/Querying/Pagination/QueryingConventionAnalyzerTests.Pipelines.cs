@@ -392,13 +392,14 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("_ = sequence.Select(reset).Any();", 1)]
     [InlineData("_ = values.ToHashSet().Select(reset).Any();", 1)]
     [InlineData("_ = values.Select(reset).Any(x => false);", 1)]
-    [InlineData("_ = ((System.Collections.Generic.IEnumerable<int>)null!).Select(reset).Any();", 1)]
+    [InlineData("_ = generic.Select(reset).Any();", 1)]
     public async Task Analyze_WhenCheckingExistence_SkipsCountPreservingSelectorsOnCollections(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
             public class Mapper
             {
-                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int[] external, System.Collections.Generic.IEnumerable<int> sequence)
+                public PageQuery Map<T>(PaginationParameters paginationParameters, SortingParameters sortingParameters, int[] external, System.Collections.Generic.IEnumerable<int> sequence, T generic)
+                    where T : System.Collections.Generic.IEnumerable<int>
                 {
                     var input = sortingParameters;
                     var values = new[] { 1 };
