@@ -26,9 +26,10 @@ internal sealed partial class PageState
     {
         var range = arguments.Length == 4;
         var source = ArrayContents(receiver);
-        var destination = Origin(arguments[range ? 1 : 0]);
+        var destinationIndex = range ? 1 : 0;
+        var destination = Origin(arguments[destinationIndex]);
         var from = range ? Position(arguments[0]) : 0;
-        var start = arguments.Length == 1 ? 0 : Position(arguments[range ? 2 : 1]);
+        var start = arguments.Length == 1 ? 0 : Position(arguments[destinationIndex + 1]);
         var count = range ? Position(arguments[3]) : PageTuple.Indices(source).Count();
         if (from is null || start is null || count is null || !Allocations(receiver).Any())
         {
