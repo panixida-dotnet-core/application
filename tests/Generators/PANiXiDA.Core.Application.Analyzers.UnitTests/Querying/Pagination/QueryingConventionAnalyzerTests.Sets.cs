@@ -200,7 +200,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("values.Distinct()", 0)]
     [InlineData("new[] { key, 1 }.Distinct()", 1)]
     [InlineData("new[] { 1, key }.Distinct()", 1)]
-    [InlineData("values.Where(_ => flag).Concat(values).Distinct()", 1)]
+    [InlineData("values.Where(_ => flag).Concat(values).Distinct()", 0)]
     public async Task Analyze_WhenDeduplicatingDynamicKeys_PreservesSkippedWrites(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""

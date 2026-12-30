@@ -150,14 +150,14 @@ internal sealed partial class PageCalls
             return seen ? null : false;
         }
 
-        var previous = counts.TryGetValue((call, key), out var present);
+        counts.TryGetValue((call, key), out var present);
         if (present > 0)
         {
             return true;
         }
 
         counts[(call, key)] = state.MaySkip ? 0 : 1;
-        return previous || counts.ContainsKey((call, UnknownKey)) ? null : false;
+        return counts.ContainsKey((call, UnknownKey)) ? null : false;
     }
 
     internal static object? DistinctKey(IInvocationOperation call, object? value, PageState state)
@@ -245,7 +245,7 @@ internal sealed partial class PageCalls
             return counts.Remove(key);
         }
 
-        return !Duplicate(call, item, counts, state);
+        return Duplicate(call, item, counts, state) != true;
     }
 
     private static bool? UseFallback(IInvocationOperation call, Positions counts)
