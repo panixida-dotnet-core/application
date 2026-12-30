@@ -81,7 +81,7 @@ internal sealed partial class PageState
             return null;
         }
 
-        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+        if (type is INamedTypeSymbol nullable && nullable.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
         {
             return contracts.IsRuntimeCompatible(nullable.TypeArguments[0], target) ? null : false;
         }

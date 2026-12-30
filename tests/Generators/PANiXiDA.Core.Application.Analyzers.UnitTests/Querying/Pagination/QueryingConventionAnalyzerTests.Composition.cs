@@ -578,6 +578,8 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("new[] { value }.OfType<long>()", 0)]
     [InlineData("new[] { value }.OfType<string>()", 0)]
     [InlineData("new int?[] { null }.OfType<int>()", 0)]
+    [InlineData("new[] { new[] { 1 } }.OfType<int[]>()", 1)]
+    [InlineData("new[] { new[] { 1 } }.OfType<int>()", 0)]
     public async Task Analyze_WhenFilteringByType_UsesRuntimeCompatibility(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
