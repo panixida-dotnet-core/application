@@ -11,6 +11,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 using PANiXiDA.Core.Application.Querying.Sorting;
 using PANiXiDA.Core.Application.SourceGenerators.Querying.Sorting;
+using PANiXiDA.Core.ResultPattern;
 
 namespace PANiXiDA.Core.Application.SourceGenerators.UnitTests.Enumerations;
 
@@ -33,6 +34,11 @@ public sealed class EnumerationGeneratorTests
             public static Status Default => Active;
             public static Status FromId(int id) =>
                 System.Linq.Enumerable.Single(new[] { Pending, Rejected, Active }, item => item.Id == id);
+            public static bool TryFromId(int id, out Status? item)
+            {
+                item = System.Linq.Enumerable.SingleOrDefault(new[] { Pending, Rejected, Active }, value => value.Id == id);
+                return item is not null;
+            }
         }
         """;
 
@@ -71,12 +77,7 @@ public sealed class EnumerationGeneratorTests
     [Fact(DisplayName = "Generated conversions return the declared domain instance and preserve optional values")]
     public void Generate_WithDomainValues_RoundTripsById()
     {
-        var domain = Emit(Compilation("Shop.Domain", $$"""
-            using PANiXiDA.Core.Domain.Enumerations;
-            namespace Shop.Domain;
-            {{Status}}
-            """, []));
-        var (result, application) = Generate([MetadataReference.CreateFromImage(domain)], source: """
+        const string source = """
             using Shop.Application.Enumerations;
             public static class Probe
             {
@@ -92,18 +93,65 @@ public sealed class EnumerationGeneratorTests
                 public static void UndeclaredValue() => Shop.Domain.Status.Mutable.ToEnum();
                 public static void NullValue() => ((Shop.Domain.Status)null!).ToEnum();
             }
-            """);
+            """;
+
+        WithProbe(Status, source, probe =>
+        {
+            probe.GetMethod("RoundTrip")!.CreateDelegate<Func<bool>>()().ShouldBeTrue();
+            Should.Throw<InvalidOperationException>(probe.GetMethod("UnknownId")!.CreateDelegate<Action>());
+            Should.Throw<InvalidOperationException>(probe.GetMethod("UndeclaredValue")!.CreateDelegate<Action>());
+            Should.Throw<ArgumentNullException>(probe.GetMethod("NullValue")!.CreateDelegate<Action>());
+        });
+    }
+
+    [Fact(DisplayName = "ToDomainResult returns the declared instance or a field validation error for an unknown ID")]
+    public void Generate_WithDomainResults_ConvertsByIdWithoutThrowing()
+    {
+        var domain = Status.Replace("Status", "OrderStatus", StringComparison.Ordinal);
+        const string source = """
+            using PANiXiDA.Core.ResultPattern;
+            using Shop.Application.Enumerations;
+            public static class Probe
+            {
+                public static bool KnownId()
+                {
+                    Result<Shop.Domain.OrderStatus> result = OrderStatus.Active.ToDomainResult();
+                    return result.IsSuccess && ReferenceEquals(result.Value, Shop.Domain.OrderStatus.Active);
+                }
+
+                public static Result UnknownId() => ((OrderStatus)99).ToDomainResult();
+            }
+            """;
+
+        WithProbe(domain, source, probe =>
+        {
+            probe.GetMethod("KnownId")!.CreateDelegate<Func<bool>>()().ShouldBeTrue();
+            var failure = probe.GetMethod("UnknownId")!.CreateDelegate<Func<Result>>()();
+
+            failure.IsFailure.ShouldBeTrue();
+            var error = failure.Errors.ShouldHaveSingleItem();
+            error.Type.ShouldBe(ErrorType.Validation);
+            error.Message.ShouldBe("Order status '99' is invalid.");
+            error.Metadata[Error.FieldMetadataKey].ShouldBe("OrderStatus");
+        });
+    }
+
+    private static void WithProbe(string enumeration, string source, Action<Type> verify)
+    {
+        var domain = Emit(Compilation("Shop.Domain", $$"""
+            using PANiXiDA.Core.Domain.Enumerations;
+            namespace Shop.Domain;
+            {{enumeration}}
+            """, []));
+        var (result, application) = Generate([MetadataReference.CreateFromImage(domain)], source: source);
+        result.Diagnostics.ShouldBeEmpty();
         var context = new AssemblyLoadContext(null, isCollectible: true);
         try
         {
             context.LoadFromStream(new MemoryStream(domain));
             var probe = context.LoadFromStream(new MemoryStream(Emit(application))).GetType("Probe")!;
 
-            result.Diagnostics.ShouldBeEmpty();
-            probe.GetMethod("RoundTrip")!.CreateDelegate<Func<bool>>()().ShouldBeTrue();
-            Should.Throw<InvalidOperationException>(probe.GetMethod("UnknownId")!.CreateDelegate<Action>());
-            Should.Throw<InvalidOperationException>(probe.GetMethod("UndeclaredValue")!.CreateDelegate<Action>());
-            Should.Throw<ArgumentNullException>(probe.GetMethod("NullValue")!.CreateDelegate<Action>());
+            verify(probe);
         }
         finally
         {
@@ -130,6 +178,7 @@ public sealed class EnumerationGeneratorTests
                 public static readonly Status Zero = new(0, nameof(Zero));
                 public static readonly Status Negative = new(-55, nameof(Negative));
                 public static Status FromId(int id) => throw new System.NotSupportedException();
+                public static bool TryFromId(int id, out Status? item) => throw new System.NotSupportedException();
             }
             """);
 
@@ -292,6 +341,7 @@ public sealed class EnumerationGeneratorTests
                 {
                     public static readonly @enum @class = new();
                     public static @enum FromId(int id) => @class;
+                    public static bool TryFromId(int id, out @enum? item) => (item = @class).Id == id;
                 }
             }
             """);
