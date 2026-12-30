@@ -75,6 +75,9 @@ internal static class ApplicationRules
     private const string AggregateFilterTitle = "Declare a common filter and validator for the aggregate";
     private const string AggregateFilterMessage = "Aggregate '{0}': {1}";
 
+    private const string FeatureVisibilityTitle = "Expose Application feature classes";
+    private const string FeatureVisibilityMessage = "Application feature class '{0}' must be public and visible from outside the assembly";
+
     private const string GeneratedCodeValue = "true";
 
     internal static ImmutableDictionary<string, string?> GeneratedProperties { get; } =
@@ -128,12 +131,15 @@ internal static class ApplicationRules
     internal static readonly DiagnosticDescriptor InjectedWriteRepositoryName = Create(
         ApplicationDiagnosticIds.InjectedWriteRepositoryName, InjectedWriteRepositoryNameTitle, RepositoryParameterNameMessage);
 
+    internal static readonly DiagnosticDescriptor FeatureVisibility = Create(
+        ApplicationDiagnosticIds.FeatureVisibility, FeatureVisibilityTitle, FeatureVisibilityMessage);
+
     internal static ImmutableArray<DiagnosticDescriptor> All { get; } =
     [
         ValidatorVisibility, SealHandler, RoleSuffix, ReadModelMarker, RecordShape, RepositoryIdentifier, RepositoryInput,
         RepositoryResult, QueryResult, FeatureLayout, UseCaseParts, Abstractions, RepositoryLocation, RepositoryName,
         InjectedRepositoryName, HandlerValidator, RecordKeyword, SealValidator, OpenRequestValidator, AggregateFilter,
-        InjectedWriteRepositoryName
+        InjectedWriteRepositoryName, FeatureVisibility
     ];
 
     private static DiagnosticDescriptor Create(string id, string title, string message)
