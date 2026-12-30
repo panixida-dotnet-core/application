@@ -151,7 +151,7 @@ internal sealed partial class PageState
         var optional = false;
         foreach (var entry in contents.OfType<Entry>())
         {
-            var identity = PageCalls.DistinctKey(entry.Call, key.ConstantValue.Value, this);
+            var identity = PageCalls.DistinctKey(entry.Call, key.ConstantValue.Value, this) ?? entry.Call;
             if (entry.Key is null || Equals(identity, entry.Key))
             {
                 if (tuples.Get(contents, entry.Position) is not { } value)

@@ -41,7 +41,7 @@ internal sealed partial class PageCalls
             }
             else
             {
-                var comparison = CompareKeys(call, state, comparer, candidate, key);
+                var comparison = CompareKeys(call, state, comparer, candidate, key, mayBeEmpty);
                 var better = IsBetter(comparison, minimum);
                 (selected, key) = ChooseExtremum((selected.Value, key), (value, candidate), better, state.MaySkip, mayBeEmpty || comparison is null);
             }
@@ -94,12 +94,18 @@ internal sealed partial class PageCalls
         return (projected, state.Element(step.Cursor));
     }
 
-    private int? CompareKeys(IInvocationOperation call, PageState state, IOperation? comparer, Element candidate, Element key)
+    private int? CompareKeys(IInvocationOperation call, PageState state, IOperation? comparer, Element candidate, Element key, bool mayBeEmpty)
     {
         if (comparer is not null)
         {
+            var skipped = mayBeEmpty ? state.Copy() : null;
             var callback = PageDelegates.Callback(state.Element(comparer), comparer);
             var expression = Callback(callback, call, state, Restore(state, candidate), key);
+            if (skipped is not null)
+            {
+                state.Merge(skipped);
+            }
+
             return expression?.ConstantValue.Value as int?;
         }
 

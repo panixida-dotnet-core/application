@@ -140,6 +140,11 @@ internal sealed partial class PageState
 
     private Origins? ReadIndex(IPropertyReferenceOperation indexer, Origins? source)
     {
+        if (indexer.Property.ContainingType.MetadataName == typeof(ILookup<,>).Name)
+        {
+            return DictionaryValue(source, indexer.Arguments[0].Value, Allocate(indexer, []));
+        }
+
         var contents = ArrayContents(source);
         if (contents.OfType<Entry>().Any())
         {

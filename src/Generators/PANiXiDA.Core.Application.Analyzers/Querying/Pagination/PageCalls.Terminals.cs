@@ -51,6 +51,12 @@ internal sealed partial class PageCalls
             return state;
         }
 
+        if (call.TargetMethod.Name == nameof(Enumerable.ToLookup))
+        {
+            LookupResult(steps, state);
+            return state;
+        }
+
         if (call.TargetMethod.Name == PageIteration.ToHashSet)
         {
             MaterializeSet(steps, state);
@@ -168,14 +174,6 @@ internal sealed partial class PageCalls
         }
 
         var matched = step.Predicate is null ? true : Matches(step.Predicate, step.Cursor, state, item);
-        if (step.Cursor.TargetMethod.Name == nameof(Enumerable.ToLookup))
-        {
-            foreach (var selector in state.Selectors(step.Cursor).Skip(1).ToArray())
-            {
-                Callback(selector, step.Cursor, state, item);
-            }
-        }
-
         return step.Cursor.TargetMethod.Name is nameof(Enumerable.All) or nameof(List<>.TrueForAll) ? !matched : matched;
     }
 

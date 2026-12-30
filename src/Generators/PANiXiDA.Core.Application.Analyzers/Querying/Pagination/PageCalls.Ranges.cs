@@ -44,14 +44,10 @@ internal sealed partial class PageCalls
                 after--;
             }
 
-            var last = items.Length - index - 1;
-            var included = start.FromEnd ? after < start.Offset : index >= start.Offset;
-            included &= end.FromEnd ? last >= end.Offset : before < end.Offset;
-            if (included)
+            var included = Membership(start, end, (before, index), (after, items.Length - index - 1));
+            if (included != false)
             {
-                var uncertain = start.FromEnd ? last >= start.Offset : before < start.Offset;
-                uncertain |= end.FromEnd ? after < end.Offset : index >= end.Offset;
-                foreach (var current in Replay(state, element, optional || uncertain))
+                foreach (var current in Replay(state, element, optional || included is null))
                 {
                     yield return current;
                 }
@@ -62,6 +58,21 @@ internal sealed partial class PageCalls
                 before++;
             }
         }
+    }
+
+    private static bool? Membership((int Offset, bool FromEnd) start, (int Offset, bool FromEnd) end,
+        (int Minimum, int Maximum) before, (int Minimum, int Maximum) after)
+    {
+        var included = start.FromEnd ? after.Minimum < start.Offset : before.Maximum >= start.Offset;
+        included &= end.FromEnd ? after.Maximum >= end.Offset : before.Minimum < end.Offset;
+        if (!included)
+        {
+            return false;
+        }
+
+        var uncertain = start.FromEnd ? after.Maximum >= start.Offset : before.Minimum < start.Offset;
+        uncertain |= end.FromEnd ? after.Minimum < end.Offset : before.Maximum >= end.Offset;
+        return uncertain ? null : true;
     }
 
     private static (int? Offset, bool FromEnd) Boundary(IOperation? operand, int fallback)

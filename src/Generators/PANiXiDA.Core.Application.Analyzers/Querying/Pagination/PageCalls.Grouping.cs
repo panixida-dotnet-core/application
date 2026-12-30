@@ -9,6 +9,25 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageCalls
 {
+    private void LookupResult(PageIteration[] steps, PageState state)
+    {
+        var step = steps[0];
+        var call = step.Cursor;
+        var groups = CollectGroups((call, step.Predicate, null, null), state, Compose(steps, state));
+        var entries = new List<(Origins? Value, bool Optional)>();
+        var keys = new List<object>();
+        foreach (var (key, values, optional) in groups)
+        {
+            var index = entries.Count;
+            var group = state.Group(call, index, key.Value, values);
+            var identity = key.Item?.ConstantValue is { HasValue: true } literal ? DistinctKey(call, literal.Value, state) ?? call : null;
+            keys.Add((call, index, identity, optional));
+            entries.Add((group, optional));
+        }
+
+        state.StoreDictionary(call, entries, keys);
+    }
+
     private IEnumerable<Element> GroupBy(Stage stage, PageState state, IEnumerable<Element> source)
     {
         var call = stage.Call;

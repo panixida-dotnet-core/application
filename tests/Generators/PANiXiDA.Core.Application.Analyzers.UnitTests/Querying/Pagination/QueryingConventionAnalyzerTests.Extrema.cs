@@ -122,4 +122,31 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Comparers can be skipped when an optional prefix contributes no element")]
+    [InlineData("prefix.Concat(new[] { 2 }).Min(comparer)", 1)]
+    [InlineData("prefix.Append(2).Max(comparer)", 1)]
+    [InlineData("prefix.Append(2).MinBy(x => x, comparer)", 1)]
+    [InlineData("prefix.Append(2).MaxBy(x => x, comparer)", 1)]
+    [InlineData("prefix.Append(2).Append(3).Max(comparer)", 0)]
+    [InlineData("new[] { 1, 2 }.Min(comparer)", 0)]
+    public async Task Analyze_WhenReducingOptionalExtrema_MergesSkippedComparisonEffects(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var input = sortingParameters;
+                    sortingParameters = SortingParameters.None;
+                    var prefix = new[] { 1 }.Where(x => flag);
+                    var comparer = System.Collections.Generic.Comparer<int>.Create((a,b) => { sortingParameters = input; return 0; });
+                    _ = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
