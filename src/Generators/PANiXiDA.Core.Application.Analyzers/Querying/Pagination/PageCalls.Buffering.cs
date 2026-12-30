@@ -140,21 +140,24 @@ internal sealed partial class PageCalls
         }
     }
 
-    private static bool Duplicate(IInvocationOperation call, IOperation? item, Positions counts, PageState state)
+    private static bool? Duplicate(IInvocationOperation call, IOperation? item, Positions counts, PageState state)
     {
-        if (item is not { ConstantValue.HasValue: true })
+        var key = item is { ConstantValue.HasValue: true } ? StorageKey(call, item.ConstantValue.Value) : null;
+        if (key is null)
         {
-            return false;
+            var seen = counts.Keys.Any(entry => entry.Call == call);
+            counts[(call, UnknownKey)] = 1;
+            return seen ? null : false;
         }
 
-        var key = (call, DistinctKey(call, item.ConstantValue.Value, state));
-        if (counts.TryGetValue(key, out var present) && present > 0)
+        var previous = counts.TryGetValue((call, key), out var present);
+        if (present > 0)
         {
             return true;
         }
 
-        counts[key] = state.MaySkip ? 0 : 1;
-        return false;
+        counts[(call, key)] = state.MaySkip ? 0 : 1;
+        return previous || counts.ContainsKey((call, UnknownKey)) ? null : false;
     }
 
     internal static object? DistinctKey(IInvocationOperation call, object? value, PageState state)
@@ -167,6 +170,12 @@ internal sealed partial class PageCalls
 
         state.MaySkip = true;
         return value;
+    }
+
+    internal static object? StorageKey(IInvocationOperation call, object? value)
+    {
+        var key = ComparisonKey(call, value);
+        return key == UnknownKey ? null : key ?? call;
     }
 
     private static object? ComparisonKey(IInvocationOperation call, object? value)
@@ -288,20 +297,19 @@ internal sealed partial class PageCalls
         exhausted = false;
         foreach (var (call, predicate, count, _) in stages)
         {
+            bool? result;
             if (call.TargetMethod.Name is nameof(Enumerable.Distinct) or PageIteration.DistinctBy)
             {
                 var key = predicate is null ? item : SelectorKey(predicate, Callback(predicate, call, state, item), item);
-                if (Duplicate(call, key, counts, state))
-                {
-                    return false;
-                }
-
-                continue;
+                result = !Duplicate(call, key, counts, state);
+            }
+            else
+            {
+                result = call.TargetMethod.Name == nameof(Enumerable.OfType)
+                    ? state.MatchesType(item, call.TargetMethod.TypeArguments[0])
+                    : ApplyFilter(predicate, call, count, state, ref item, counts, ref exhausted);
             }
 
-            var result = call.TargetMethod.Name == nameof(Enumerable.OfType)
-                ? state.MatchesType(item, call.TargetMethod.TypeArguments[0])
-                : ApplyFilter(predicate, call, count, state, ref item, counts, ref exhausted);
             if (result == false)
             {
                 exhausted |= call.TargetMethod.Name == nameof(Enumerable.TakeWhile);

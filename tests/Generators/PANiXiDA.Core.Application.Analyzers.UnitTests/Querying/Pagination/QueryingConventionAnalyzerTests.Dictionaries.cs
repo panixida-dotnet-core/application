@@ -95,4 +95,29 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Unknown comparers keep both a possible match and fallback")]
+    [InlineData("sortingParameters = stored.GetValueOrDefault(\"a\", input);", 1)]
+    [InlineData("sortingParameters = new[] { input }.ToDictionary(_ => \"A\", comparer).GetValueOrDefault(\"a\", input);", 0)]
+    [InlineData("sortingParameters = new[] { input }.ToDictionary(_ => \"A\", comparer).GetValueOrDefault(\"a\", other);", 1)]
+    [InlineData("sortingParameters = new[] { other }.ToDictionary(_ => \"A\", StringComparer.Ordinal).GetValueOrDefault(\"a\", input);", 0)]
+    [InlineData("sortingParameters = new[] { other }.ToDictionary(_ => \"A\", StringComparer.OrdinalIgnoreCase).GetValueOrDefault(\"a\", input);", 1)]
+    public async Task Analyze_WhenReadingWithAnExternalComparer_ConsidersPossibleMatches(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync("using System.Collections.Generic;\n" + PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, System.Collections.Generic.IEqualityComparer<string> comparer)
+                {
+                    var input = sortingParameters;
+                    var other = SortingParameters.None;
+                    var stored = new[] { other }.ToDictionary(_ => "A", comparer);
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

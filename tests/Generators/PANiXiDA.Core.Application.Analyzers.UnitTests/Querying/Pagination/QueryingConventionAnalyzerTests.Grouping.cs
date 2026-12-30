@@ -200,4 +200,32 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Unresolved keys may coincide with a previous group")]
+    [InlineData("sortingParameters = values.GroupBy(selector).First().Last();", 1)]
+    [InlineData("sortingParameters = values.GroupBy(selector).First().First();", 0)]
+    [InlineData("sortingParameters = values.GroupBy(selector, x => x).First().Last();", 1)]
+    [InlineData("sortingParameters = values.ToLookup(selector).First().Last();", 1)]
+    [InlineData("sortingParameters = values.GroupBy(x => key).First().Last();", 1)]
+    [InlineData("sortingParameters = new[] { input, input }.GroupBy(selector).First().Last();", 0)]
+    [InlineData("sortingParameters = values.GroupBy(x => 1, comparer).First().Last();", 1)]
+    [InlineData("sortingParameters = values.GroupBy(x => 1, comparer).First().First();", 0)]
+    public async Task Analyze_WhenGroupingUnknownKeys_KeepsPossibleSharedMembership(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int key, Func<SortingParameters, int> selector, System.Collections.Generic.IEqualityComparer<int> comparer)
+                {
+                    var input = sortingParameters;
+                    var other = SortingParameters.None;
+                    var values = new[] { input, other };
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

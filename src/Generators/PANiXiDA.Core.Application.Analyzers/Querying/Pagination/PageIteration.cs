@@ -33,6 +33,8 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     (int Block, int Offset) position, PageConsumption consumption, (int Order, bool ShortCircuit, object? Predicate)? terminal = null, object? pipeline = null)
 {
     internal const int Buffered = -1;
+    internal const string SkipLast = "SkipLast";
+    internal const string TakeLast = "TakeLast";
     internal const string ToHashSet = "ToHashSet";
     internal const string MinBy = "MinBy";
     internal const string MaxBy = "MaxBy";
@@ -42,7 +44,7 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
 
     private static readonly HashSet<string> BufferedOperators =
     [
-        nameof(Enumerable.Reverse), nameof(Enumerable.OrderBy), nameof(Enumerable.OrderByDescending),
+        SkipLast, TakeLast, nameof(Enumerable.Reverse), nameof(Enumerable.OrderBy), nameof(Enumerable.OrderByDescending),
         OrderAscending, OrderDescending, nameof(Enumerable.GroupBy), nameof(Enumerable.Zip), nameof(Enumerable.Join), nameof(Enumerable.GroupJoin)
     ];
 

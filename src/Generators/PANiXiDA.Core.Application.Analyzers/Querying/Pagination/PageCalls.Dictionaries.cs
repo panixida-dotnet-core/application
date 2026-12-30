@@ -37,7 +37,7 @@ internal sealed partial class PageCalls
                 key = SelectorKey(selectors[0], Callback(selectors[0], call, state, item), item);
             }
 
-            var identity = key?.ConstantValue is { HasValue: true } literal ? DistinctKey(call, literal.Value, state) : null;
+            var identity = key?.ConstantValue is { HasValue: true } literal ? StorageKey(call, literal.Value) : null;
             keys.Add((call, entries.Count, identity, state.MaySkip));
             if (selectors.Length > 1)
             {

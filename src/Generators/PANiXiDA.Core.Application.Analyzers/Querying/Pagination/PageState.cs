@@ -147,6 +147,10 @@ internal sealed partial class PageState
                 when CreateCursor(cursor):
                 RecordException(this);
                 break;
+            case IInvocationOperation scheduled when contracts.IsTaskRun(scheduled.TargetMethod):
+                Schedule(scheduled);
+                RecordException(this);
+                break;
             case IInvocationOperation batch when contracts.IsWhenAll(batch.TargetMethod):
                 ConsumeBatch(batch, calls);
                 RecordException(this);

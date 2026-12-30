@@ -7,6 +7,50 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageCalls
 {
+    private static IEnumerable<Element> Tail(IInvocationOperation call, IEnumerable<Element> source, PageState state)
+    {
+        var take = call.TargetMethod.Name == PageIteration.TakeLast;
+        if (call.Arguments.First(argument => argument.Parameter!.Ordinal == 1).Value.ConstantValue.Value is not int count)
+        {
+            return source.SelectMany(element => Replay(state, element, true));
+        }
+
+        if (count <= 0)
+        {
+            return take ? [] : source;
+        }
+
+        if (!take)
+        {
+            return SkipTail(source, state, count);
+        }
+
+        var items = source.Select(element => (Element: element, Optional: state.MaySkip)).ToArray();
+        return SliceBuffered(items, state, (count, true), (int.MaxValue, false));
+    }
+
+    private static IEnumerable<Element> SkipTail(IEnumerable<Element> source, PageState state, int count)
+    {
+        var items = new Queue<(Element Item, bool Optional)>();
+        var required = 0;
+        foreach (var element in source)
+        {
+            items.Enqueue((element, state.MaySkip));
+            required += state.MaySkip ? 0 : 1;
+            if (items.Count <= count)
+            {
+                continue;
+            }
+
+            var (item, optional) = items.Dequeue();
+            required -= optional ? 0 : 1;
+            foreach (var current in Replay(state, item, optional || required < count))
+            {
+                yield return current;
+            }
+        }
+    }
+
     private static IEnumerable<Element> Slice(IInvocationOperation call, IEnumerable<Element> source, PageState state)
     {
         var range = call.Arguments.First(argument => argument.Parameter!.Name == "range").Value as IRangeOperation;

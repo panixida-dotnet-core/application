@@ -73,9 +73,9 @@ internal sealed partial class PageState
         return [.. Allocations(source).Where(site => site.Site is IInvocationOperation { TargetMethod.Name: nameof(Enumerable.ToDictionary) })];
     }
 
-    private object? Identity(IInvocationOperation call, IOperation key)
+    private static object? Identity(IInvocationOperation call, IOperation key)
     {
-        return key.ConstantValue.HasValue ? PageCalls.DistinctKey(call, key.ConstantValue.Value, this) : null;
+        return key.ConstantValue.HasValue ? PageCalls.StorageKey(call, key.ConstantValue.Value) : null;
     }
 
     private bool UpdateDictionary(IPropertyReferenceOperation indexer, Origins? source, Origins? value)
@@ -151,7 +151,7 @@ internal sealed partial class PageState
         var optional = false;
         foreach (var entry in contents.OfType<Entry>())
         {
-            var identity = PageCalls.DistinctKey(entry.Call, key.ConstantValue.Value, this) ?? entry.Call;
+            var identity = PageCalls.StorageKey(entry.Call, key.ConstantValue.Value);
             if (entry.Key is null || Equals(identity, entry.Key))
             {
                 if (tuples.Get(contents, entry.Position) is not { } value)

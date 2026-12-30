@@ -560,4 +560,35 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Awaiting scheduled work applies captured writes once before forwarding")]
+    [InlineData("await Task.Run(() => { sortingParameters = SortingParameters.None; });", 1)]
+    [InlineData("await Task.Run(() => sortingParameters = SortingParameters.None).ConfigureAwait(false);", 1)]
+    [InlineData("var work = Task.Run(() => { sortingParameters = SortingParameters.None; }); await work;", 1)]
+    [InlineData("var work = Task.Run(() => { sortingParameters = SortingParameters.None; }); await work; sortingParameters = input; await work;", 0)]
+    [InlineData("sortingParameters = SortingParameters.None; await Task.Run(() => { sortingParameters = input; });", 0)]
+    [InlineData("await Task.Run(async () => { await Task.Yield(); sortingParameters = SortingParameters.None; });", 1)]
+    [InlineData("await Task.Run(() => { }, System.Threading.CancellationToken.None);", 0)]
+    [InlineData("void Change() => sortingParameters = SortingParameters.None; await Task.Run(Change);", 1)]
+    [InlineData("sortingParameters = await Task.Run(() => input);", 0)]
+    [InlineData("sortingParameters = await Task.Run(() => SortingParameters.None);", 1)]
+    [InlineData("await Task.WhenAll(Task.Run(() => { sortingParameters = SortingParameters.None; }));", 1)]
+    [InlineData("await Task.Run(callback);", 0)]
+    [InlineData("Action replace = () => sortingParameters = SortingParameters.None; await Task.Run(replace);", 1)]
+    public async Task Analyze_WhenAwaitingTaskRun_AppliesCapturedWrites(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public async Task<PageQuery> Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, Action callback)
+                {
+                    var input = sortingParameters;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

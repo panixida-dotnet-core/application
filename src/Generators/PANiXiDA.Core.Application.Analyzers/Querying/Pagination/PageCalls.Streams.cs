@@ -161,6 +161,11 @@ internal sealed partial class PageCalls
             return GroupBy(stage, state, source);
         }
 
+        if (stage.Call.TargetMethod.Name is PageIteration.SkipLast or PageIteration.TakeLast)
+        {
+            return Tail(stage.Call, source, state);
+        }
+
         if (PageIteration.Slices(stage.Call))
         {
             return Slice(stage.Call, source, state);

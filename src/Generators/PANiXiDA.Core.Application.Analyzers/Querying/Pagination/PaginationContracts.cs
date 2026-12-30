@@ -43,6 +43,11 @@ internal sealed class PaginationContracts(IAssemblySymbol application, Compilati
         return method.Name == "Success" && IsResult(method.ReturnType) && ApplicationSymbolFacts.Same(method.ContainingType, _result!.BaseType);
     }
 
+    internal bool IsTaskRun(IMethodSymbol method)
+    {
+        return method.Name == nameof(Task.Run) && ApplicationSymbolFacts.Same(method.ContainingType, _taskFactory);
+    }
+
     internal bool IsCompletedTask(IPropertySymbol property)
     {
         return property.Name == nameof(Task.CompletedTask) && IsTaskFactory(property.ContainingType);

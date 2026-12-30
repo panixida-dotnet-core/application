@@ -191,4 +191,32 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "An unresolved distinct key can suppress a downstream callback")]
+    [InlineData("values.DistinctBy(_ => key)", 1)]
+    [InlineData("values.DistinctBy(selector)", 1)]
+    [InlineData("values.DistinctBy(x => x)", 0)]
+    [InlineData("values.Distinct(comparer)", 1)]
+    [InlineData("values.Distinct()", 0)]
+    [InlineData("new[] { key, 1 }.Distinct()", 1)]
+    [InlineData("new[] { 1, key }.Distinct()", 1)]
+    [InlineData("values.Where(_ => flag).Concat(values).Distinct()", 1)]
+    public async Task Analyze_WhenDeduplicatingDynamicKeys_PreservesSkippedWrites(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int key, bool flag, Func<int, int> selector, System.Collections.Generic.IEqualityComparer<int> comparer)
+                {
+                    var input = sortingParameters;
+                    sortingParameters = SortingParameters.None;
+                    var values = new[] { 0, 1 };
+                    _ = {{statement}}.Skip(1).Select(x => { sortingParameters = input; return x; }).ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

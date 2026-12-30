@@ -62,6 +62,20 @@ internal sealed partial class PageState
         };
     }
 
+    private void Schedule(IInvocationOperation call)
+    {
+        var callback = call.Arguments.First(argument => argument.Parameter!.Ordinal == 0).Value;
+        var work = Origins.Empty;
+        foreach (var (method, _, _) in PageDelegates.Targets(Origin(callback)).SelectMany(targets => targets))
+        {
+            object context = (allocationContext, method);
+            SaveFrame(method, (call, context), 0, 0);
+            work = work.Add(new PendingCall(method, call, context));
+        }
+
+        results[call] = work.IsEmpty ? null : work;
+    }
+
     private void ConsumeBatch(IInvocationOperation call, PageCalls calls)
     {
         var steps = Iterators(call.Arguments[0].Value).OrderBy(source => source.Order)

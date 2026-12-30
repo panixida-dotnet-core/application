@@ -20,7 +20,7 @@ internal sealed partial class PageCalls
         {
             var index = entries.Count;
             var group = state.Group(call, index, key.Value, values);
-            var identity = key.Item?.ConstantValue is { HasValue: true } literal ? DistinctKey(call, literal.Value, state) ?? call : null;
+            var identity = key.Item?.ConstantValue is { HasValue: true } literal ? StorageKey(call, literal.Value) : null;
             keys.Add((call, index, identity, optional));
             entries.Add((group, optional));
         }
@@ -56,6 +56,7 @@ internal sealed partial class PageCalls
     {
         var groups = new List<(Element Key, List<(Origins? Value, bool Optional)> Values, bool Optional)>();
         var indices = new Dictionary<object, int>();
+        var unresolved = new HashSet<int>();
         var call = stage.Call;
         var selector = GroupSelector(call, state, "elementSelector");
         var writes = state.WatchGroupingKeys();
@@ -64,8 +65,14 @@ internal sealed partial class PageCalls
             var item = Restore(state, element);
             var expression = Callback(stage.Predicate!, call, state, item);
             var key = SelectorKey(stage.Predicate!, expression, item);
-            var identity = GroupIdentity(key, call, state, writes);
-            var optional = state.MaySkip || identity is null && groups.Count > 0;
+            var identity = GroupIdentity(key, call, writes);
+            var matches = identity is null ? Enumerable.Range(0, groups.Count) : unresolved.ToArray();
+            if (identity is null)
+            {
+                unresolved.Add(groups.Count);
+            }
+
+            var optional = state.MaySkip || matches.Any();
             identity ??= new object();
             if (!indices.TryGetValue(identity, out var index))
             {
@@ -83,17 +90,23 @@ internal sealed partial class PageCalls
                 Callback(selector, call, state, Restore(state, element));
             }
 
-            groups[index].Values.Add((selector is null ? element.Value : state.Element(call), state.MaySkip));
+            var value = selector is null ? element.Value : state.Element(call);
+            foreach (var candidate in matches)
+            {
+                groups[candidate].Values.Add((value, true));
+            }
+
+            groups[index].Values.Add((value, state.MaySkip));
         }
 
         return groups;
     }
 
-    private static object? GroupIdentity(IOperation? key, IInvocationOperation call, PageState state, HashSet<ISymbol> writes)
+    private static object? GroupIdentity(IOperation? key, IInvocationOperation call, HashSet<ISymbol> writes)
     {
         if (key?.ConstantValue is { HasValue: true } literal)
         {
-            return DistinctKey(call, literal.Value, state) ?? call;
+            return StorageKey(call, literal.Value);
         }
 
         return key switch
