@@ -27,7 +27,7 @@ public sealed class CommandValidationConventionAnalyzer : DiagnosticAnalyzer
 
     private static readonly ImmutableHashSet<string> DirectConstraints = ImmutableHashSet.Create(StringComparer.Ordinal,
         "CreditCard", "Custom", "CustomAsync", "EmailAddress", "Equal", "ExclusiveBetween", "GreaterThan", "GreaterThanOrEqualTo",
-        "InclusiveBetween", "IsEnumName", "IsInEnum", "Length", "LessThan", "LessThanOrEqualTo", "Matches", "MaximumLength",
+        "InclusiveBetween", "IsEnumName", "Length", "LessThan", "LessThanOrEqualTo", "Matches", "MaximumLength",
         "MinimumLength", "Must", "MustAsync", "NotEqual", "PrecisionScale", "ScalePrecision");
 
     /// <inheritdoc />

@@ -408,11 +408,15 @@ using Shop.Application.Enumerations;
 public sealed record OrderResponse(OrderStatus Status);
 ```
 
-Declare values as public static readonly fields of the enumeration type with matching
-names, such as `Draft = new(1, nameof(Draft))`. The generator copies available domain
-labels and ranks to `[Display(Name = ..., Order = ...)]`. Use `GetOrder()` to distinguish
-an absent rank from zero. Generated ordinals start at 1 and can change when members
-are added. Use the domain enumeration for stable IDs.
+Declare public static readonly fields with unique constant `int id` arguments, such as
+`Draft = new(42, nameof(Draft))`. Build Domain with `PANiXiDA.Core.Domain` 5.0.14 or
+later. The generated `OrderStatus.Draft` has value `42`. Missing or ambiguous IDs
+produce `PAPPLICATION106`. Labels and ranks are copied to `[Display(Name = ..., Order = ...)]`.
+
+In Application, validate with `RuleFor(x => x.Status).IsInEnum()`. Use
+`command.Status.ToDomain()` to get the declared domain instance and
+`order.Status.ToEnum()` to map it back. For optional values use `?.ToDomain()`
+or `?.ToEnum()`. Both methods throw `InvalidOperationException` for undeclared IDs.
 
 JSON uses member names and the standard `JsonStringEnumConverter<TEnum>` with
 integer values disabled. It accepts case-insensitive names and comma-separated

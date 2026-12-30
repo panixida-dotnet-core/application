@@ -23,6 +23,11 @@ internal static class EnumerationGenerator
         "Enumeration '{0}' contains an invalid or ambiguous enum member name '{1}'",
         ApplicationConventions.DiagnosticCategory, DiagnosticSeverity.Error, true);
 
+    private static readonly DiagnosticDescriptor InvalidId = new(
+        "PAPPLICATION106", "Domain enumeration member ID is missing or ambiguous",
+        "Member '{0}.{1}' requires a unique constant ID. Rebuild the domain with PANiXiDA.Core.Domain 5.0.14 or later.",
+        ApplicationConventions.DiagnosticCategory, DiagnosticSeverity.Error, true);
+
     internal static Compilation Generate(SourceProductionContext context, Compilation compilation, string? rootNamespace,
         CSharpParseOptions options)
     {
@@ -44,7 +49,9 @@ internal static class EnumerationGenerator
             .Select(type => (Type: type, Values: GetValues(type)))
             .Where(item => item.Values.Length > 0)
             .OrderBy(item => item.Type.ToDisplayString(), StringComparer.Ordinal)
-            .GroupBy(item => item.Type.Name, StringComparer.OrdinalIgnoreCase);
+            .GroupBy(item => item.Type.Name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var enumNames = new HashSet<string>(types.Select(group => group.Key), StringComparer.OrdinalIgnoreCase);
 
         List<SyntaxTree> trees = [];
         foreach (var group in types)
@@ -59,7 +66,13 @@ internal static class EnumerationGenerator
             }
 
             var (type, values) = group.Single();
-            if (GenerateEnum(context, target, type, values, valueAttribute) is { } source)
+            var extensions = type.Name + "Extensions";
+            while (enumNames.Contains(extensions) || compilation.Assembly.GetTypeByMetadataName(target + "." + extensions) is not null)
+            {
+                extensions += "_";
+            }
+
+            if (GenerateEnum(context, target, type, values, valueAttribute, extensions) is { } source)
             {
                 context.AddSource(type.Name + ".g.cs", source);
                 trees.Add(CSharpSyntaxTree.ParseText(source, options, cancellationToken: context.CancellationToken));
@@ -90,9 +103,10 @@ internal static class EnumerationGenerator
         ];
     }
 
-    private static Dictionary<string, string> GetDisplayAttributes(INamedTypeSymbol type, INamedTypeSymbol? valueAttribute)
+    private static Dictionary<string, (int? Id, string Display)> GetMetadata(
+        INamedTypeSymbol type, INamedTypeSymbol? valueAttribute)
     {
-        var attributes = new Dictionary<string, string>(StringComparer.Ordinal);
+        var attributes = new Dictionary<string, (int? Id, string Display)>(StringComparer.Ordinal);
         foreach (var attribute in type.GetAttributes())
         {
             if (!ApplicationSymbolFacts.Same(attribute.AttributeClass, valueAttribute))
@@ -117,19 +131,19 @@ internal static class EnumerationGenerator
                 properties.Add("Order = " + rank.ToString(CultureInfo.InvariantCulture));
             }
 
-            if (properties.Count > 0)
-            {
-                attributes[memberName] = string.Join(ApplicationConventions.CommaSeparator, properties);
-            }
+            var id = attribute.NamedArguments.FirstOrDefault(pair => pair.Key == "Id").Value.Value as int?;
+            attributes[memberName] = (attributes.ContainsKey(memberName) ? null : id,
+                string.Join(ApplicationConventions.CommaSeparator, properties));
         }
 
         return attributes;
     }
 
     private static string? GenerateEnum(SourceProductionContext context, string target, INamedTypeSymbol type,
-        string[] values, INamedTypeSymbol? valueAttribute)
+        string[] values, INamedTypeSymbol? valueAttribute, string extensions)
     {
-        var displayAttributes = GetDisplayAttributes(type, valueAttribute);
+        var metadata = GetMetadata(type, valueAttribute);
+        var ids = new HashSet<int>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var members = new StringBuilder();
         foreach (var value in values)
@@ -140,27 +154,55 @@ internal static class EnumerationGenerator
                 return null;
             }
 
-            members.Append("    /// <summary>").Append(value).AppendLine(".</summary>");
-            if (displayAttributes.TryGetValue(value, out var properties))
+            if (!metadata.TryGetValue(value, out var member) || member.Id is not int id || !ids.Add(id))
             {
-                members.Append("    [global::System.ComponentModel.DataAnnotations.DisplayAttribute(")
-                    .Append(properties).AppendLine(")]");
+                context.ReportDiagnostic(Diagnostic.Create(InvalidId, Location.None, type.ToDisplayString(), value));
+                return null;
             }
 
-            members.Append("    ").Append(Identifier(value)).AppendLine(names.Count == 1 ? " = 1," : ",");
+            members.Append("    /// <summary>").Append(value).AppendLine(".</summary>");
+            if (member.Display.Length > 0)
+            {
+                members.Append("    [global::System.ComponentModel.DataAnnotations.DisplayAttribute(")
+                    .Append(member.Display).AppendLine(")]");
+            }
+
+            members.Append("    ").Append(Identifier(value)).Append(" = ")
+                .Append(id.ToString(CultureInfo.InvariantCulture)).AppendLine(",");
         }
 
         var name = Identifier(type.Name);
+        var domain = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         return $$"""
             // <auto-generated/>
             #nullable enable
             namespace {{string.Join(".", target.Split('.').Select(Identifier))}};
 
-            /// <summary>Names of the domain enumeration {{type.Name}}.</summary>
+            /// <summary>Names and IDs of the domain enumeration {{type.Name}}.</summary>
             [global::System.Text.Json.Serialization.JsonConverter(typeof(global::PANiXiDA.Core.Application.Enumerations.EnumerationJsonConverter<{{name}}>))]
             public enum {{name}}
             {
             {{members.ToString().TrimEnd()}}
+            }
+
+            /// <summary>Converts between {{type.Name}} and its domain enumeration.</summary>
+            public static class {{extensions}}
+            {
+                /// <summary>Gets the declared domain value for this ID.</summary>
+                /// <exception cref="global::System.InvalidOperationException">The ID is not declared.</exception>
+                public static {{domain}} ToDomain(this {{name}} value) => {{domain}}.FromId((int)value);
+
+                /// <summary>Gets the application enum with the same ID.</summary>
+                /// <exception cref="global::System.ArgumentNullException">The domain value is null.</exception>
+                /// <exception cref="global::System.InvalidOperationException">The ID is not declared.</exception>
+                public static {{name}} ToEnum(this {{domain}} value)
+                {
+                    global::System.ArgumentNullException.ThrowIfNull(value);
+                    var result = ({{name}})value.Id;
+                    return global::System.Enum.IsDefined(result)
+                        ? result
+                        : throw new global::System.InvalidOperationException($"'{value.Id}' is not a valid id in {{type.Name}}");
+                }
             }
             """;
     }

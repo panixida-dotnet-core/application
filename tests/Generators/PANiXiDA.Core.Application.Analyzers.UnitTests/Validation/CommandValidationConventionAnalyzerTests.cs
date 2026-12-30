@@ -16,7 +16,7 @@ public sealed class CommandValidationConventionAnalyzerTests
         using FluentValidation;
 
         public enum Kind { First }
-        public sealed record Sample(string Text, decimal Amount, int Count, Kind Kind);
+        public sealed record Sample(string Text, decimal Amount, int Count, Kind Kind, Kind? OptionalKind);
         public sealed class SampleCommandValidator : AbstractValidator<Sample>
         {
             public SampleCommandValidator()
@@ -28,6 +28,7 @@ public sealed class CommandValidationConventionAnalyzerTests
                     .LessThan(5).LessThanOrEqualTo(5).InclusiveBetween(0, 5).ExclusiveBetween(0, 5);
                 RuleFor(x => x.Amount).PrecisionScale(10, 2, true);
                 RuleFor(x => x.Kind).IsInEnum();
+                RuleFor(x => x.OptionalKind).IsInEnum();
                 RuleFor(x => x.Text).Custom((_, _) => {});
                 DefaultValidatorExtensions.CustomAsync(RuleFor(x => x.Text), (_, _, _) => Task.CompletedTask);
             }
@@ -50,7 +51,7 @@ public sealed class CommandValidationConventionAnalyzerTests
         diagnostics.ShouldAllBe(item => item.Id == DiagnosticId && item.Severity == DiagnosticSeverity.Warning);
         diagnostics.Select(item => item.GetMessage().Split('\'')[1]).Order(StringComparer.Ordinal).ShouldBe(
             ["CreditCard", "Custom", "CustomAsync", "EmailAddress", "Equal", "ExclusiveBetween", "GreaterThan",
-                "GreaterThanOrEqualTo", "InclusiveBetween", "IsEnumName", "IsInEnum", "Length", "LessThan",
+                "GreaterThanOrEqualTo", "InclusiveBetween", "IsEnumName", "Length", "LessThan",
                 "LessThanOrEqualTo", "Matches", "MaximumLength", "MinimumLength", "Must", "MustAsync", "NotEqual", "PrecisionScale"]);
     }
 
