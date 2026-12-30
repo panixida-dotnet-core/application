@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis.Operations;
 using PANiXiDA.Core.Application.Shared;
 
 using Allocation = (Microsoft.CodeAnalysis.IOperation Site, object? Context);
+using FieldSlot = (object Receiver, Microsoft.CodeAnalysis.ISymbol Member);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
@@ -94,9 +95,9 @@ internal sealed partial class PageState
         {
             targets = ArraySlots(element);
         }
-        else if (value is IFieldReferenceOperation)
+        else if (value is IFieldReferenceOperation field)
         {
-            targets = Origins.Empty.Add(value);
+            targets = field.Field.ContainingType.IsValueType ? Origins.Empty.Add(value) : FieldTargets(field, (caller ?? this).Origin(field.Instance));
         }
         else
         {
@@ -137,6 +138,7 @@ internal sealed partial class PageState
             {
                 ISymbol symbolStorage => symbols.TryGetValue(symbolStorage, out var original) ? original : null,
                 IFieldReferenceOperation field => Origin(field),
+                FieldSlot slot => ReadFieldSlot(slot),
                 _ => ReadArraySlot(((Allocation, int?))storage)
             };
             if (value is null)
@@ -164,6 +166,7 @@ internal sealed partial class PageState
         }
 
         WriteArray(targets, value, ready);
+        WriteFields(targets, value);
         foreach (var field in targets.OfType<IFieldReferenceOperation>())
         {
             Write(field, value);

@@ -322,11 +322,23 @@ internal sealed partial class PageState
 
     private int? EffectiveBound(IInvocationOperation call, object? pipeline, int? count)
     {
-        if (call.TargetMethod.Name == nameof(Enumerable.Skip) && count is > 0 and < int.MaxValue
-            && PageIteration.Source(pipeline) is { } site && arrays[site].Contains(UnknownLength)
-            && PageIteration.CanExceed(pipeline, count.Value))
+        if (call.TargetMethod.Name != nameof(Enumerable.Skip) || count is not (> 0 and < int.MaxValue)
+            || PageIteration.Source(pipeline) is not { } site || !PageIteration.CanExceed(pipeline, count.Value))
+        {
+            return count;
+        }
+
+        var contents = arrays[site];
+        if (contents.Contains(UnknownLength))
         {
             return null;
+        }
+
+        var length = contents.OfType<long>().FirstOrDefault();
+        if (length > count)
+        {
+            var remaining = Math.Min(MaximumTrackedLength, length - count.Value);
+            return MaximumTrackedLength - (int)remaining;
         }
 
         return count;

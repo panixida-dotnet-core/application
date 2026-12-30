@@ -31,6 +31,11 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("paginationParameters = (holder.Page = paginationParameters); paginationParameters = holder.Page;", 0)]
     [InlineData("Holder unknown = null!; unknown.Sort = input; sortingParameters = unknown.Sort;", 1)]
     [InlineData("holder.Sort = input; sortingParameters = holder.Computed;", 1)]
+    [InlineData("holder.Sort = other; second.Sort = input; ref var alias = ref holder.Sort; holder = second; sortingParameters = alias;", 1)]
+    [InlineData("holder.Sort = input; second.Sort = other; ref var alias = ref holder.Sort; holder = second; sortingParameters = alias;", 0)]
+    [InlineData("holder.Sort = input; second.Sort = input; var first = holder; ref var alias = ref holder.Sort; holder = second; alias = other; sortingParameters = first.Sort;", 1)]
+    [InlineData("holder.Sort = input; second.Sort = input; ref var alias = ref holder.Sort; holder = second; alias = other; sortingParameters = second.Sort;", 0)]
+    [InlineData("holder.Sort = input; void Set(ref SortingParameters x) => x = other; Set(ref holder.Sort); sortingParameters = holder.Sort;", 1)]
     public async Task Analyze_WhenForwardingThroughAField_TracksWritesByReceiver(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""

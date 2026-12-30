@@ -412,4 +412,28 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "A bounded analysis prefix does not truncate a longer known sequence")]
+    [InlineData("Enumerable.Repeat(other, 4097).Skip(4096).DefaultIfEmpty(input).First()", 1)]
+    [InlineData("Enumerable.Repeat(input, 4097).Skip(4096).DefaultIfEmpty(other).First()", 0)]
+    [InlineData("Enumerable.Repeat(other, 4097).Skip(4097).DefaultIfEmpty(input).First()", 0)]
+    [InlineData("Enumerable.Repeat(other, int.MaxValue).Skip(int.MaxValue - 1).DefaultIfEmpty(input).First()", 1)]
+    [InlineData("Enumerable.Repeat(input, 9000).Skip(1).DefaultIfEmpty(other).First()", 0)]
+    public async Task Analyze_WhenSkippingBeyondTheStorageLimit_PreservesRemainingElements(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var input = sortingParameters;
+                    var other = SortingParameters.None;
+                    sortingParameters = {{statement}};
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

@@ -3,13 +3,14 @@ using Microsoft.CodeAnalysis.Operations;
 
 using PANiXiDA.Core.Application.Shared;
 
+using FieldSlot = (object Receiver, Microsoft.CodeAnalysis.ISymbol Member);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageState
 {
-    private readonly Dictionary<(object Receiver, ISymbol Member), Origins> fields = [];
+    private readonly Dictionary<FieldSlot, Origins> fields = [];
 
     private bool StoresInputs(ITypeSymbol type)
     {
@@ -41,6 +42,13 @@ internal sealed partial class PageState
             !SymbolEqualityComparer.Default.Equals(symbol, member.Member)).Count();
     }
 
+    private static Origins FieldTargets(IMemberReferenceOperation member, Origins? source)
+    {
+        return Origins.Empty.Union(Receivers(member, source).Select(receiver => (object)new FieldSlot(receiver, member.Member)));
+    }
+
+    private Origins? ReadFieldSlot(FieldSlot slot) => fields.TryGetValue(slot, out var value) ? value : null;
+
     private Origins? ReadField(IMemberReferenceOperation member, Origins? source)
     {
         if (member.Instance is not null && member.Instance.Type!.IsValueType)
@@ -48,7 +56,7 @@ internal sealed partial class PageState
             return tuples.Get(source, MemberIndex(member));
         }
 
-        var values = Receivers(member, source).Select(receiver => fields.TryGetValue((receiver, member.Member), out var value) ? value : null);
+        var values = FieldTargets(member, source).OfType<FieldSlot>().Select(ReadFieldSlot);
         return MergeValues(values.DefaultIfEmpty());
     }
 
@@ -61,11 +69,14 @@ internal sealed partial class PageState
             return;
         }
 
-        var receivers = Receivers(member, source);
-        foreach (var receiver in receivers)
+        WriteFields(FieldTargets(member, source), value);
+    }
+
+    private void WriteFields(Origins targets, Origins? value)
+    {
+        foreach (var key in targets.OfType<FieldSlot>())
         {
-            var key = (receiver, member.Member);
-            if (receivers.Count == 1 || value is null)
+            if (targets.Count == 1 || value is null)
             {
                 Set(fields, key, value);
             }
