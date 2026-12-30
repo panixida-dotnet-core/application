@@ -1,0 +1,180 @@
+namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Querying;
+
+public sealed partial class QueryingConventionAnalyzerTests
+{
+    [Theory(DisplayName = "List mutations change the stored sequence through all of its aliases")]
+    [InlineData("values.Add(other);", 1)]
+    [InlineData("var alias = values; alias.Add(other);", 1)]
+    [InlineData("values.Add(other); values.RemoveAt(1);", 0)]
+    [InlineData("values.Add(other); values.Reverse();", 0)]
+    [InlineData("values.AddRange(new[] { other });", 1)]
+    [InlineData("values.Clear(); values.Add(sortingParameters);", 0)]
+    [InlineData("values.Insert(1, other);", 1)]
+    [InlineData("values.Insert(0, other);", 0)]
+    [InlineData("values.Insert(index, other);", 1)]
+    [InlineData("values.Add(other); values.RemoveAt(index);", 1)]
+    [InlineData("values.Add(other); values.Reverse(0, 2);", 1)]
+    [InlineData("values.Add(other); values.Sort();", 1)]
+    [InlineData("values = new System.Collections.Generic.List<SortingParameters> { other, sortingParameters };", 0)]
+    [InlineData("values = new System.Collections.Generic.List<SortingParameters>(values);", 0)]
+    [InlineData("System.Collections.Generic.IList<SortingParameters> items = values; items.Insert(1, other);", 1)]
+    [InlineData("System.Collections.Generic.ICollection<SortingParameters> items = values; items.Add(other);", 1)]
+    [InlineData("_ = values.Contains(sortingParameters);", 0)]
+    public async Task Analyze_WhenMutatingAMaterializedList_TracksTheResultingElements(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int index)
+                {
+                    var values = new[] { sortingParameters }.ToList();
+                    var other = SortingParameters.None;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, values.Last());
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "List construction and range mutation enumerate deferred arguments in source order")]
+    [InlineData("values.AddRange(Added()); sortingParameters = values.Last();", 1)]
+    [InlineData("values.AddRange(Added());", 1)]
+    [InlineData("values.AddRange(Added().Take(1));", 0)]
+    [InlineData("values.AddRange(Added().Select(x => sortingParameters).Take(1)); sortingParameters = values.Last();", 0)]
+    [InlineData("values.InsertRange(0, Added()); sortingParameters = values.First();", 1)]
+    [InlineData("values.InsertRange(index, Added());", 1)]
+    [InlineData("values.InsertRange(3, Added());", 1)]
+    [InlineData("values = new System.Collections.Generic.List<SortingParameters>(Added()); sortingParameters = values.First();", 1)]
+    [InlineData("values = new System.Collections.Generic.List<SortingParameters>(Added().Take(1));", 0)]
+    public async Task Analyze_WhenInsertingARange_EvaluatesTheSuppliedSequence(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int index)
+                {
+                    var values = new[] { sortingParameters }.ToList();
+                    System.Collections.Generic.IEnumerable<SortingParameters> Added()
+                    {
+                        yield return SortingParameters.None;
+                        sortingParameters = SortingParameters.None;
+                        yield return sortingParameters;
+                    }
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Updates through uncertain receivers retain the original contents of unselected lists")]
+    [InlineData("selected.Clear(); selected.Add(sortingParameters); sortingParameters = first.Last();", 1)]
+    [InlineData("selected.Clear(); selected.Add(sortingParameters); sortingParameters = second.Last();", 1)]
+    [InlineData("selected.Add(sortingParameters); sortingParameters = first.Last();", 1)]
+    [InlineData("selected.Reverse(); sortingParameters = first.Last();", 1)]
+    [InlineData("first.Clear(); first.Add(sortingParameters); sortingParameters = first.Last();", 0)]
+    public async Task Analyze_WhenMutatingAlternativeReceivers_PreservesUnmodifiedPaths(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var first = new[] { SortingParameters.None }.ToList();
+                    var second = new[] { SortingParameters.None }.ToList();
+                    var selected = flag ? first : second;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Repeated additions reach a stable summary without losing possible replacements")]
+    [InlineData("values.Add(sortingParameters);", 0)]
+    [InlineData("values.Add(SortingParameters.None);", 1)]
+    [InlineData("values.AddRange(new[] { sortingParameters, SortingParameters.None });", 1)]
+    [InlineData("values.Reverse();", 0)]
+    public async Task Analyze_WhenAppendingInALoop_MergesTheVariableTail(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int count)
+                {
+                    var values = new[] { sortingParameters }.ToList();
+                    for (var index = 0; index < count; index++)
+                    {
+                        {{statement}}
+                    }
+                    return new PageQuery(paginationParameters, values.Last());
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Tracked lists evaluate callbacks and preserve elements that are retained")]
+    [InlineData("values.RemoveAll(x => { sortingParameters = SortingParameters.None; return false; });", 1)]
+    [InlineData("var copy = new System.Collections.Generic.List<SortingParameters>(values); copy[0] = SortingParameters.None; sortingParameters = copy[0];", 1)]
+    [InlineData("values[0] = SortingParameters.None; sortingParameters = values[0];", 1)]
+    [InlineData("System.Collections.Generic.List<SortingParameters> copy = [sortingParameters]; copy[0] = SortingParameters.None; sortingParameters = copy[0];", 1)]
+    [InlineData("values.RemoveAll(x => true); values.ForEach(x => sortingParameters = SortingParameters.None);", 0)]
+    [InlineData("values.ForEach(x => sortingParameters = SortingParameters.None);", 1)]
+    [InlineData("values.RemoveAll(x => false); sortingParameters = values.First();", 0)]
+    [InlineData("values.Add(SortingParameters.None); values.RemoveAll(predicate); sortingParameters = values.First();", 1)]
+    [InlineData("var other = new[] { input }.ToList(); var alias = flag ? values : other; alias.RemoveAll(x => false); sortingParameters = values.First();", 0)]
+    public async Task Analyze_WhenRemovingListItems_ExecutesThePredicate(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag, Predicate<SortingParameters> predicate)
+                {
+                    var values = new[] { sortingParameters }.ToList();
+                    var input = sortingParameters;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Sorting evaluates the comparison only for a range with at least two elements")]
+    [InlineData("values.Sort(reset);", 1)]
+    [InlineData("values.Sort((a, b) => { sortingParameters = SortingParameters.None; return a.CompareTo(b); });", 1)]
+    [InlineData("values.Sort();", 0)]
+    [InlineData("values.Sort(comparer);", 1)]
+    [InlineData("values.Sort(comparer: comparer, count: 2, index: 0);", 1)]
+    [InlineData("values.Sort(0, 1, comparer);", 0)]
+    [InlineData("values.Sort(offset, 2, comparer);", 1)]
+    [InlineData("values.Sort(1, count, comparer);", 0)]
+    [InlineData("values.RemoveAt(0); values.Sort(reset);", 0)]
+    public async Task Analyze_WhenSortingAList_AppliesCapturedWrites(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int offset, int count)
+                {
+                    var values = new[] { 1, 0 }.ToList();
+                    Comparison<int> reset = (a, b) => { sortingParameters = SortingParameters.None; return a.CompareTo(b); };
+                    var comparer = System.Collections.Generic.Comparer<int>.Create(reset);
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+}

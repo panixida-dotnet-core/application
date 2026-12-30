@@ -1,0 +1,143 @@
+namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Querying;
+
+public sealed partial class QueryingConventionAnalyzerTests
+{
+    [Theory(DisplayName = "Writes through an array alias change the corresponding element of the original allocation")]
+    [InlineData("values[0] = SortingParameters.None;", 1)]
+    [InlineData("alias[0] = SortingParameters.None;", 1)]
+    [InlineData("alias[1] = SortingParameters.None;", 0)]
+    [InlineData("alias[0] = SortingParameters.None; values[0] = sortingParameters;", 0)]
+    [InlineData("alias[index] = SortingParameters.None;", 1)]
+    [InlineData("alias[index] = sortingParameters;", 0)]
+    [InlineData("if (index == 0) alias[0] = SortingParameters.None;", 1)]
+    [InlineData("if (index == 0) alias = new[] { sortingParameters }; alias[0] = SortingParameters.None;", 1)]
+    [InlineData("if (index == 0) values = new[] { sortingParameters };", 0)]
+    [InlineData("if (index == 0) values = new[] { SortingParameters.None };", 1)]
+    [InlineData("values = new SortingParameters[1]; values[0] = sortingParameters;", 0)]
+    [InlineData("values = [sortingParameters];", 0)]
+    [InlineData("ref var element = ref values[0]; element = SortingParameters.None;", 1)]
+    [InlineData("ref var element = ref alias[0]; alias = [SortingParameters.None]; values[0] = element;", 0)]
+    [InlineData("ref var element = ref alias[index]; values[0] = element;", 1)]
+    [InlineData("var grid = new SortingParameters[1, 1]; grid[0, 0] = sortingParameters;", 0)]
+    [InlineData("void Reset(SortingParameters[] input) => input[0] = SortingParameters.None; Reset(alias);", 1)]
+    [InlineData("void Reset(ref SortingParameters input) => input = SortingParameters.None; Reset(ref alias[0]);", 1)]
+    public async Task Analyze_WhenUpdatingAnArray_TracksStorageAcrossAliases(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int index)
+                {
+                    var values = new[] { sortingParameters, SortingParameters.None };
+                    var alias = values;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, values[0]);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "An array supplied by the caller has no known input provenance")]
+    [InlineData("values[0] = SortingParameters.None;", 1)]
+    [InlineData("values = [sortingParameters];", 0)]
+    public async Task Analyze_WhenReadingAnExternalArray_RequiresKnownElements(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, SortingParameters[] values)
+                {
+                    {{statement}}
+                    return new PageQuery(paginationParameters, values[0]);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "LINQ operators select the actual element of a tracked array")]
+    [InlineData("selected = values.First();", 0)]
+    [InlineData("selected = new[] { sortingParameters }.Single();", 0)]
+    [InlineData("selected = values.LastOrDefault()!;", 1)]
+    [InlineData("selected = values.Skip(1).First();", 1)]
+    [InlineData("selected = values.Reverse().Last();", 0)]
+    [InlineData("selected = values.Select(x => x).First();", 0)]
+    [InlineData("selected = values.Select(x => SortingParameters.None).First();", 1)]
+    [InlineData("selected = values.First(x => true);", 0)]
+    [InlineData("var query = values.Select(x => x); values[0] = SortingParameters.None; selected = query.First();", 1)]
+    [InlineData("var alias = values; alias[1] = sortingParameters; selected = values.Last();", 0)]
+    [InlineData("values = [sortingParameters]; selected = values.SingleOrDefault()!;", 0)]
+    [InlineData("values = new SortingParameters[1]; values[0] = sortingParameters; selected = values.First();", 0)]
+    [InlineData("using var e = values.AsEnumerable().GetEnumerator(); e.MoveNext(); selected = e.Current;", 0)]
+    [InlineData("using var e = values.AsEnumerable().GetEnumerator(); selected = SortingParameters.None;", 1)]
+    [InlineData("using var e = values.AsEnumerable().GetEnumerator(); e.MoveNext(); e.MoveNext(); selected = e.Current;", 1)]
+    [InlineData("selected = values.AsEnumerable().Reverse().First();", 1)]
+    public async Task Analyze_WhenConsumingAnArray_PreservesTheSelectedElement(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var values = new[] { sortingParameters, SortingParameters.None };
+                    SortingParameters selected;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, selected);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Direct array cursors read live slots while buffered cursors retain the initial ordering")]
+    [InlineData("var e = ((System.Collections.Generic.IEnumerable<SortingParameters>)values).GetEnumerator(); e.MoveNext();", 0)]
+    [InlineData("var e = ((System.Collections.Generic.IEnumerable<SortingParameters>)values).GetEnumerator(); e.MoveNext(); values[1] = SortingParameters.None; e.MoveNext();", 1)]
+    [InlineData("var e = values.AsEnumerable().GetEnumerator(); e.MoveNext(); values[1] = SortingParameters.None; e.MoveNext();", 1)]
+    [InlineData("var e = values.Reverse().GetEnumerator(); e.MoveNext(); values[0] = SortingParameters.None; e.MoveNext();", 0)]
+    [InlineData("var e = values.AsEnumerable().GetEnumerator(); e.MoveNext(); values[0] = SortingParameters.None;", 0)]
+    public async Task Analyze_WhenAdvancingAcrossAWrite_ObservesOnlyLiveArrayChanges(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var values = new[] { sortingParameters, sortingParameters };
+                    {{statement}}
+                    return new PageQuery(paginationParameters, e.Current);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "A list indexer selects its stored slot and known dimensions supply default elements")]
+    [InlineData("var list = new[] { SortingParameters.None }.ToList(); sortingParameters = list[0];", 1)]
+    [InlineData("var list = new[] { sortingParameters }.ToList(); sortingParameters = list[0];", 0)]
+    [InlineData("var list = new[] { sortingParameters }.ToList(); list[0] = SortingParameters.None; sortingParameters = list[0];", 1)]
+    [InlineData("var list = new[] { sortingParameters }.ToList(); sortingParameters = list[index];", 1)]
+    [InlineData("var values = new int[index];", 0)]
+    [InlineData("_ = new int[1].Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
+    [InlineData("_ = new int[0].Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 0)]
+    [InlineData("_ = new int[2].Skip(1).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
+    public async Task Analyze_WhenAccessingACollection_UsesRealSlotValues(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int index)
+                {
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+}

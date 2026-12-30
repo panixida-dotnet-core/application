@@ -33,3 +33,4 @@ PAPPLICATION028 | PApplication | Warning | Direct FluentValidation constraints i
 PAPPLICATION029 | PApplication | Warning | Query pagination parameter and result pair
 PAPPLICATION030 | PApplication | Warning | Query handler pagination parameter and result pair
 PAPPLICATION031 | PApplication | Warning | Read repository pagination parameter and result pair
+PAPPLICATION032 | PApplication | Warning | Forward incoming pagination and sorting parameters
