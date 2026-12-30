@@ -98,7 +98,7 @@ internal sealed class PageTuple
     private static bool ReachesLimit(object? source)
     {
         var depth = 0;
-        while (source is (int, object?) tag)
+        while (source is ValueTuple<int, object?> tag)
         {
             if (++depth >= MaximumTupleDepth)
             {
