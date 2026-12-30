@@ -31,7 +31,7 @@ internal sealed partial class PageState
         Resume(result);
     }
 
-    internal IEnumerable<IEnumerable<(IMethodSymbol Method, IInvocationOperation? Factory, Origins? Receiver)>> Targets(IInvocationOperation call)
+    internal IEnumerable<IEnumerable<(IMethodSymbol Method, object? Factory, Origins? Receiver)>> Targets(IInvocationOperation call)
     {
         if (call.TargetMethod.MethodKind == MethodKind.DelegateInvoke)
         {

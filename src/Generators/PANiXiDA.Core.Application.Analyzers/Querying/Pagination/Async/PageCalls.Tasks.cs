@@ -50,7 +50,7 @@ internal sealed partial class PageCalls
 
     private PageState ResumeTask(PageIteration step, PageState state)
     {
-        var closure = (step.TaskContext as (object?, IMethodSymbol, IInvocationOperation?)?)?.Item3;
+        var closure = (step.TaskContext as (object?, IMethodSymbol, object?)?)?.Item3;
         var result = Run(step.Method, step.Factory, state.OpenClosure(step.Method, closure), step);
         result.CloseClosure(step.Method, closure);
         return result;

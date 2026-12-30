@@ -45,14 +45,20 @@ internal sealed partial class PageState
                 calls.Await(result, result.Instance, this);
                 RecordException(this);
                 break;
-            case IPropertyReferenceOperation or IArrayElementReferenceOperation or IThrowOperation:
+            case IArrayElementReferenceOperation element:
+                results[element.ArrayReference] = Origin(element.ArrayReference);
+                RecordException(this);
+                break;
+            case IPropertyReferenceOperation or IThrowOperation:
                 RecordException(this);
                 break;
             case ISpreadOperation spread:
                 Expand(spread, calls);
                 break;
             case IFlowCaptureOperation capture:
-                captureTargets[capture.Id] = Origins.Empty.Add(capture.Value);
+                captureTargets[capture.Id] = capture.Value is IArrayElementReferenceOperation array
+                    ? ArraySlots(array)
+                    : Origins.Empty.Add(capture.Value);
                 Set(captures, capture.Id, CopyValue(capture.Value, Origin(capture.Value)));
                 break;
             case IIsPatternOperation test:

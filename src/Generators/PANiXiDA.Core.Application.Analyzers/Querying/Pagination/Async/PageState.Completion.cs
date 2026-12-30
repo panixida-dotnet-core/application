@@ -20,6 +20,8 @@ internal sealed partial class PageState
             IConversionOperation conversion => Completed(conversion.Operand),
             IObjectCreationOperation creation when contracts.IsValueTask(creation.Type!) => CompletedValueTask(creation),
             IPropertyReferenceOperation property => contracts.IsCompletedTask(property.Property),
+            IInvocationOperation { TargetMethod.Name: nameof(ValueTask<>.AsTask) } adapter
+                when contracts.IsValueTask(adapter.TargetMethod.ContainingType) => Completed(adapter.Instance!),
             IInvocationOperation { TargetMethod.Name: nameof(Task.ConfigureAwait) } configured
                 when contracts.IsAwaitable(configured.TargetMethod.ContainingType) => Completed(configured.Instance!),
             IInvocationOperation invocation when contracts.IsWhenAll(invocation.TargetMethod)

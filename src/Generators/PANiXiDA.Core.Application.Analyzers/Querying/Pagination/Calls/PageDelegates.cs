@@ -1,7 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
-using Entry = (Microsoft.CodeAnalysis.IMethodSymbol Method, Microsoft.CodeAnalysis.Operations.IInvocationOperation? Factory,
+using Entry = (Microsoft.CodeAnalysis.IMethodSymbol Method, object? Factory,
     System.Collections.Immutable.ImmutableHashSet<object>? Receiver, Microsoft.CodeAnalysis.IOperation? Addition, bool Repeated, object? Previous);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
@@ -11,7 +11,7 @@ internal static class PageDelegates
 {
     internal static Origins Create(IMethodSymbol method, Origins? receiver = null) => Origins.Empty.Add(new Entry(method, null, receiver, null, false, null));
 
-    internal static IEnumerable<IEnumerable<(IMethodSymbol Method, IInvocationOperation? Factory, Origins? Receiver)>> Targets(Origins? origins)
+    internal static IEnumerable<IEnumerable<(IMethodSymbol Method, object? Factory, Origins? Receiver)>> Targets(Origins? origins)
     {
         return (origins ?? Origins.Empty).OfType<Entry>().Select(entry => List(entry).Select(item => (item.Method, item.Factory, item.Receiver)));
     }
@@ -21,18 +21,18 @@ internal static class PageDelegates
         return value is { Count: > 1 } ? value : (value ?? Origins.Empty).OfType<Entry>().Cast<object>().FirstOrDefault() ?? argument;
     }
 
-    internal static IEnumerable<(IMethodSymbol Method, IInvocationOperation? Factory)> InvocationList(object callback)
+    internal static IEnumerable<(IMethodSymbol Method, object? Factory)> InvocationList(object callback)
     {
         return callback is Entry entry ? List(entry).Select(item => (item.Method, item.Factory)) : [];
     }
 
-    internal static Origins? Bind(Origins? value, IMethodSymbol function, IInvocationOperation call)
+    internal static Origins? Bind(Origins? value, IMethodSymbol function, object factory)
     {
         var bound = Origins.Empty;
         foreach (var entry in (value ?? Origins.Empty).OfType<Entry>())
         {
             var items = List(entry).Select(item => SymbolEqualityComparer.Default.Equals(item.Method.ContainingSymbol, function)
-                ? item with { Factory = call } : item);
+                ? item with { Factory = factory } : item);
             bound = bound.Add(Chain(items));
         }
 

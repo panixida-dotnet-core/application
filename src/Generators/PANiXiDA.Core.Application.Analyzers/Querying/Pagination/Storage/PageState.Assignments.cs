@@ -95,7 +95,9 @@ internal sealed partial class PageState
         switch (target)
         {
             case IFlowCaptureReferenceOperation capture:
-                foreach (var location in captureTargets[capture.Id].OfType<IOperation>())
+                var targets = captureTargets[capture.Id];
+                WriteArray(targets, value, ready);
+                foreach (var location in targets.OfType<IOperation>())
                 {
                     Write(location, value, byReference, ready);
                 }

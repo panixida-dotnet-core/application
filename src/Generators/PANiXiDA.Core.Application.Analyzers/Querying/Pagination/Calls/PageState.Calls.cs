@@ -45,19 +45,20 @@ internal sealed partial class PageState
 
     internal void BindClosure(IMethodSymbol function, IInvocationOperation call)
     {
-        if (PageDelegates.Bind(ReadSlot(call.TargetMethod), function, call) is { } bound)
+        object factory = (function, call, allocationContext);
+        if (PageDelegates.Bind(ReadSlot(call.TargetMethod), function, factory) is { } bound)
         {
             symbols[call.TargetMethod] = bound;
-            SaveFrame(function, call, 0, 0);
+            SaveFrame(function, factory, 0, 0);
         }
     }
 
-    internal PageState OpenClosure(IMethodSymbol function, IInvocationOperation? factory)
+    internal PageState OpenClosure(IMethodSymbol function, object? factory)
     {
         return factory is null ? this : RestoreFrame(function.ContainingSymbol, factory);
     }
 
-    internal void CloseClosure(IMethodSymbol function, IInvocationOperation? factory)
+    internal void CloseClosure(IMethodSymbol function, object? factory)
     {
         if (factory is not null)
         {
