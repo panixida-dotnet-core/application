@@ -344,4 +344,36 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "A nonconstant count can exceed a finite skipped prefix")]
+    [InlineData("sortingParameters = generated.Skip(2).DefaultIfEmpty(input).First();", 1)]
+    [InlineData("sortingParameters = generated.Skip(128).DefaultIfEmpty(input).First();", 1)]
+    [InlineData("sortingParameters = generated.Skip(1).Skip(1).DefaultIfEmpty(input).First();", 1)]
+    [InlineData("sortingParameters = generated.Take(2).Skip(2).DefaultIfEmpty(input).First();", 0)]
+    [InlineData("sortingParameters = generated.Skip(int.MaxValue).DefaultIfEmpty(input).First();", 0)]
+    [InlineData("sortingParameters = generated.Skip(0).DefaultIfEmpty(input).First();", 1)]
+    [InlineData("sortingParameters = Enumerable.Repeat(input, count).Skip(2).DefaultIfEmpty(input).First();", 0)]
+    [InlineData("Enumerable.Range(0,count).Skip(50).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
+    [InlineData("external.Skip(2).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
+    [InlineData("new int[count].Skip(2).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
+    [InlineData("Enumerable.Repeat(0,2).Skip(2).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 0)]
+    [InlineData("System.Collections.Generic.IEnumerable<int> Items() { yield return 1; } Items().Skip(1).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 0)]
+    [InlineData("external.Select(x => x).Skip(2).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
+    public async Task Analyze_WhenSkippingGeneratedItems_KeepsPossibleTailValues(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int count, int[] external)
+                {
+                    var input = sortingParameters;
+                    var generated = Enumerable.Repeat(SortingParameters.None, count);
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

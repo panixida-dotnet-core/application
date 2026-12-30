@@ -80,13 +80,13 @@ internal sealed partial class PageCalls
         var fallback = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "defaultValue");
         var selected = caller.Element(fallback?.Value);
         var hasSelection = call.TargetMethod.Name is nameof(Enumerable.FirstOrDefault) or nameof(Enumerable.LastOrDefault)
-            or nameof(Enumerable.SingleOrDefault);
+            or nameof(Enumerable.SingleOrDefault) or nameof(List<>.Find) or nameof(List<>.FindLast);
         var remaining = step.MatchLimit;
         var values = new List<(ImmutableHashSet<object>? Value, bool Optional)>();
         var bounded = steps.Any(source => source.Stages.Any(stage =>
             stage.Count is null && stage.Call.TargetMethod.Name == nameof(Enumerable.Take)));
         PageState? possible = bounded ? state.Copy() : null;
-        foreach (var element in Compose(steps, state))
+        foreach (var element in TerminalItems(steps, state))
         {
             var match = TestTerminal(step, state, Restore(state, element));
             if (match != false)
@@ -95,7 +95,11 @@ internal sealed partial class PageCalls
                 hasSelection = true;
             }
 
-            values.Add((element.Value, state.MaySkip));
+            if (call.TargetMethod.Name != nameof(List<>.FindAll) || match != false)
+            {
+                values.Add((element.Value, state.MaySkip || match is null));
+            }
+
             if (match == true && !state.MaySkip && --remaining == 0)
             {
                 break;
@@ -116,7 +120,7 @@ internal sealed partial class PageCalls
     private static void StoreResult(PageState state, IInvocationOperation call, List<(ImmutableHashSet<object>? Value, bool Optional)> values,
         ImmutableHashSet<object>? selected)
     {
-        if (call.TargetMethod.Name is nameof(Enumerable.ToArray) or nameof(Enumerable.ToList))
+        if (call.TargetMethod.Name is nameof(Enumerable.ToArray) or nameof(Enumerable.ToList) or nameof(List<>.FindAll))
         {
             state.Materialize(call, values);
         }
@@ -152,7 +156,7 @@ internal sealed partial class PageCalls
             }
         }
 
-        return step.Cursor.TargetMethod.Name == nameof(Enumerable.All) ? !matched : matched;
+        return step.Cursor.TargetMethod.Name is nameof(Enumerable.All) or nameof(List<>.TrueForAll) ? !matched : matched;
     }
 
     private static bool? Contains(IInvocationOperation call, PageState state, IOperation? item)

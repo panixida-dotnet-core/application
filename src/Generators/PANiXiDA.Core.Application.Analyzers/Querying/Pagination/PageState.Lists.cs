@@ -17,9 +17,16 @@ internal sealed partial class PageState
             && named.ContainingNamespace.ToDisplayString() == typeof(List<>).Namespace;
     }
 
+    private static bool SearchesList(IInvocationOperation call)
+    {
+        return call.TargetMethod.Name is nameof(List<>.Exists) or nameof(List<>.TrueForAll) or nameof(List<>.Find)
+            or nameof(List<>.FindLast) or nameof(List<>.FindIndex) or nameof(List<>.FindLastIndex) or nameof(List<>.FindAll)
+            && IsList(call.Instance?.Type);
+    }
+
     private bool UpdateList(IInvocationOperation call, PageCalls calls)
     {
-        if (!IsList(call.Instance?.Type))
+        if (!IsList(call.Instance?.Type) || SearchesList(call))
         {
             return false;
         }

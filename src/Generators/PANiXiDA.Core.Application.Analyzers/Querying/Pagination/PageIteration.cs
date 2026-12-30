@@ -72,7 +72,13 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal bool Advance => Consumption is PageConsumption.Advance or PageConsumption.First or PageConsumption.Resume;
     internal IEnumerable<Stage> Pipeline => Walk(pipeline).Reverse();
     internal IEnumerable<Stage> Stages => Pipeline.Where(stage => !Combines(stage.Call) || stage.Predicate is PageSet || Pairs(stage.Call));
-    internal Allocation? ArraySource => (Walk(pipeline).LastOrDefault().Previous ?? pipeline) as Allocation?;
+    internal Allocation? ArraySource => Source(pipeline);
+    internal static Allocation? Source(object? chain) => (Walk(chain).LastOrDefault().Previous ?? chain) as Allocation?;
+
+    internal static bool CanExceed(object? chain, int count)
+    {
+        return !Walk(chain).Any(stage => stage.Call.TargetMethod.Name == nameof(Enumerable.Take) && stage.Count <= count);
+    }
     internal IInvocationOperation? Buffer => Stages.FirstOrDefault(stage => Buffers(stage.Call)).Call;
 
     internal static IEnumerable<PageIteration[]> Alternatives(PageIteration[] steps)

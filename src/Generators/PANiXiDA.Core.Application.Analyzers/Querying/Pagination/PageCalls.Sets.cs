@@ -10,15 +10,15 @@ internal sealed partial class PageCalls
         var definite = new HashSet<object?>();
         var values = new List<Origins?>();
         var nonempty = false;
-        foreach (var element in Compose(steps, state))
+        foreach (var (item, value) in Compose(steps, state))
         {
-            var key = element.Item?.ConstantValue is { HasValue: true } literal ? ComparisonKey(call, literal.Value) : UnknownKey;
+            var key = item?.ConstantValue is { HasValue: true } literal ? ComparisonKey(call, literal.Value) : UnknownKey;
             if (definite.Contains(key))
             {
                 continue;
             }
 
-            values.Add(element.Value);
+            values.Add(value);
             if (!state.MaySkip)
             {
                 nonempty = true;

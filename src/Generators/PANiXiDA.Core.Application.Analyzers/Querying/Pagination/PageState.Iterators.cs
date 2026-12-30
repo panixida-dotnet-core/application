@@ -181,6 +181,15 @@ internal sealed partial class PageState
                 yield return step;
             }
         }
+        else if (SearchesList(call))
+        {
+            var predicate = Predicate(call);
+            foreach (var (function, factory, _, order, pipeline) in InputAlternatives(call, call.Instance!))
+            {
+                yield return new PageIteration(function, factory, call, (0, 0), PageConsumption.First,
+                    (order, method.Name != nameof(List<>.FindAll), predicate), pipeline);
+            }
+        }
         else if (method.ContainingType.ToDisplayString() == typeof(Enumerable).FullName)
         {
             foreach (var step in EnumerateSource(call))
@@ -290,7 +299,8 @@ internal sealed partial class PageState
             {
                 foreach (var source in group)
                 {
-                    var chain = PageIteration.Append(source.Pipeline, call, PageIteration.Operand(call, argument, predicate), limit);
+                    var bound = EffectiveBound(call, source.Pipeline, limit);
+                    var chain = PageIteration.Append(source.Pipeline, call, PageIteration.Operand(call, argument, predicate), bound);
                     origins = origins.Add(source with { Order = order, Pipeline = chain });
                 }
 
@@ -308,6 +318,18 @@ internal sealed partial class PageState
         }
 
         return origins;
+    }
+
+    private int? EffectiveBound(IInvocationOperation call, object? pipeline, int? count)
+    {
+        if (call.TargetMethod.Name == nameof(Enumerable.Skip) && count is > 0 and < int.MaxValue
+            && PageIteration.Source(pipeline) is { } site && arrays[site].Contains(UnknownLength)
+            && PageIteration.CanExceed(pipeline, count.Value))
+        {
+            return null;
+        }
+
+        return count;
     }
 
     private Iterator[] Inputs(IInvocationOperation call, IArgumentOperation argument)
@@ -333,7 +355,7 @@ internal sealed partial class PageState
     {
         object context = (allocationContext, empty);
         var site = (argument, context);
-        arrays[site] = tuples.Create(empty ? [] : [null, null]);
+        arrays[site] = empty ? tuples.Create([]) : SequenceValues([(null, false), (null, true)]).Add(UnknownLength);
         return new Iterator(call.TargetMethod, call, call, 0, site);
     }
 

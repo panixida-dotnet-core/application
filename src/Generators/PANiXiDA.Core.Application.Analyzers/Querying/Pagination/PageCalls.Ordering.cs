@@ -18,14 +18,13 @@ internal sealed partial class PageCalls
             return buffer;
         }
 
-        var elements = buffer.Select(item => item.Item).ToList();
-        Group[] groups = [([.. Enumerable.Range(0, elements.Count)], false)];
+        Group[] groups = [([.. Enumerable.Range(0, buffer.Count)], false)];
         foreach (var level in secondary.Prepend(stage))
         {
             var keys = Keys(level, state, buffer);
             var descending = level.Call.TargetMethod.Name is PageIteration.OrderDescending or nameof(Enumerable.OrderByDescending)
                 or nameof(Enumerable.ThenByDescending);
-            var reverse = ReverseComparison(level.Call, state, elements);
+            var reverse = ReverseComparison(level.Call, state, buffer);
             groups = [.. groups.SelectMany(group => Partition(group, descending ^ reverse, keys))];
         }
 
@@ -54,7 +53,7 @@ internal sealed partial class PageCalls
         return comparer;
     }
 
-    private bool? ReverseComparison(IInvocationOperation call, PageState state, List<Element> elements)
+    private bool? ReverseComparison(IInvocationOperation call, PageState state, List<(Element Item, bool Optional)> elements)
     {
         var comparer = CustomComparer(call);
         if (comparer is null)
@@ -65,8 +64,12 @@ internal sealed partial class PageCalls
         var origin = state.Element(comparer);
         if (elements.Count > 1)
         {
-            var callback = PageDelegates.Callback(origin, comparer);
-            Callback(callback, call, state, Restore(state, elements[0]), elements[1]);
+            var skipped = elements.Count(element => !element.Optional) < 2 ? state.Copy() : null;
+            CompareItems(call, state, comparer, elements[0].Item, elements[1].Item);
+            if (skipped is not null)
+            {
+                state.Merge(skipped);
+            }
         }
 
         var targets = PageDelegates.Targets(origin).SelectMany(list => list).ToArray();

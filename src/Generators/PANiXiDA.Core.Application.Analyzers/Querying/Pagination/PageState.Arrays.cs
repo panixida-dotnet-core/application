@@ -17,6 +17,7 @@ internal sealed partial class PageState
     private object? allocationContext;
     private Origins changedSlots = Origins.Empty;
 
+    private static readonly object UnknownLength = new();
     private const int MaximumTrackedLength = 4096;
 
     private HashSet<ISymbol>? groupingWrites;
@@ -68,10 +69,15 @@ internal sealed partial class PageState
             ? Origin(call.Arguments.First(argument => argument.Parameter!.Ordinal == 0).Value) : null;
         if (count.ConstantValue.Value is not int length)
         {
-            return Allocate(count, []).Union(Allocate(call, [value, value]));
+            return Allocate(count, []).Union(AllocateUnknown(call, value));
         }
 
         return Allocate(call, Enumerable.Repeat(value, Math.Max(0, Math.Min(MaximumTrackedLength, length))));
+    }
+
+    private Origins AllocateUnknown(IOperation site, Origins? value)
+    {
+        return AllocateStorage(site, SequenceValues([(value, false), (value, true)]).Add(UnknownLength));
     }
 
     private Origins AllocateArray(IArrayCreationOperation array)
@@ -87,7 +93,7 @@ internal sealed partial class PageState
             if (size.ConstantValue.Value is not int count)
             {
                 var empty = Allocate(size, []);
-                return empty.Union(Allocate(array, [null, null]));
+                return empty.Union(AllocateUnknown(array, null));
             }
 
             length = (int)Math.Min(MaximumTrackedLength, (long)length * count);
