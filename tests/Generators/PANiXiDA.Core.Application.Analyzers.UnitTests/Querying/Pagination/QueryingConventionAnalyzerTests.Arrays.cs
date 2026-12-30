@@ -380,4 +380,32 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Indexed writes retain possible earlier and later positions after filtering")]
+    [InlineData("var a = items.ToArray(); a[1] = input; sortingParameters = a[0];", 1)]
+    [InlineData("var a = items.ToList(); a[1] = input; sortingParameters = a[0];", 1)]
+    [InlineData("var a = items.ToArray(); a[1] = input; sortingParameters = a[1];", 0)]
+    [InlineData("var a = items.ToArray(); a[0] = input; sortingParameters = a[1];", 1)]
+    [InlineData("var a = items.ToList(); a[1] = input; sortingParameters = a.Last();", 0)]
+    [InlineData("var a = items.ToList(); a[2] = input; sortingParameters = a[1];", 1)]
+    [InlineData("var a = items.ToList(); a[0] = input; sortingParameters = a[0];", 0)]
+    [InlineData("var a = items.ToArray(); a[4] = input; sortingParameters = a[0];", 1)]
+    [InlineData("var a = items.ToArray(); Array.Fill(a, input, 1, 1); sortingParameters = a[0];", 1)]
+    public async Task Analyze_WhenAssigningAfterAFilter_PreservesOptionalPositions(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var input = sortingParameters;
+                    var items = new[] { input }.Where(_ => flag).Concat(new[] { SortingParameters.None, input });
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

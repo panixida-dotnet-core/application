@@ -308,6 +308,27 @@ internal sealed partial class PageState
         }
     }
 
+    private Origins WritePosition(Origins contents, int position, Origins? value)
+    {
+        if (!contents.OfType<int>().Any())
+        {
+            return tuples.Set(contents, position, value);
+        }
+
+        var values = StoredValues(contents).ToList();
+        NormalizePositions(contents, values);
+        if ((uint)position < values.Count)
+        {
+            values[position] = (value, false);
+            for (var index = 0; index < position; index++)
+            {
+                values[index] = (values[index].Value, false);
+            }
+        }
+
+        return SequenceValues(values);
+    }
+
     private void WriteArray(Origins targets, Origins? value, bool ready)
     {
         foreach (var (site, index) in targets.OfType<(Allocation, int?)>())
@@ -317,7 +338,7 @@ internal sealed partial class PageState
             var previous = arrays[site];
             if (index is int position)
             {
-                var updated = tuples.Set(previous, position, value);
+                var updated = WritePosition(previous, position, value);
                 arrays[site] = targets.Count == 1 ? updated : previous.Union(updated);
             }
             else if (value != Input)

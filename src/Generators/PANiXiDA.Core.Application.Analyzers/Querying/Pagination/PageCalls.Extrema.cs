@@ -23,7 +23,7 @@ internal sealed partial class PageCalls
         {
             if (seekingFirst)
             {
-                first = first is null ? element : (null, PageState.MergeValues([first.Value.Value, element.Value]));
+                first = MergeFirst(first, element);
                 seekingFirst = state.MaySkip;
             }
 
@@ -55,6 +55,11 @@ internal sealed partial class PageCalls
         }
 
         state.Select(call, selected?.Value);
+    }
+
+    private static Element MergeFirst(Element? first, Element element)
+    {
+        return first is null ? element : (null, PageState.MergeValues([first.Value.Value, element.Value]));
     }
 
     private static (Element Value, Element Key) ChooseExtremum((Element Value, Element Key) current, (Element Value, Element Key) candidate,

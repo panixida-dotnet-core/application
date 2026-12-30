@@ -316,6 +316,15 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("values.Skip(1).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
     [InlineData("_ = values.Select(x => { sortingParameters = SortingParameters.None; return x; });", 0)]
     [InlineData("external.Select(x => { sortingParameters = SortingParameters.None; return x; }).FirstOrDefault();", 1)]
+    [InlineData("_ = values.Any(x => { sortingParameters = SortingParameters.None; return true; });", 1)]
+    [InlineData("_ = values.All(x => { sortingParameters = SortingParameters.None; return false; });", 1)]
+    [InlineData("_ = values.FirstOrDefault(x => { sortingParameters = SortingParameters.None; return true; });", 1)]
+    [InlineData("_ = values.Count(x => { sortingParameters = SortingParameters.None; return false; });", 1)]
+    [InlineData("_ = values.Aggregate(0, (x, y) => { sortingParameters = SortingParameters.None; return x; });", 1)]
+    [InlineData("_ = external.ToDictionary(x => { sortingParameters = SortingParameters.None; return x; });", 1)]
+    [InlineData("_ = external.ToList().Any(x => { sortingParameters = SortingParameters.None; return true; });", 1)]
+    [InlineData("sortingParameters = SortingParameters.None; _ = values.Any(x => { sortingParameters = saved; return true; });", 1)]
+    [InlineData("_ = Array.Empty<int>().Any(x => { sortingParameters = SortingParameters.None; return true; });", 0)]
     public async Task Analyze_WhenConsumingAnUnknownSequence_ConsidersPossibleCallbacks(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""

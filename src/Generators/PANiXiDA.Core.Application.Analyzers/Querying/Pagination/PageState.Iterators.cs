@@ -81,6 +81,11 @@ internal sealed partial class PageState
             return null;
         }
 
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+        {
+            return contracts.IsRuntimeCompatible(nullable.TypeArguments[0], target) ? null : false;
+        }
+
         if (contracts.IsRuntimeCompatible(type, target))
         {
             return true;
@@ -223,7 +228,7 @@ internal sealed partial class PageState
         }
 
         var predicate = Predicate(call);
-        foreach (var (function, factory, _, order, pipeline) in Sources(call.Arguments.First(argument => argument.Parameter!.Ordinal == 0).Value, call))
+        foreach (var (function, factory, _, order, pipeline) in Inputs(call, call.Arguments.First(argument => argument.Parameter!.Ordinal == 0)))
         {
             yield return new PageIteration(function, factory, call, (0, 0), PageConsumption.First,
                 (order, first, predicate), pipeline);
@@ -232,13 +237,7 @@ internal sealed partial class PageState
 
     internal IEnumerable<PageIteration[]> Operands(IInvocationOperation call, int ordinal)
     {
-        var argument = call.Arguments.First(item => item.Parameter!.Ordinal == ordinal).Value;
-        var sources = Sources(argument, call).ToArray();
-        if (sources.Length == 0)
-        {
-            sources = [UnknownSource(call, argument, true), UnknownSource(call, argument, false)];
-        }
-
+        var sources = InputAlternatives(call, call.Arguments.First(item => item.Parameter!.Ordinal == ordinal).Value);
         var steps = sources.OrderBy(source => source.Order).Select(source => new PageIteration(source.Method, source.Factory,
             call, (0, 0), PageConsumption.First, (source.Order, false, null), source.Pipeline)).ToArray();
         return PageIteration.Alternatives(steps);
@@ -314,13 +313,15 @@ internal sealed partial class PageState
             return [new Iterator(call.TargetMethod, call, call, 0, (argument.Value, allocationContext))];
         }
 
-        var sources = Sources(argument.Value, call).ToArray();
-        if (sources.Length != 0 || argument.Parameter.Ordinal != 0 && !PageIteration.Combines(call))
-        {
-            return sources;
-        }
+        return argument.Parameter.Ordinal != 0 && !PageIteration.Combines(call)
+            ? [.. Sources(argument.Value, call)]
+            : InputAlternatives(call, argument.Value);
+    }
 
-        return [UnknownSource(call, argument.Value, true), UnknownSource(call, argument.Value, false)];
+    private Iterator[] InputAlternatives(IInvocationOperation call, IOperation source)
+    {
+        var sources = Sources(source, call).ToArray();
+        return sources.Length == 0 ? [UnknownSource(call, source, true), UnknownSource(call, source, false)] : sources;
     }
 
     private Iterator UnknownSource(IInvocationOperation call, IOperation argument, bool empty)

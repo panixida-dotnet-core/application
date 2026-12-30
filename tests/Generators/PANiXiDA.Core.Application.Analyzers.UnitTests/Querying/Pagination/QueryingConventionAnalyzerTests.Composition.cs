@@ -572,6 +572,12 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("new[] { \"text\" }.OfType<object>()", 1)]
     [InlineData("new[] { DayOfWeek.Friday }.OfType<Enum>()", 1)]
     [InlineData("new[] { new System.IO.MemoryStream() }.OfType<System.IO.Stream>()", 1)]
+    [InlineData("new[] { value }.OfType<int>()", 1)]
+    [InlineData("new[] { value }.OfType<int?>()", 1)]
+    [InlineData("new[] { value }.OfType<IComparable>()", 1)]
+    [InlineData("new[] { value }.OfType<long>()", 0)]
+    [InlineData("new[] { value }.OfType<string>()", 0)]
+    [InlineData("new int?[] { null }.OfType<int>()", 0)]
     public async Task Analyze_WhenFilteringByType_UsesRuntimeCompatibility(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
@@ -579,6 +585,7 @@ public sealed partial class QueryingConventionAnalyzerTests
             {
                 public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
                 {
+                    int? value = 1;
                     {{statement}}.Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();
                     return new PageQuery(paginationParameters, sortingParameters);
                 }
