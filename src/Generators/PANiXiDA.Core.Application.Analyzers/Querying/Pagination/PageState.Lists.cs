@@ -17,11 +17,15 @@ internal sealed partial class PageState
             && named.ContainingNamespace.ToDisplayString() == typeof(List<>).Namespace;
     }
 
+    private static readonly HashSet<string> ListSearches =
+    [
+        nameof(List<>.Exists), nameof(List<>.TrueForAll), nameof(List<>.Find), nameof(List<>.FindLast),
+        nameof(List<>.FindIndex), nameof(List<>.FindLastIndex), nameof(List<>.FindAll)
+    ];
+
     private static bool SearchesList(IInvocationOperation call)
     {
-        return call.TargetMethod.Name is nameof(List<>.Exists) or nameof(List<>.TrueForAll) or nameof(List<>.Find)
-            or nameof(List<>.FindLast) or nameof(List<>.FindIndex) or nameof(List<>.FindLastIndex) or nameof(List<>.FindAll)
-            && IsList(call.Instance?.Type);
+        return ListSearches.Contains(call.TargetMethod.Name) && IsList(call.Instance?.Type);
     }
 
     private bool UpdateList(IInvocationOperation call, PageCalls calls)

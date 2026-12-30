@@ -362,6 +362,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("var list = new[] { saved, SortingParameters.None }.ToList(); list.Exists(x => { sortingParameters = x; return false; });", 1)]
     [InlineData("var list = new[] { saved, SortingParameters.None }.ToList(); list.FindLastIndex(0, x => { sortingParameters = x; return true; });", 0)]
     [InlineData("var list = new[] { saved, SortingParameters.None }.ToList(); list.FindIndex(1, x => { sortingParameters = x; return true; });", 1)]
+    [InlineData("Array.Exists(new int[0], reset);", 0)]
     public async Task Analyze_WhenSearchingLists_ExecutesOnlyApplicablePredicates(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
