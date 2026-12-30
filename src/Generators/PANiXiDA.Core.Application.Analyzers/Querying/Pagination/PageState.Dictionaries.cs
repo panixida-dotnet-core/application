@@ -70,7 +70,7 @@ internal sealed partial class PageState
 
     private Allocation[] DictionarySites(Origins? source)
     {
-        return Allocations(source).Where(site => site.Site is IInvocationOperation { TargetMethod.Name: nameof(Enumerable.ToDictionary) }).ToArray();
+        return [.. Allocations(source).Where(site => site.Site is IInvocationOperation { TargetMethod.Name: nameof(Enumerable.ToDictionary) })];
     }
 
     private object? Identity(IInvocationOperation call, IOperation key)
