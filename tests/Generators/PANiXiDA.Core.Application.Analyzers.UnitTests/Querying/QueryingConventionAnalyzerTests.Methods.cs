@@ -2,9 +2,11 @@ namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Querying;
 
 public sealed partial class QueryingConventionAnalyzerTests
 {
+    private const string GeneratedMapperDocument = "Mapper.g.cs";
+
     [Theory(DisplayName = "Method parameter names and pairing are checked in any consuming assembly")]
-    [InlineData("Example.Presentation")]
-    [InlineData("Example.Infrastructure")]
+    [InlineData(PresentationProject)]
+    [InlineData(InfrastructureProject)]
     [InlineData("Example")]
     public async Task Analyze_WhenMethodsUseQueryingParameters_ReportsNamesAndMissingSorting(string assembly)
     {
@@ -127,7 +129,7 @@ public sealed partial class QueryingConventionAnalyzerTests
             {
                 internal static PaginationResult<int> Map(PaginationParameters page) => throw new NotSupportedException();
             }
-            """, sourcePath: "Mapper.g.cs");
+            """, sourcePath: GeneratedMapperDocument);
 
         diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe([ParameterName, MethodSorting]);
     }

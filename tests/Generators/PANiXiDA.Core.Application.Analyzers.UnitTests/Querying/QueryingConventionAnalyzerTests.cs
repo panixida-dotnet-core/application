@@ -11,6 +11,9 @@ namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Querying;
 
 public sealed partial class QueryingConventionAnalyzerTests
 {
+    private const string ApplicationFileName = ApplicationAssembly + ".dll";
+    private const string DefaultDocument = "Sample.cs";
+    private const string DiagnosticCategory = "PApplication";
     private const string ParameterName = "PAPPLICATION019";
     private const string PropertyName = "PAPPLICATION020";
     private const string MethodSorting = "PAPPLICATION021";
@@ -39,7 +42,7 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         rules.Select(rule => rule.Id).ShouldBe(
             [ParameterName, PropertyName, MethodSorting, QuerySorting, QueryPagination, HandlerPagination, ReadRepositoryPagination, Forwarding]);
-        rules.ShouldAllBe(rule => rule.Category == "PApplication" && rule.DefaultSeverity == DiagnosticSeverity.Warning && rule.IsEnabledByDefault);
+        rules.ShouldAllBe(rule => rule.Category == DiagnosticCategory && rule.DefaultSeverity == DiagnosticSeverity.Warning && rule.IsEnabledByDefault);
     }
 
     [Fact(DisplayName = "Unrelated assemblies without a Core Application reference are skipped")]
@@ -90,8 +93,8 @@ public sealed partial class QueryingConventionAnalyzerTests
         diagnostics.Select(diagnostic => diagnostic.Id).Order().ShouldBe(isTest ? [] : [ParameterName, MethodSorting]);
     }
 
-    private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source, string projectName = "Example.Application",
-        bool includePackage = true, string? config = null, string sourcePath = "Sample.cs", Action<Compilation>? assertCompilation = null)
+    private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source, string projectName = ApplicationProject,
+        bool includePackage = true, string? config = null, string sourcePath = DefaultDocument, Action<Compilation>? assertCompilation = null)
     {
         using var workspace = new ApplicationWorkspace();
         var project = workspace.AddProject(projectName);
@@ -100,7 +103,7 @@ public sealed partial class QueryingConventionAnalyzerTests
         if (!includePackage)
         {
             project = project.WithMetadataReferences(project.MetadataReferences
-                .Where(reference => Path.GetFileName(reference.Display) != "PANiXiDA.Core.Application.dll"));
+                .Where(reference => Path.GetFileName(reference.Display) != ApplicationFileName));
         }
 
         if (config is not null)
