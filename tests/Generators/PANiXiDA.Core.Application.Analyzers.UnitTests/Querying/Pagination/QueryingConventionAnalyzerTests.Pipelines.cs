@@ -325,6 +325,9 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("_ = external.ToList().Any(x => { sortingParameters = SortingParameters.None; return true; });", 1)]
     [InlineData("sortingParameters = SortingParameters.None; _ = values.Any(x => { sortingParameters = saved; return true; });", 1)]
     [InlineData("_ = Array.Empty<int>().Any(x => { sortingParameters = SortingParameters.None; return true; });", 0)]
+    [InlineData("new[] { 0 }.Skip(int.MaxValue).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 0)]
+    [InlineData("new[] { 0 }.Take(int.MaxValue).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
+    [InlineData("new[] { 0 }.Skip(-1).Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();", 1)]
     public async Task Analyze_WhenConsumingAnUnknownSequence_ConsidersPossibleCallbacks(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""

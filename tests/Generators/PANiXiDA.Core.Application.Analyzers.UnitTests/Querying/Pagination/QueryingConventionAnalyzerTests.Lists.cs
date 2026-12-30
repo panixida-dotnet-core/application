@@ -308,4 +308,30 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Converting a list to an array creates an independent copy")]
+    [InlineData("sortingParameters = values.ToArray()[0];", 0)]
+    [InlineData("values[0] = SortingParameters.None; sortingParameters = values.ToArray()[0];", 1)]
+    [InlineData("var copy = values.ToArray(); values.Clear(); sortingParameters = copy[0];", 0)]
+    [InlineData("var copy = values.ToArray(); copy[0] = SortingParameters.None; sortingParameters = values[0];", 0)]
+    [InlineData("var copy = values.ToArray(); copy[0] = SortingParameters.None; sortingParameters = copy[0];", 1)]
+    [InlineData("var alias = values; var copy = alias.ToArray(); values[0] = SortingParameters.None; sortingParameters = copy[0];", 0)]
+    [InlineData("values.Add(SortingParameters.None); sortingParameters = values.ToArray().Last();", 1)]
+    [InlineData("var source = new[] { sortingParameters }.Where(_ => flag).Append(SortingParameters.None).ToList(); sortingParameters = source.ToArray()[0];", 1)]
+    public async Task Analyze_WhenMaterializingAListAsAnArray_KeepsAnIndependentCopy(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var values = new[] { sortingParameters }.ToList();
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

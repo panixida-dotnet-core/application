@@ -114,6 +114,11 @@ internal sealed partial class PageState
         var entries = previous.OfType<Entry>().ToList();
         var matches = entries.Where(entry => Equals(entry.Key, key)).ToArray();
         var position = matches.Length > 0 ? matches[0].Position : PageTuple.Indices(previous).Count();
+        if (key is null && matches.Length != 0)
+        {
+            value = MergeValues([tuples.Get(previous, position), value]);
+        }
+
         var items = tuples.Set(previous, position, value);
         var kept = entries.Where(entry => entry.Position != position).Cast<object>();
         return items.Union(kept).Add(new Entry(call, position, key, key is null));

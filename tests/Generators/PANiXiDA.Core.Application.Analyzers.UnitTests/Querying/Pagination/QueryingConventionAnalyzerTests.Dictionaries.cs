@@ -72,12 +72,16 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("byId[key] = sortingParameters; byId.Remove(key); sortingParameters = byId.GetValueOrDefault(42)!;", 1)]
     [InlineData("byId.Remove(42); byId.Remove(17); sortingParameters = byId.GetValueOrDefault(17)!;", 1)]
     [InlineData("ICollection<KeyValuePair<int, SortingParameters>> alias = byId; alias.Add(KeyValuePair.Create(0, sortingParameters)); sortingParameters = byId[42];", 0)]
+    [InlineData("byId[key] = SortingParameters.None; byId[secondKey] = sortingParameters; sortingParameters = byId[42];", 1)]
+    [InlineData("byId[key] = sortingParameters; byId[secondKey] = sortingParameters; sortingParameters = byId[42];", 0)]
+    [InlineData("byId[key] = sortingParameters; byId[secondKey] = SortingParameters.None; sortingParameters = byId[17];", 1)]
+    [InlineData("byId[key] = SortingParameters.None; byId.Clear(); byId[secondKey] = sortingParameters; sortingParameters = byId.GetValueOrDefault(42, sortingParameters);", 0)]
     public async Task Analyze_WhenChangingDictionaryEntries_UsesKeysInsteadOfPositions(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync("using System.Collections.Generic;\n" + PageSource + $$"""
             public class Mapper
             {
-                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int key, bool flag)
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int key, int secondKey, bool flag)
                 {
                     var byId = new[] { 42, 17 }.ToDictionary(x => x, x => sortingParameters);
                     {{statement}}

@@ -278,13 +278,7 @@ internal sealed partial class PageState
             return Origin(call.Instance);
         }
 
-        if (call.TargetMethod.Name == nameof(Array.Empty) && call.TargetMethod.ContainingType.SpecialType == SpecialType.System_Array)
-        {
-            return Allocate(call, []);
-        }
-
-        if (call.TargetMethod.Name is nameof(Enumerable.Range) or nameof(Enumerable.Repeat) or nameof(Enumerable.Empty)
-            && call.TargetMethod.ContainingType.ToDisplayString() == typeof(Enumerable).FullName)
+        if (IsGenerator(call.TargetMethod))
         {
             return Generator(call);
         }

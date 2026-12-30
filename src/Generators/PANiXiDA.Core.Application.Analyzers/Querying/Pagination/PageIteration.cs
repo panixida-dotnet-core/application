@@ -156,7 +156,8 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
 
     internal static object? Append(object? previous, IInvocationOperation call, object? predicate, int? count)
     {
-        if (predicate is null && count == int.MaxValue && !Buffers(call) && !Combines(call) && call.TargetMethod.Name is not (nameof(Enumerable.Distinct) or nameof(Enumerable.OfType)))
+        if (predicate is null && !Buffers(call) && !Combines(call)
+            && call.TargetMethod.Name is not (nameof(Enumerable.Distinct) or nameof(Enumerable.OfType) or nameof(Enumerable.Take) or nameof(Enumerable.Skip)))
         {
             return previous;
         }

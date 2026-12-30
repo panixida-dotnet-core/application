@@ -49,6 +49,13 @@ internal sealed partial class PageState
         return ArrayItems(site).Select((item, index) => (item, arrays[site].Contains(index)));
     }
 
+    private static bool IsGenerator(IMethodSymbol method)
+    {
+        return method.Name == nameof(Array.Empty) && method.ContainingType.SpecialType == SpecialType.System_Array
+            || method.Name is nameof(Enumerable.Range) or nameof(Enumerable.Repeat) or nameof(Enumerable.Empty)
+                && method.ContainingType.ToDisplayString() == typeof(Enumerable).FullName;
+    }
+
     private Origins Generator(IInvocationOperation call)
     {
         if (call.TargetMethod.Name == nameof(Enumerable.Empty))

@@ -24,6 +24,12 @@ internal sealed partial class PageState
             return false;
         }
 
+        if (call.TargetMethod.Name == nameof(List<>.ToArray))
+        {
+            results[call] = AllocateStorage(call, SequenceValues([.. Items(call.Instance!, calls)]));
+            return true;
+        }
+
         var sites = Allocations(Origin(call.Instance)).ToArray();
         var range = call.TargetMethod.Name is nameof(List<>.AddRange) or nameof(List<>.InsertRange)
             ? Items(call.Arguments.First(argument => argument.Parameter!.Name == "collection").Value, calls).ToArray()
