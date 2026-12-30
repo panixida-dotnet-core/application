@@ -60,7 +60,7 @@ internal sealed partial class PageState
         }
 
         var items = elements.Select((element, index) => (object)(index, element.Item.Item, element.Optional));
-        cursors[(Identity(step.Cursor), step.Order)] = Origins.Empty.Union(items).Add(allocation).Add((CursorSlots.Buffered, 0)).Add(elements.Count);
+        cursors[(Identity(step.Cursor), step.Order)] = Origins.Empty.Union(items).Add((allocation, elements.Count)).Add((CursorSlots.Buffered, 0));
     }
 
     internal bool Exhausted(PageIteration step) => cursors[(Identity(step.Cursor), step.Order)].IsEmpty;
@@ -69,7 +69,8 @@ internal sealed partial class PageState
     {
         var key = (Identity(step.Cursor), step.Order);
         var frame = cursors[key];
-        var count = frame.OfType<int>().Min();
+        var buffers = frame.OfType<(Allocation Site, int Count)>().ToArray();
+        var count = buffers.Max(buffer => buffer.Count);
         var items = frame.OfType<(int Index, IOperation? Item, bool Optional)>().ToArray();
         var next = frame.Except(frame.OfType<(int, int)>().Cast<object>());
         element = default;
@@ -79,11 +80,11 @@ internal sealed partial class PageState
             return false;
         }
 
-        var allocations = frame.OfType<Allocation>().ToArray();
-        var original = items.First(pair => pair.Index == offset);
-        MaySkip = original.Optional;
-        var value = MergeValues(allocations.Select(allocation => tuples.Get(arrays[allocation], offset)));
-        element = (CurrentItem(allocations[0], offset, original.Item), value);
+        var available = buffers.Where(buffer => offset < buffer.Count).ToArray();
+        var candidates = items.Where(pair => pair.Index == offset).ToArray();
+        MaySkip = available.Length < buffers.Length || candidates.Any(pair => pair.Optional);
+        var value = MergeValues(available.Select(buffer => tuples.Get(arrays[buffer.Site], offset)));
+        element = (CurrentItem(available[0].Site, offset, candidates[0].Item), value);
         cursors[key] = next.Add((CursorSlots.Buffered, offset + 1));
         return true;
     }

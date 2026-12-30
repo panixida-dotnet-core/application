@@ -7,8 +7,6 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Linq.Sets;
 
 internal static class SequenceKeys
 {
-    private const string IgnoreCaseSuffix = "IgnoreCase";
-
     internal static readonly object Unknown = new();
 
     internal static object? DistinctKey(IInvocationOperation call, object? value, PageState state)
@@ -45,7 +43,12 @@ internal static class SequenceKeys
         if (value is string text && comparer is IPropertyReferenceOperation property
             && property.Property.ContainingType.ToDisplayString() == typeof(StringComparer).FullName)
         {
-            return property.Property.Name.EndsWith(IgnoreCaseSuffix, StringComparison.Ordinal) ? text.ToUpperInvariant() : text;
+            return property.Property.Name switch
+            {
+                nameof(StringComparer.Ordinal) => text,
+                nameof(StringComparer.OrdinalIgnoreCase) => text.ToUpperInvariant(),
+                _ => Unknown
+            };
         }
 
         return Unknown;

@@ -52,7 +52,9 @@ internal sealed partial class PageState
             return resumed;
         }
 
-        return RestoreFrame(step.Method, Identity(step.Block == 0 ? step.Factory : step.Cursor));
+        var iterator = RestoreFrame(step.Method, Identity(step.Block == 0 ? step.Factory : step.Cursor));
+        iterator.allocationContext = (allocationContext, Identity(step.Factory), Identity(step.Cursor));
+        return iterator;
     }
 
     private PageState RestoreFrame(ISymbol owner, object source)

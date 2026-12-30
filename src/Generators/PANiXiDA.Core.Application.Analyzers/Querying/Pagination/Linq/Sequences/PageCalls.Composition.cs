@@ -135,6 +135,7 @@ internal sealed partial class PageCalls
         while (true)
         {
             var advanced = Run(current.Method, current.Factory, state, current);
+            var value = advanced.Element(advanced.Yielded?.Value);
             state.Resume(advanced);
             if (advanced.Yielded is not { } yielded)
             {
@@ -145,7 +146,7 @@ internal sealed partial class PageCalls
             var resumed = false;
             try
             {
-                yield return (yielded.Value, advanced.Element(yielded.Value));
+                yield return (yielded.Value, value);
                 resumed = visited.Add(position);
             }
             finally

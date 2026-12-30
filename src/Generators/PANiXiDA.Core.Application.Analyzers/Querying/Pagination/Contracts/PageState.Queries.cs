@@ -36,8 +36,9 @@ internal sealed partial class PageState
         return property.Property.Name == expected.Name ? Origin(property.Instance) : null;
     }
 
-    private Origins NewQuery(object identity, bool forwarded)
+    private Origins NewQuery(object site, bool forwarded)
     {
+        var identity = (site, allocationContext);
         replaced = forwarded ? replaced.Remove(identity) : replaced.Add(identity);
         return Origins.Empty.Add(identity);
     }

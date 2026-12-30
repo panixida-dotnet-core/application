@@ -54,7 +54,7 @@ internal sealed partial class PageState
             return NewQuery(creation, creation.Arguments.Any(item => SuppliesMember(item.Value)));
         }
 
-        return StoresInputs(creation.Type!) ? NewQuery((creation, allocationContext), false) : null;
+        return StoresInputs(creation.Type!) ? NewQuery(creation, false) : null;
     }
 
     private Origins? StoreValue(IOperation value) => CopyValue(value, Origin(value));
