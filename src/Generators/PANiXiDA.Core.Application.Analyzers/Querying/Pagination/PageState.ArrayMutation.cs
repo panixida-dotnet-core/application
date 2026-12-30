@@ -1,6 +1,8 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
+using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
+
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 
 internal sealed partial class PageState
@@ -10,7 +12,7 @@ internal sealed partial class PageState
     private bool CopyToArray(IInvocationOperation call)
     {
         if (call.TargetMethod.Name != nameof(List<>.CopyTo)
-            || !IsList(call.Instance?.Type) && call.TargetMethod.ContainingType.SpecialType != SpecialType.System_Array)
+            || !IsList(call.TargetMethod.ContainingType) && call.TargetMethod.ContainingType.SpecialType != SpecialType.System_Array)
         {
             return false;
         }
@@ -20,7 +22,7 @@ internal sealed partial class PageState
         return true;
     }
 
-    private void CopyRange(System.Collections.Immutable.ImmutableHashSet<object>? receiver, IOperation[] arguments)
+    private void CopyRange(Origins? receiver, IOperation[] arguments)
     {
         var range = arguments.Length == 4;
         var source = ArrayContents(receiver);
