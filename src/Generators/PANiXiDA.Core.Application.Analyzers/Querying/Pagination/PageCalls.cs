@@ -228,7 +228,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
         {
             var result = step.Consumption == PageConsumption.Cached
                 ? state.Copy()
-                : Run(step.Method, step.Factory, state, step);
+                : ResumeTask(step, state);
             if (step.Consumption == PageConsumption.Resume)
             {
                 result.SetCurrent([(step, result.Yielded?.Value, result.Element(result.Yielded?.Value))]);
@@ -242,6 +242,14 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
         }
 
         return completed is null ? task : state.FinishAwait(completed, outcomes);
+    }
+
+    private PageState ResumeTask(PageIteration step, PageState state)
+    {
+        var closure = (step.TaskContext as (object?, IMethodSymbol, IInvocationOperation?)?)?.Item3;
+        var result = Run(step.Method, step.Factory, state.OpenClosure(step.Method, closure), step);
+        result.CloseClosure(step.Method, closure);
+        return result;
     }
 
     private ImmutableHashSet<object>? CompletedValue(PageIteration step, PageState result)

@@ -66,7 +66,7 @@ internal sealed partial class PageState
 
     internal bool? MatchesType(IOperation? item, ITypeSymbol target)
     {
-        while (item is IConversionOperation conversion)
+        while (item is IConversionOperation conversion && PaginationContracts.PreservesRuntimeType(conversion))
         {
             item = conversion.Operand;
         }

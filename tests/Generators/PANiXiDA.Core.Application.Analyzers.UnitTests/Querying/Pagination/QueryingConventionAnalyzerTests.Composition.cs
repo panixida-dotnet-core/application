@@ -274,9 +274,19 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("_ = values.OfType<IComparable>().ToList();", 0)]
     [InlineData("_ = values.Select(selector).OfType<string>().ToList();", 0)]
     [InlineData("_ = new object[] { new object() }.OfType<string>().ToList();", 0)]
+    [InlineData("_ = new object[] { (long)1 }.OfType<long>().Select(x => sortingParameters = SortingParameters.None).ToArray();", 1)]
+    [InlineData("_ = new object[] { (long)1 }.OfType<int>().Select(x => sortingParameters = SortingParameters.None).ToArray();", 0)]
+    [InlineData("_ = new object[] { (long)new Number() }.OfType<long>().Select(x => sortingParameters = SortingParameters.None).ToArray();", 1)]
+    [InlineData("_ = new object[] { (long)new Number() }.OfType<Number>().Select(x => sortingParameters = SortingParameters.None).ToArray();", 0)]
+    [InlineData("_ = new object[] { (object)(string)\"abc\" }.OfType<string>().Select(x => sortingParameters = SortingParameters.None).ToArray();", 1)]
     public async Task Analyze_WhenFilteringByType_SelectsOnlyCompatibleValues(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public readonly struct Number
+            {
+                public static implicit operator long(Number value) => 1;
+            }
+
             public class Mapper
             {
                 public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, Func<object, object> selector)

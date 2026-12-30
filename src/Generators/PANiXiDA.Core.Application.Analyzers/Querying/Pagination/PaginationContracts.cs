@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Operations;
 
 using PANiXiDA.Core.Application.Shared;
 
@@ -35,6 +36,12 @@ internal sealed class PaginationContracts(IAssemblySymbol application, Compilati
         .FirstOrDefault(type => type.ContainingAssembly.Name == ApplicationMetadataNames.ResultPatternAssembly);
 
     internal INamedTypeSymbol? Parameters { get; } = application.GetTypeByMetadataName(ApplicationMetadataNames.PaginationParameters);
+
+    internal static bool PreservesRuntimeType(IConversionOperation operation)
+    {
+        var conversion = operation.GetConversion();
+        return conversion.IsIdentity || conversion.IsReference || conversion.IsBoxing;
+    }
 
     internal bool IsRuntimeCompatible(ITypeSymbol type, ITypeSymbol target)
     {

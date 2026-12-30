@@ -12,8 +12,10 @@ internal sealed partial class PageCalls
         var argument = call.Arguments.First(item => item.Parameter!.Name == "index").Value;
         var target = argument.ConstantValue.Value as int?;
         var elements = Compose(steps, state).Select(item => (item.Value, Optional: state.MaySkip));
+        var reverse = false;
         if (argument is IUnaryOperation { Operand.ConstantValue.Value: int offset } && !argument.ConstantValue.HasValue)
         {
+            reverse = true;
             target = offset - 1;
             elements = elements.Reverse();
         }
@@ -24,7 +26,35 @@ internal sealed partial class PageCalls
             return;
         }
 
-        SelectIndex(call, state, elements, target);
+        if (target is not int index || !ProjectAt(steps, state, index, reverse))
+        {
+            SelectIndex(call, state, elements, target);
+        }
+    }
+
+    private bool ProjectAt(PageIteration[] steps, PageState state, int index, bool reverse, Origins? fallback = null)
+    {
+        var step = steps[0];
+        if (steps.Length != 1 || !HasCheapCount(step))
+        {
+            return false;
+        }
+
+        var items = state.BufferedItems(step.ArraySource!.Value).ToArray();
+        if (items.Any(item => item.Optional))
+        {
+            return false;
+        }
+
+        var source = items.Select(item => item.Item);
+        var selected = (reverse ? source.Reverse() : source).Skip(index).Take(1);
+        foreach (var stage in step.Pipeline)
+        {
+            selected = Transform(step, stage, state, selected);
+        }
+
+        state.Select(step.Cursor, items.Length > index ? selected.First().Value : fallback);
+        return true;
     }
 
     private static void SelectIndex(IInvocationOperation call, PageState state, IEnumerable<(Origins? Value, bool Optional)> elements, int? target)

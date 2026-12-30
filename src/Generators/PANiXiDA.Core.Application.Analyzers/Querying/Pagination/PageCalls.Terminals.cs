@@ -109,6 +109,12 @@ internal sealed partial class PageCalls
         var call = step.Cursor;
         var fallback = call.Arguments.FirstOrDefault(argument => argument.Parameter!.Name == "defaultValue");
         var selected = caller.Element(fallback?.Value);
+        if (call.TargetMethod.Name is nameof(Enumerable.Last) or nameof(Enumerable.LastOrDefault)
+            && step.Predicate is null && ProjectAt(steps, state, 0, true, selected))
+        {
+            return state;
+        }
+
         var hasSelection = call.TargetMethod.Name is nameof(Enumerable.FirstOrDefault) or nameof(Enumerable.LastOrDefault)
             or nameof(Enumerable.SingleOrDefault) or nameof(List<>.Find) or nameof(List<>.FindLast);
         var remaining = step.MatchLimit;
