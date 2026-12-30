@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis.Operations;
 using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Collections;
 using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Contracts;
 
+using Allocation = (Microsoft.CodeAnalysis.IOperation Site, object? Context);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Flow;
@@ -35,6 +36,8 @@ internal sealed partial class PageState
         var items = Enumerable.Repeat(value, Math.Max(0, Math.Min(SequenceStorage.MaximumTrackedLength, length)));
         return AllocateStorage(call, tuples.Create(items, length > SequenceStorage.MaximumTrackedLength ? length : null));
     }
+
+    internal long GeneratorLength(Allocation site) => arrays[site].OfType<long>().FirstOrDefault();
 
     private Origins AllocateUnknown(IOperation site, Origins? value)
     {

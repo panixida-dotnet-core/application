@@ -18,13 +18,14 @@ internal sealed partial class PageCalls
         foreach (var alternative in PageIteration.Alternatives(steps))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!alternative.Any(step => step.Pipeline.Any(stage => stage.Call.TargetMethod.Name == nameof(Enumerable.Zip))))
+            if (!alternative.Any(step => step.Pipeline.Any(stage =>
+                stage.Call.TargetMethod.Name is nameof(Enumerable.Zip) or nameof(Enumerable.TakeWhile))))
             {
                 Collect(ref result, ConsumeAlternative(alternative, caller, null));
                 continue;
             }
 
-            var paths = new PagePairings();
+            var paths = new PageSequencePaths();
             do
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -36,12 +37,12 @@ internal sealed partial class PageCalls
         caller.Complete(steps[0].Cursor, result!);
     }
 
-    private PageState ConsumeAlternative(PageIteration[] steps, PageState caller, PagePairings? paths)
+    private PageState ConsumeAlternative(PageIteration[] steps, PageState caller, PageSequencePaths? paths)
     {
         var step = steps[0];
         var call = step.Cursor;
         var state = caller.Copy();
-        state.Pairings = paths;
+        state.SequencePaths = paths;
         if (call.TargetMethod.Name == nameof(Enumerable.Any) && step.Predicate is null && steps.All(HasCheapCount))
         {
             return state;

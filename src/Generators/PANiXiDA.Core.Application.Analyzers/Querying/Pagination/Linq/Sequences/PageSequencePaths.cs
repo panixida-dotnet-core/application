@@ -1,6 +1,6 @@
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Linq.Sequences;
 
-internal sealed class PagePairings
+internal sealed class PageSequencePaths
 {
     private const int MaxChoices = 4;
     private readonly Stack<int> pending = new();

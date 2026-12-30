@@ -65,6 +65,15 @@ internal sealed partial class PageCalls
         {
             var item = Restore(state, element);
             var accepted = Filter([stage], state, ref item, counts, out var exhausted);
+            if (accepted is null && stage.Call.TargetMethod.Name == nameof(Enumerable.TakeWhile))
+            {
+                accepted = state.SequencePaths?.Include();
+                if (accepted == false)
+                {
+                    yield break;
+                }
+            }
+
             if (accepted != false)
             {
                 foreach (var value in Replay(state, (item, state.Element(item)), accepted is null))
@@ -88,7 +97,7 @@ internal sealed partial class PageCalls
             yield break;
         }
 
-        var include = state.Pairings?.Include();
+        var include = state.SequencePaths?.Include();
         if (include.HasValue)
         {
             if (include.Value)

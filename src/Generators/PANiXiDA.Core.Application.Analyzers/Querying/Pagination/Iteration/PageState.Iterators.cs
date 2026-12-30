@@ -15,7 +15,7 @@ internal sealed partial class PageState
     private const int InnerCursor = -2;
 
     internal bool MaySkip { get; set; }
-    internal PagePairings? Pairings { get; set; }
+    internal PageSequencePaths? SequencePaths { get; set; }
 
     internal void Materialize(IInvocationOperation call, List<(Origins? Value, bool Optional)> values)
     {

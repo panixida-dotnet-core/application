@@ -101,7 +101,7 @@ internal sealed partial class PageState
             return null;
         }
 
-        var length = contents.OfType<long>().FirstOrDefault();
+        var length = GeneratorLength(site);
         var omitted = Math.Max(0, length - SequenceStorage.MaximumTrackedLength - PageIteration.PreviousSkips(pipeline));
         return (int)Math.Max(0, count.Value - omitted);
     }

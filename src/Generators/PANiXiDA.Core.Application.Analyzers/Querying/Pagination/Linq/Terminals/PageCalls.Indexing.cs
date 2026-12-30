@@ -44,10 +44,16 @@ internal sealed partial class PageCalls
             return false;
         }
 
-        var items = state.BufferedItems(step.ArraySource!.Value).ToArray();
+        var site = step.ArraySource!.Value;
+        var items = state.BufferedItems(site).ToArray();
         if (items.Any(item => item.Optional))
         {
             return false;
+        }
+
+        if (index >= items.Length && index < state.GeneratorLength(site))
+        {
+            index = items.Length - 1;
         }
 
         var source = items.Select(item => item.Item);
