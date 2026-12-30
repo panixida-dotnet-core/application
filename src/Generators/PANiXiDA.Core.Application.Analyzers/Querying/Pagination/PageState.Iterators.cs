@@ -88,8 +88,7 @@ internal sealed partial class PageState
 
         if (contracts.IsRuntimeCompatible(type, target))
         {
-            return type.IsReferenceType && type.NullableAnnotation != NullableAnnotation.NotAnnotated
-                && item is not (IObjectCreationOperation or IArrayCreationOperation or ILiteralOperation) ? null : true;
+            return MayBeNull(item, type) ? null : true;
         }
 
         if (type.TypeKind == TypeKind.Array)
@@ -98,6 +97,12 @@ internal sealed partial class PageState
         }
 
         return type.IsSealed ? false : null;
+    }
+
+    private static bool MayBeNull(IOperation item, ITypeSymbol type)
+    {
+        return type.IsReferenceType && type.NullableAnnotation != NullableAnnotation.NotAnnotated
+            && item is not (IObjectCreationOperation or IArrayCreationOperation or ILiteralOperation);
     }
 
     internal void Materialize(IInvocationOperation call, List<(Origins? Value, bool Optional)> values)
