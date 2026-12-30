@@ -1,0 +1,92 @@
+name: Verify the Application package with the published Domain release
+on:
+  push:
+    branches: [validation/paged-request-sorting]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: f5303856bf5816d73cd6ccd3088456b40e772ce1
+          path: application
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@v7
+        with:
+          repository: panixida-dotnet-core/infrastructure-persistence-ef
+          ref: a83eafe0f67699adfbe854c664e6f870e35e3ed3
+          path: ef
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: application/global.json
+      - name: Restore the published Domain version and pack Application
+        working-directory: application
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/feed"
+          for attempt in {1..22}; do
+            if dotnet restore src/PANiXiDA.Core.Application -s https://api.nuget.org/v3/index.json --no-http-cache -v:q > "$RUNNER_TEMP/restore.log" 2>&1; then break; fi
+            if ! grep -q NU1102 "$RUNNER_TEMP/restore.log" || [ "$attempt" -eq 22 ]; then cat "$RUNNER_TEMP/restore.log"; exit 1; fi
+            echo "Waiting for the package to become available on nuget.org (attempt $attempt)"
+            sleep 30
+          done
+          dotnet pack src/PANiXiDA.Core.Application -c Release --no-restore -o "$RUNNER_TEMP/feed" -v:q
+          python3 -u - <<'PY'
+          from pathlib import Path
+          import os,zipfile,xml.etree.ElementTree as ET
+          pkg=next((Path(os.environ["RUNNER_TEMP"])/"feed").glob("PANiXiDA.Core.Application.*.nupkg"))
+          with zipfile.ZipFile(pkg) as f:
+              data=ET.fromstring(f.read(next(p for p in f.namelist() if p.endswith(".nuspec"))))
+              version=data.find(".//{*}metadata/{*}version").text
+              dep=data.find(".//{*}dependency[@id='PANiXiDA.Core.Domain']")
+              assert dep is not None and dep.attrib["version"]=="5.0.12",dep
+              print("PACKED",version,"depends on",dep.attrib)
+              Path("../app.version").write_text(version)
+          PY
+      - name: Restore EF through the candidate without local analyzer workarounds
+        working-directory: ef
+        run: |
+          set -euo pipefail
+          python3 -u - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path("Directory.Packages.props")
+          version=Path("../app.version").read_text()
+          contents,count=re.subn(r'(Include="PANiXiDA.Core.Application" Version=")[^"]+',lambda m:m[1]+version,p.read_text())
+          assert count==1 and 'Include="PANiXiDA.Core.Domain"' not in contents
+          p.write_text(contents)
+          config=Path(".editorconfig")
+          contents=config.read_text()
+          assert "[tests/PANiXiDA.Core.Infrastructure.Persistence.Ef." in contents
+          config.write_text(contents.split("[tests/PANiXiDA.Core.Infrastructure.Persistence.Ef.")[0].rstrip()+"\n")
+          count=0
+          for p in Path("tests").glob("*/*.csproj"):
+              contents=p.read_text()
+              if 'CompilerVisibleProperty Include="IsTestingPlatformApplication"' in contents:
+                  p.write_text(''.join(l for l in contents.splitlines(True) if 'CompilerVisibleProperty Include="IsTestingPlatformApplication"' not in l))
+                  count+=1
+          assert count==2,count
+          PY
+          dotnet restore -s "$RUNNER_TEMP/feed" -s https://api.nuget.org/v3/index.json -v:q
+          python3 -u - <<'PY'
+          from pathlib import Path
+          import json
+          version=Path("../app.version").read_text()
+          for p in Path("tests").glob("*/*.csproj"):
+              assets=json.loads((p.parent/"obj/project.assets.json").read_text())
+              libs=assets["libraries"]
+              assert "PANiXiDA.Core.Domain/5.0.12" in libs
+              assert "PANiXiDA.Core.Application/"+version in libs
+              assert "buildTransitive/PANiXiDA.Core.Domain.targets" in libs["PANiXiDA.Core.Domain/5.0.12"]["files"]
+              print("VERIFIED",p.name,"Application",version,"Domain 5.0.12")
+          PY
+          dotnet build --no-restore -v:q
+          dotnet format --verify-no-changes --no-restore --severity warn
+          dotnet build --no-restore -c Release -v:q
+          dotnet test --no-restore --no-build -c Release
