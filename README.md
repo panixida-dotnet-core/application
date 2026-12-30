@@ -409,9 +409,14 @@ public sealed record OrderResponse(OrderStatus Status);
 ```
 
 Declare values as public static readonly fields of the enumeration type with matching
-names, such as `Draft = new(1, nameof(Draft))`. JSON accepts one case-sensitive name
-and trims surrounding whitespace. Generated ordinals start at 1 and can change when
-members are added. Use the domain enumeration for stable IDs.
+names, such as `Draft = new(1, nameof(Draft))`. The generator copies available domain
+labels and ranks to `[Display(Name = ..., Order = ...)]`. Use `GetOrder()` to distinguish
+an absent rank from zero. Generated ordinals start at 1 and can change when members
+are added. Use the domain enumeration for stable IDs.
+
+JSON uses member names and the standard `JsonStringEnumConverter<TEnum>` with
+integer values disabled. It accepts case-insensitive names and comma-separated
+combinations. Display labels do not change the JSON contract.
 
 ## Domain Value Validation
 
