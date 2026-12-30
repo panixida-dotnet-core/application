@@ -449,6 +449,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("grid[0, 0] = input; grid[0, column] = other; sortingParameters = grid[0, 0];", 1)]
     [InlineData("grid = new SortingParameters[1, column]; grid[0, 0] = input; sortingParameters = grid[0, 0];", 1)]
     [InlineData("grid[1, 1] = input; ref var alias = ref grid[1, 1]; alias = other; sortingParameters = grid[1, 1];", 1)]
+    [InlineData("grid[0, 0] = input; grid[column, 0] = other; sortingParameters = grid[0, 0];", 1)]
     public async Task Analyze_WhenUsingRectangularArrays_RespectsEveryCoordinate(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""

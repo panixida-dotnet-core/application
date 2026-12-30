@@ -40,8 +40,26 @@ internal sealed partial class PageState
             ? new PendingCall(function, call, allocationContext)
             : new PendingAdvance(function, step.Factory, step.Cursor, block.Ordinal, index, step.Consumption == PageConsumption.Dispose);
         symbols[call.TargetMethod] = Origins.Empty.Add(continuation);
-        SaveFrame(function, step is null ? (call, allocationContext) : Identity(step.Cursor), block.Ordinal, index);
+        var frame = step is null ? (call, allocationContext) : Identity(step.Cursor);
+        SaveFrame(function, frame, block.Ordinal, index);
+        Set(frames, (frame, function.ReturnType), Origin(awaited.Operation));
         return true;
+    }
+
+    internal void RestoreAwaitedTask(PageIteration? step, IOperation operation)
+    {
+        if (operation is not IAwaitOperation awaited || step is null)
+        {
+            return;
+        }
+
+        var frame = step.Consumption == PageConsumption.Complete ? step.TaskFrame : Identity(step.Cursor);
+        var key = (frame, step.Method.ReturnType);
+        if (frames.TryGetValue(key, out var task))
+        {
+            results[awaited.Operation] = task;
+            frames.Remove(key);
+        }
     }
 
     private bool Completed(IOperation value)

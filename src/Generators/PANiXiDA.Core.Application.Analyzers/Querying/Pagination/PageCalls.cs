@@ -168,6 +168,7 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
                     return true;
                 }
 
+                current.RestoreAwaitedTask(step, operation);
                 current.Track(operation, this);
                 index++;
                 if (step is { Advance: true } && operation.Kind == OperationKind.YieldReturn)
