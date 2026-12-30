@@ -365,22 +365,21 @@ internal sealed partial class PageState
 
     private Origins? ReadMember(IOperation member, Origins? source)
     {
-        return member switch
+        if (member is IFieldReferenceOperation field)
         {
-            IPropertyReferenceOperation { Property.IsIndexer: true } indexer => ReadIndex(indexer, source),
-            IPropertyReferenceOperation property when IsStorageProperty(property) => ReadField(property, source),
-            IFieldReferenceOperation field => ReadField(field, source),
-            IPropertyReferenceOperation { Property.ContainingType.IsAnonymousType: true } anonymous
-                => tuples.Get(source, AnonymousIndex(anonymous.Property)),
-            IPropertyReferenceOperation { Property.Name: nameof(IGrouping<,>.Key) } group
-                when group.Property.ContainingType.MetadataName == typeof(IGrouping<,>).Name => tuples.Get(source, 0),
-            IPropertyReferenceOperation { Property.Name: nameof(System.Collections.IEnumerator.Current) } when HasCursor(source)
-                => Current(source!),
-            IPropertyReferenceOperation property when property.Property.Name is "Value" or "ValueOrDefault"
-                && contracts.IsResult(property.Property.ContainingType) => source,
-            IPropertyReferenceOperation property when property.Property.Name == nameof(Task<>.Result)
-                && contracts.IsAwaitable(property.Property.ContainingType) => source,
-            _ => MatchedMember(member.Type, source)
+            return ReadField(field, source);
+        }
+
+        var property = (IPropertyReferenceOperation)member;
+        return property.Property switch
+        {
+            { IsIndexer: true } => ReadIndex(property, source),
+            { ContainingType.IsAnonymousType: true } => tuples.Get(source, AnonymousIndex(property.Property)),
+            { Name: nameof(IGrouping<,>.Key) } group when group.ContainingType.MetadataName == typeof(IGrouping<,>).Name => tuples.Get(source, 0),
+            { Name: nameof(System.Collections.IEnumerator.Current) } when HasCursor(source) => Current(source!),
+            { Name: "Value" or "ValueOrDefault" } result when contracts.IsResult(result.ContainingType) => source,
+            { Name: nameof(Task<>.Result) } task when contracts.IsAwaitable(task.ContainingType) => source,
+            _ => IsStorageProperty(property) ? ReadField(property, source) : MatchedMember(member.Type, source)
         };
     }
 
@@ -388,6 +387,21 @@ internal sealed partial class PageState
     {
         return property.ContainingType.GetMembers().OfType<IPropertySymbol>()
             .TakeWhile(member => !SymbolEqualityComparer.Default.Equals(member, property)).Count();
+    }
+
+    private Origins? CreatedValue(IObjectCreationOperation creation)
+    {
+        if (contracts.IsAwaitable(creation.Type!) && creation.Arguments.Length == 1)
+        {
+            return StoreValue(creation.Arguments[0].Value);
+        }
+
+        if (PageSources.IsQuery(creation.Type!, query))
+        {
+            return NewQuery(creation, creation.Arguments.Any(item => SuppliesMember(item.Value)));
+        }
+
+        return StoresInputs(creation.Type!) ? NewQuery((creation, allocationContext), false) : null;
     }
 
     private Origins? StoreValue(IOperation value) => CopyValue(value, Origin(value));
@@ -414,11 +428,7 @@ internal sealed partial class PageState
             IParameterReferenceOperation input => ReadSlot(input.Parameter),
             IFlowCaptureReferenceOperation capture => captures.TryGetValue(capture.Id, out var origin) ? origin : null,
             IConversionOperation conversion => StoreValue(conversion.Operand),
-            IObjectCreationOperation creation when contracts.IsAwaitable(creation.Type!) && creation.Arguments.Length == 1
-                => StoreValue(creation.Arguments[0].Value),
-            IObjectCreationOperation creation when PageSources.IsQuery(creation.Type!, query)
-                => NewQuery(creation, creation.Arguments.Any(item => SuppliesMember(item.Value))),
-            IObjectCreationOperation creation when StoresInputs(creation.Type!) => NewQuery((creation, allocationContext), false),
+            IObjectCreationOperation creation => CreatedValue(creation),
             IFieldReferenceOperation field => ReadField(field, Origin(field.Instance)),
             IPropertyReferenceOperation property => ReadMember(property, Origin(property.Instance)),
             IDelegateCreationOperation creation => Origin(creation.Target),

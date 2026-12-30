@@ -27,7 +27,12 @@ internal sealed partial class PageState
 
     private static Origins Receivers(IMemberReferenceOperation member, Origins? source)
     {
-        return member.Instance is null or IInstanceReferenceOperation ? Origins.Empty.Add(member.Member) : source ?? Origins.Empty;
+        if (source is not null)
+        {
+            return source;
+        }
+
+        return member.Instance is null or IInstanceReferenceOperation ? Origins.Empty.Add(member.Member) : Origins.Empty;
     }
 
     private static int MemberIndex(IMemberReferenceOperation member)
@@ -38,7 +43,7 @@ internal sealed partial class PageState
 
     private Origins? ReadField(IMemberReferenceOperation member, Origins? source)
     {
-        if (member.Instance?.Type?.IsValueType == true)
+        if (member.Instance is not null && member.Instance.Type!.IsValueType)
         {
             return tuples.Get(source, MemberIndex(member));
         }
@@ -50,7 +55,7 @@ internal sealed partial class PageState
     private void WriteField(IMemberReferenceOperation member, Origins? value)
     {
         var source = Origin(member.Instance);
-        if (member.Instance?.Type?.IsValueType == true)
+        if (member.Instance is not null && member.Instance.Type!.IsValueType)
         {
             Write(member.Instance, tuples.Set(source, MemberIndex(member), value));
             return;
