@@ -1,4 +1,4 @@
-namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Iteration;
 
 internal enum PageSet
 {

@@ -1,8 +1,10 @@
 using Microsoft.CodeAnalysis.Operations;
 
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Collections.Dictionaries;
+
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
-namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Flow;
 
 internal sealed partial class PageState
 {

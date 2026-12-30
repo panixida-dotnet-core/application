@@ -1,6 +1,9 @@
 using Microsoft.CodeAnalysis.Operations;
 
-namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Contracts;
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Flow;
+
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Linq.Sets;
 
 internal static class SequenceKeys
 {

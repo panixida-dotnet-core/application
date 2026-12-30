@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 using PANiXiDA.Core.Application.Shared;
 
-namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Contracts;
 
 internal sealed class PaginationContracts(IAssemblySymbol application, Compilation compilation)
 {

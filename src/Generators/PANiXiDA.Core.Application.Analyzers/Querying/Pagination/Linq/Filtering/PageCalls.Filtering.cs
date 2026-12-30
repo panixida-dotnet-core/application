@@ -2,10 +2,14 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Flow;
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Iteration;
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Linq;
+
 using Positions = System.Collections.Generic.Dictionary<(Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Key), int>;
 using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int? Count, object? Previous);
 
-namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Calls;
 
 internal sealed partial class PageCalls
 {

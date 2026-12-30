@@ -5,7 +5,7 @@ using Entry = (Microsoft.CodeAnalysis.IMethodSymbol Method, Microsoft.CodeAnalys
     System.Collections.Immutable.ImmutableHashSet<object>? Receiver, Microsoft.CodeAnalysis.IOperation? Addition, bool Repeated, object? Previous);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
-namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Calls;
 
 internal static class PageDelegates
 {

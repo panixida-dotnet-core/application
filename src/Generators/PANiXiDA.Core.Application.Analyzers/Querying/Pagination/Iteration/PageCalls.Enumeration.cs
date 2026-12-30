@@ -2,7 +2,10 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
-namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Flow;
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Iteration;
+
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Calls;
 
 internal sealed partial class PageCalls
 {

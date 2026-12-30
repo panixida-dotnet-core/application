@@ -1,7 +1,9 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
-namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Storage;
+
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Flow;
 
 internal sealed partial class PageState
 {

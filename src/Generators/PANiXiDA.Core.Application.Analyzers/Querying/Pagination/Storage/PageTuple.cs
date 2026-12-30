@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
-namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Storage;
 
 internal sealed class PageTuple
 {

@@ -2,7 +2,10 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
-namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Contracts;
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Flow;
+
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Calls;
 
 internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToken cancellationToken, PageCapture? capture = null)
 {

@@ -1,12 +1,15 @@
 using Microsoft.CodeAnalysis.Operations;
 
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Flow;
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Iteration;
+
 using Element = (Microsoft.CodeAnalysis.IOperation? Item, System.Collections.Immutable.ImmutableHashSet<object>? Value);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 using Positions = System.Collections.Generic.Dictionary<(Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Key), int>;
 using Stage = (Microsoft.CodeAnalysis.Operations.IInvocationOperation Call, object? Predicate, int? Count, object? Previous);
 using Stored = (System.Collections.Immutable.ImmutableHashSet<object>? Value, bool Optional);
 
-namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Calls;
 
 internal sealed partial class PageCalls
 {

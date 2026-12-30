@@ -4,7 +4,7 @@ using Allocation = (Microsoft.CodeAnalysis.IOperation Site, object? Context);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 using Stored = (System.Collections.Immutable.ImmutableHashSet<object>? Value, bool Optional);
 
-namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Flow;
 
 internal sealed partial class PageState
 {

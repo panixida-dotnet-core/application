@@ -2,7 +2,10 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
-namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Calls;
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Flow;
+
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Contracts;
 
 internal sealed class PageInput(IArgumentOperation argument, PaginationContracts contracts, CancellationToken cancellationToken)
 {

@@ -1,9 +1,13 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Flow;
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Iteration;
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Linq.Sets;
+
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
-namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Calls;
 
 internal sealed partial class PageCalls
 {

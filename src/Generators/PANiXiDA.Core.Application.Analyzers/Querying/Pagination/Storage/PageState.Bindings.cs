@@ -1,12 +1,14 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Storage;
+
 using Allocation = (Microsoft.CodeAnalysis.IOperation Site, object? Context);
 using FieldSlot = (object Receiver, Microsoft.CodeAnalysis.ISymbol Member);
 using MemberSlot = (object Storage, int Position);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
-namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Flow;
 
 internal sealed partial class PageState
 {

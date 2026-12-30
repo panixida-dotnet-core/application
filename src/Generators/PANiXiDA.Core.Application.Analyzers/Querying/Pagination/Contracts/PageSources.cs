@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 
 using PANiXiDA.Core.Application.Shared;
 
-namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
+namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Contracts;
 
 internal static class PageSources
 {
