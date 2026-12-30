@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.ComponentModel.DataAnnotations;
 using System.Reflection;
+using System.Runtime.Loader;
 using System.Text.Json;
 using System.Text.Json.Schema;
 
@@ -16,6 +17,9 @@ namespace PANiXiDA.Core.Application.SourceGenerators.UnitTests.Enumerations;
 public sealed class EnumerationGeneratorTests
 {
     private const string Status = """
+        [EnumerationValue("Pending", null, Id = 42)]
+        [EnumerationValue("Rejected", null, Id = 93)]
+        [EnumerationValue("Active", "Active user", 1, Id = 90)]
         public sealed class Status(int id, string name) : Enumeration<Status>(id, name)
         {
             public static readonly Status Pending = new(42, nameof(Pending));
@@ -27,6 +31,8 @@ public sealed class EnumerationGeneratorTests
             internal static readonly Status Internal = new(5, nameof(Internal));
             private static readonly Status Hidden = new(3, nameof(Hidden));
             public static Status Default => Active;
+            public static Status FromId(int id) =>
+                System.Linq.Enumerable.Single(new[] { Pending, Rejected, Active }, item => item.Id == id);
         }
         """;
 
@@ -38,7 +44,7 @@ public sealed class EnumerationGeneratorTests
     ];
 
     [Fact(DisplayName = "Presentation can use generated public enums without referencing Domain")]
-    public void Generate_WhenDomainContainsEnumerations_ExposesOnlyPublicValueNames()
+    public void Generate_WhenDomainContainsEnumerations_ExposesPublicNamesAndDomainIds()
     {
         var domain = Domain("Shop.Domain", $"namespace Shop.Domain.Orders {{ {Status} }}");
         var other = Domain("Other.Domain", $"namespace Other.Domain {{ {Status} }}");
@@ -49,27 +55,71 @@ public sealed class EnumerationGeneratorTests
         result.GeneratedSources.Length.ShouldBe(1);
         var bytes = Emit(application);
         var assembly = Assembly.Load(bytes);
-        assembly.GetReferencedAssemblies().ShouldNotContain(reference => reference.Name == "Shop.Domain");
         var type = assembly.GetType("Shop.Application.Enumerations.Status", throwOnError: true)!;
         type.IsEnum.ShouldBeTrue();
-        Enum.GetNames(type).ShouldBe(["Active", "Pending", "Rejected"]);
+        Enum.GetNames(type).ShouldBe(["Pending", "Active", "Rejected"]);
+        ((int[])Enum.GetValuesAsUnderlyingType(type)).ShouldBe([42, 90, 93]);
         Enum.IsDefined(type, 0).ShouldBeFalse();
         var presentation = Compilation("Shop.Presentation", """
             using Shop.Application.Enumerations;
             public record Request(Status? Filter = null);
             public record Response(Status Status);
             """, [MetadataReference.CreateFromImage(bytes)]);
-        Emit(presentation);
+        Assembly.Load(Emit(presentation)).GetReferencedAssemblies().ShouldNotContain(reference => reference.Name == "Shop.Domain");
+    }
+
+    [Fact(DisplayName = "Generated conversions return the declared domain instance and preserve optional values")]
+    public void Generate_WithDomainValues_RoundTripsById()
+    {
+        var domain = Emit(Compilation("Shop.Domain", $$"""
+            using PANiXiDA.Core.Domain.Enumerations;
+            namespace Shop.Domain;
+            {{Status}}
+            """, []));
+        var (result, application) = Generate([MetadataReference.CreateFromImage(domain)], source: """
+            using Shop.Application.Enumerations;
+            public static class Probe
+            {
+                public static bool RoundTrip()
+                {
+                    Status? optional = null;
+                    return ReferenceEquals(Status.Pending.ToDomain(), Shop.Domain.Status.Pending)
+                        && Shop.Domain.Status.Rejected.ToEnum() == Status.Rejected
+                        && optional?.ToDomain()?.ToEnum() is null;
+                }
+
+                public static void UnknownId() => ((Status)1).ToDomain();
+                public static void UndeclaredValue() => Shop.Domain.Status.Mutable.ToEnum();
+                public static void NullValue() => ((Shop.Domain.Status)null!).ToEnum();
+            }
+            """);
+        var context = new AssemblyLoadContext(null, isCollectible: true);
+        try
+        {
+            context.LoadFromStream(new MemoryStream(domain));
+            var probe = context.LoadFromStream(new MemoryStream(Emit(application))).GetType("Probe")!;
+
+            result.Diagnostics.ShouldBeEmpty();
+            probe.GetMethod("RoundTrip")!.CreateDelegate<Func<bool>>()().ShouldBeTrue();
+            Should.Throw<InvalidOperationException>(probe.GetMethod("UnknownId")!.CreateDelegate<Action>());
+            Should.Throw<InvalidOperationException>(probe.GetMethod("UndeclaredValue")!.CreateDelegate<Action>());
+            Should.Throw<ArgumentNullException>(probe.GetMethod("NullValue")!.CreateDelegate<Action>());
+        }
+        finally
+        {
+            context.Unload();
+        }
     }
 
     [Fact(DisplayName = "Generated members retain labels and optional ranks from the compiled domain")]
     public void Generate_WithValueMetadata_AddsDisplayAttributesByFieldName()
     {
         var domain = Domain("Shop.Domain", """
-            [EnumerationValue("Pending", "В \"работе\"\n", 0)]
-            [EnumerationValue("Rejected", null, -5)]
-            [EnumerationValue("Active", "Активный")]
-            [EnumerationValue("NoMetadata", null)]
+            [EnumerationValue("Pending", "В \"работе\"\n", 0, Id = 22)]
+            [EnumerationValue("Rejected", null, -5, Id = 33)]
+            [EnumerationValue("Active", "Активный", Id = 11)]
+            [EnumerationValue("Zero", null, Id = 0)]
+            [EnumerationValue("Negative", null, Id = -55)]
             [EnumerationValue(null!, "Ignored")]
             [System.ComponentModel.Description("Other")]
             public sealed class Status(int id, string name) : Enumeration<Status>(id, name)
@@ -77,8 +127,9 @@ public sealed class EnumerationGeneratorTests
                 public static readonly Status Active = new(11, nameof(Active));
                 public static readonly Status Pending = new(22, nameof(Pending));
                 public static readonly Status Rejected = new(33, nameof(Rejected));
-                public static readonly Status NoMetadata = new(44, nameof(NoMetadata));
-                public static readonly Status Unlabelled = new(55, nameof(Unlabelled));
+                public static readonly Status Zero = new(0, nameof(Zero));
+                public static readonly Status Negative = new(-55, nameof(Negative));
+                public static Status FromId(int id) => throw new System.NotSupportedException();
             }
             """);
 
@@ -86,7 +137,6 @@ public sealed class EnumerationGeneratorTests
 
         result.Diagnostics.ShouldBeEmpty();
         var assembly = Assembly.Load(Emit(application));
-        assembly.GetReferencedAssemblies().ShouldNotContain(reference => reference.Name == "Shop.Domain");
         var type = assembly.GetType("Shop.Application.Enumerations.Status", throwOnError: true)!;
         var active = type.GetField("Active")!.GetCustomAttribute<DisplayAttribute>().ShouldNotBeNull();
         active.Name.ShouldBe("Активный");
@@ -97,8 +147,9 @@ public sealed class EnumerationGeneratorTests
         var rejected = type.GetField("Rejected")!.GetCustomAttribute<DisplayAttribute>().ShouldNotBeNull();
         rejected.Name.ShouldBeNull();
         rejected.GetOrder().ShouldBe(-5);
-        type.GetField("NoMetadata")!.GetCustomAttribute<DisplayAttribute>().ShouldBeNull();
-        type.GetField("Unlabelled")!.GetCustomAttribute<DisplayAttribute>().ShouldBeNull();
+        type.GetField("Zero")!.GetCustomAttribute<DisplayAttribute>().ShouldBeNull();
+        type.GetField("Zero")!.GetRawConstantValue().ShouldBe(0);
+        type.GetField("Negative")!.GetRawConstantValue().ShouldBe(-55);
         JsonSerializer.Serialize(Enum.Parse(type, "Active"), type).ShouldBe("\"Active\"");
         var schema = JsonSerializerOptions.Default.GetJsonSchemaAsNode(type);
         schema["enum"]!.AsArray().Select(item => item!.GetValue<string>()).ShouldBe(Enum.GetNames(type));
@@ -140,7 +191,7 @@ public sealed class EnumerationGeneratorTests
     [Fact(DisplayName = "Sorting includes generated enums on read models in the same compilation")]
     public void Generate_WhenReadModelUsesGeneratedEnums_IncludesDirectNullableAndNestedPaths()
     {
-        var domain = Domain("Shop.Domain", "[EnumerationValue(\"Active\", \"Active user\", 1)]" + Status);
+        var domain = Domain("Shop.Domain", Status);
         var (result, application) = Generate([domain], source: """
             using PANiXiDA.Core.Application.Querying;
             using State = Shop.Application.Enumerations.Status;
@@ -236,9 +287,11 @@ public sealed class EnumerationGeneratorTests
             public abstract class Base<T>() : Enumeration<T>(1, "class") where T : Enumeration<T>;
             public static class Container
             {
+                [EnumerationValue("class", null, Id = 1)]
                 public sealed class @enum : Base<@enum>
                 {
                     public static readonly @enum @class = new();
+                    public static @enum FromId(int id) => @class;
                 }
             }
             """);
@@ -248,6 +301,34 @@ public sealed class EnumerationGeneratorTests
         result.Diagnostics.ShouldBeEmpty();
         var type = Assembly.Load(Emit(application)).GetType("event.Application.Enumerations.enum", throwOnError: true)!;
         Enum.GetNames(type).ShouldBe(["class"]);
+    }
+
+    [Fact(DisplayName = "Extension classes do not collide with existing or generated types")]
+    public void Generate_WhenExtensionNamesAreReserved_UsesAnAvailableName()
+    {
+        var domain = Domain("Shop.Domain", Status + Status.Replace("Status", "StatusExtensions", StringComparison.Ordinal));
+
+        var (result, application) = Generate([domain],
+            source: "namespace Shop.Application.Enumerations; public class StatusExtensions1;");
+
+        result.Diagnostics.ShouldBeEmpty();
+        Emit(application);
+    }
+
+    [Theory(DisplayName = "Missing and ambiguous domain IDs report a diagnostic instead of assigning ordinals")]
+    [InlineData("")]
+    [InlineData("[EnumerationValue(\"Pending\", null)]")]
+    [InlineData("[EnumerationValue(\"Pending\", null, Id = 90)]")]
+    [InlineData("[EnumerationValue(\"Pending\", null, Id = 42), EnumerationValue(\"Pending\", null, Id = 41)]")]
+    public void Generate_WhenMemberIdIsInvalid_ReportsDiagnostic(string metadata)
+    {
+        var domain = Domain("Shop.Domain", Status.Replace(
+            "[EnumerationValue(\"Pending\", null, Id = 42)]", metadata, StringComparison.Ordinal));
+
+        var (result, _) = Generate([domain]);
+
+        result.GeneratedSources.ShouldBeEmpty();
+        result.Diagnostics.ShouldHaveSingleItem().Id.ShouldBe("PAPPLICATION106");
     }
 
     [Theory(DisplayName = "Existing or duplicate enum type names report a diagnostic")]
