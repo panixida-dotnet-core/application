@@ -94,7 +94,7 @@ internal sealed partial class PageState
         {
             targets = ArraySlots(element);
         }
-        else if (value is IFieldReferenceOperation { Field.ContainingType.IsTupleType: true })
+        else if (value is IFieldReferenceOperation)
         {
             targets = Origins.Empty.Add(value);
         }
@@ -249,12 +249,18 @@ internal sealed partial class PageState
                 }
 
                 break;
+            case IPropertyReferenceOperation property when IsStorageProperty(property):
+                WriteField(property, value);
+                break;
             case IPropertyReferenceOperation property when Request(property) is { } request:
                 UpdateMember(request, value == Input);
                 break;
             case IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field:
                 var receiver = field.Instance!;
                 Write(receiver, tuples.Set(Origin(receiver), PageTuple.Index(field.Field), value));
+                break;
+            case IFieldReferenceOperation field:
+                WriteField(field, value);
                 break;
             case IInvocationOperation call when returnedStorage.TryGetValue(call, out var storage):
                 WriteStorage(call.TargetMethod, storage, value, ready);

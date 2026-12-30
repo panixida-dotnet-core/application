@@ -57,6 +57,10 @@ internal sealed partial class PageState
                 bindings.Remove(parameter);
                 symbols[parameter] = Origins.Empty.Add(new object());
             }
+            else if (StoresInputs(parameter.Type))
+            {
+                symbols[parameter] = NewQuery(parameter, false);
+            }
         }
     }
 
@@ -67,6 +71,7 @@ internal sealed partial class PageState
         completedSlots.UnionWith(state.completedSlots);
         tuples = state.tuples;
         frames = new(state.frames);
+        fields = new(state.fields);
         arrays = new(state.arrays);
         allocationContext = state.allocationContext;
         changedSlots = state.changedSlots;
@@ -109,6 +114,7 @@ internal sealed partial class PageState
         changedSlots = changedSlots.Union(incoming.changedSlots);
         changed |= Merge(symbols, incoming.symbols);
         changed |= Merge(bindings, incoming.bindings);
+        changed |= Merge(fields, incoming.fields);
         changed |= MergeFrames(incoming);
         changed |= MergeStorage(captureTargets, incoming.captureTargets);
         changed |= MergeStorage(arrays, incoming.arrays);
@@ -362,6 +368,8 @@ internal sealed partial class PageState
         return member switch
         {
             IPropertyReferenceOperation { Property.IsIndexer: true } indexer => ReadIndex(indexer, source),
+            IPropertyReferenceOperation property when IsStorageProperty(property) => ReadField(property, source),
+            IFieldReferenceOperation field => ReadField(field, source),
             IPropertyReferenceOperation { Property.ContainingType.IsAnonymousType: true } anonymous
                 => tuples.Get(source, AnonymousIndex(anonymous.Property)),
             IPropertyReferenceOperation { Property.Name: nameof(IGrouping<,>.Key) } group
@@ -410,6 +418,8 @@ internal sealed partial class PageState
                 => StoreValue(creation.Arguments[0].Value),
             IObjectCreationOperation creation when PageSources.IsQuery(creation.Type!, query)
                 => NewQuery(creation, creation.Arguments.Any(item => SuppliesMember(item.Value))),
+            IObjectCreationOperation creation when StoresInputs(creation.Type!) => NewQuery((creation, allocationContext), false),
+            IFieldReferenceOperation field => ReadField(field, Origin(field.Instance)),
             IPropertyReferenceOperation property => ReadMember(property, Origin(property.Instance)),
             IDelegateCreationOperation creation => Origin(creation.Target),
             IFlowAnonymousFunctionOperation function => PageDelegates.Create(function.Symbol),

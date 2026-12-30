@@ -189,6 +189,12 @@ internal sealed partial class PageState
             cursors.Add(pair.Key, pair.Value);
         }
 
+        fields.Clear();
+        foreach (var pair in result.fields)
+        {
+            fields.Add(pair.Key, pair.Value);
+        }
+
         arrays.Clear();
         foreach (var pair in result.arrays)
         {
