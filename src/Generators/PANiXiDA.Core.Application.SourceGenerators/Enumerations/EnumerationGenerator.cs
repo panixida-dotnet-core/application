@@ -68,9 +68,11 @@ internal static class EnumerationGenerator
             var (type, values) = group.Single();
             var baseName = type.Name + "Extensions";
             var extensions = baseName;
-            for (var suffix = 1; enumNames.Contains(extensions)
-                || compilation.Assembly.GetTypeByMetadataName(target + "." + extensions) is not null; suffix++)
+            var suffix = 0;
+            while (enumNames.Contains(extensions)
+                || compilation.Assembly.GetTypeByMetadataName(target + "." + extensions) is not null)
             {
+                suffix++;
                 extensions = baseName + suffix.ToString(CultureInfo.InvariantCulture);
             }
 
