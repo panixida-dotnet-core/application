@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
+using System.ComponentModel.DataAnnotations;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Schema;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -60,6 +62,48 @@ public sealed class EnumerationGeneratorTests
         Emit(presentation);
     }
 
+    [Fact(DisplayName = "Generated members retain labels and optional ranks from the compiled domain")]
+    public void Generate_WithValueMetadata_AddsDisplayAttributesByFieldName()
+    {
+        var domain = Domain("Shop.Domain", """
+            [EnumerationValue("Pending", "В \"работе\"\n", 0)]
+            [EnumerationValue("Rejected", null, -5)]
+            [EnumerationValue("Active", "Активный")]
+            [EnumerationValue("NoMetadata", null)]
+            [EnumerationValue(null!, "Ignored")]
+            [System.ComponentModel.Description("Other")]
+            public sealed class Status(int id, string name) : Enumeration<Status>(id, name)
+            {
+                public static readonly Status Active = new(11, nameof(Active));
+                public static readonly Status Pending = new(22, nameof(Pending));
+                public static readonly Status Rejected = new(33, nameof(Rejected));
+                public static readonly Status NoMetadata = new(44, nameof(NoMetadata));
+                public static readonly Status Unlabelled = new(55, nameof(Unlabelled));
+            }
+            """);
+
+        var (result, application) = Generate([domain]);
+
+        result.Diagnostics.ShouldBeEmpty();
+        var assembly = Assembly.Load(Emit(application));
+        assembly.GetReferencedAssemblies().ShouldNotContain(reference => reference.Name == "Shop.Domain");
+        var type = assembly.GetType("Shop.Application.Enumerations.Status", throwOnError: true)!;
+        var active = type.GetField("Active")!.GetCustomAttribute<DisplayAttribute>().ShouldNotBeNull();
+        active.Name.ShouldBe("Активный");
+        active.GetOrder().ShouldBeNull();
+        var pending = type.GetField("Pending")!.GetCustomAttribute<DisplayAttribute>().ShouldNotBeNull();
+        pending.Name.ShouldBe("В \"работе\"\n");
+        pending.GetOrder().ShouldBe(0);
+        var rejected = type.GetField("Rejected")!.GetCustomAttribute<DisplayAttribute>().ShouldNotBeNull();
+        rejected.Name.ShouldBeNull();
+        rejected.GetOrder().ShouldBe(-5);
+        type.GetField("NoMetadata")!.GetCustomAttribute<DisplayAttribute>().ShouldBeNull();
+        type.GetField("Unlabelled")!.GetCustomAttribute<DisplayAttribute>().ShouldBeNull();
+        JsonSerializer.Serialize(Enum.Parse(type, "Active"), type).ShouldBe("\"Active\"");
+        var schema = JsonSerializerOptions.Default.GetJsonSchemaAsNode(type);
+        schema["enum"]!.AsArray().Select(item => item!.GetValue<string>()).ShouldBe(Enum.GetNames(type));
+    }
+
     [Fact(DisplayName = "Generated enums follow the configured root namespace even for non-identifier assembly names")]
     public void Generate_WhenProjectSpecifiesRootNamespace_UsesItForEnums()
     {
@@ -96,7 +140,8 @@ public sealed class EnumerationGeneratorTests
     [Fact(DisplayName = "Sorting includes generated enums on read models in the same compilation")]
     public void Generate_WhenReadModelUsesGeneratedEnums_IncludesDirectNullableAndNestedPaths()
     {
-        var (result, application) = Generate([Domain("Shop.Domain", Status)], source: """
+        var domain = Domain("Shop.Domain", "[EnumerationValue(\"Active\", \"Active user\", 1)]" + Status);
+        var (result, application) = Generate([domain], source: """
             using PANiXiDA.Core.Application.Querying;
             using State = Shop.Application.Enumerations.Status;
             public sealed record Details(State? Payment);
@@ -125,9 +170,8 @@ public sealed class EnumerationGeneratorTests
 
         value.ShouldBe(Enum.Parse(type, "Pending"));
         JsonSerializer.Deserialize("\" Pending \"", type).ShouldBe(value);
-        Should.Throw<JsonException>(() => JsonSerializer.Deserialize("\"Active, Pending\"", type));
-        Should.Throw<JsonException>(() => JsonSerializer.Deserialize("\"Active, Active\"", type));
-        Should.Throw<JsonException>(() => JsonSerializer.Deserialize("\"pending\"", type));
+        JsonSerializer.Deserialize("\"pending\"", type).ShouldBe(value);
+        JsonSerializer.Deserialize("\"Active, Active\"", type).ShouldBe(Enum.Parse(type, "Active"));
         JsonSerializer.Serialize(value, type).ShouldBe("\"Pending\"");
         Should.Throw<JsonException>(() => JsonSerializer.Deserialize("1", type));
         Should.Throw<JsonException>(() => JsonSerializer.Deserialize("\"1\"", type));
@@ -146,7 +190,7 @@ public sealed class EnumerationGeneratorTests
         var value = JsonSerializer.Deserialize(json, dictionary);
 
         JsonSerializer.Serialize(value, dictionary).ShouldBe(json);
-        Should.Throw<JsonException>(() => JsonSerializer.Deserialize("""{"Active, Pending":1}""", dictionary));
+        Should.Throw<JsonException>(() => JsonSerializer.Deserialize("""{"1":1}""", dictionary));
     }
 
     [Theory(DisplayName = "Generation requires the Application assembly and its matching Domain")]

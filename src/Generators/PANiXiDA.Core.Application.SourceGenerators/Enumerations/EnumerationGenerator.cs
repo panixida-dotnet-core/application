@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 using Microsoft.CodeAnalysis;
@@ -10,6 +11,7 @@ namespace PANiXiDA.Core.Application.SourceGenerators.Enumerations;
 internal static class EnumerationGenerator
 {
     private const string EnumerationType = "PANiXiDA.Core.Domain.Enumerations.Enumeration`1";
+    private const string ValueAttributeType = "PANiXiDA.Core.Domain.Enumerations.EnumerationValueAttribute";
 
     private static readonly DiagnosticDescriptor NameCollision = new(
         "PAPPLICATION104", "Application enum name is ambiguous",
@@ -36,6 +38,7 @@ internal static class EnumerationGenerator
             return compilation;
         }
 
+        var valueAttribute = enumeration.ContainingAssembly.GetTypeByMetadataName(ValueAttributeType);
         var types = ApplicationSymbolFacts.Types(domain.GlobalNamespace, context.CancellationToken)
             .Where(type => IsEnumeration(type, enumeration))
             .Select(type => (Type: type, Values: GetValues(type)))
@@ -56,7 +59,7 @@ internal static class EnumerationGenerator
             }
 
             var (type, values) = group.Single();
-            if (GenerateEnum(context, target, type, values) is { } source)
+            if (GenerateEnum(context, target, type, values, valueAttribute) is { } source)
             {
                 context.AddSource(type.Name + ".g.cs", source);
                 trees.Add(CSharpSyntaxTree.ParseText(source, options, cancellationToken: context.CancellationToken));
@@ -87,8 +90,46 @@ internal static class EnumerationGenerator
         ];
     }
 
-    private static string? GenerateEnum(SourceProductionContext context, string target, INamedTypeSymbol type, string[] values)
+    private static Dictionary<string, string> GetDisplayAttributes(INamedTypeSymbol type, INamedTypeSymbol? valueAttribute)
     {
+        var attributes = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var attribute in type.GetAttributes())
+        {
+            if (!ApplicationSymbolFacts.Same(attribute.AttributeClass, valueAttribute))
+            {
+                continue;
+            }
+
+            var args = attribute.ConstructorArguments;
+            if (args[0].Value is not string memberName)
+            {
+                continue;
+            }
+
+            var properties = new List<string>();
+            if (args[1].Value is string displayName)
+            {
+                properties.Add("Name = " + SymbolDisplay.FormatLiteral(displayName, quote: true));
+            }
+
+            if (args.ElementAtOrDefault(2).Value is int rank)
+            {
+                properties.Add("Order = " + rank.ToString(CultureInfo.InvariantCulture));
+            }
+
+            if (properties.Count > 0)
+            {
+                attributes[memberName] = string.Join(ApplicationConventions.CommaSeparator, properties);
+            }
+        }
+
+        return attributes;
+    }
+
+    private static string? GenerateEnum(SourceProductionContext context, string target, INamedTypeSymbol type,
+        string[] values, INamedTypeSymbol? valueAttribute)
+    {
+        var displayAttributes = GetDisplayAttributes(type, valueAttribute);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var members = new StringBuilder();
         foreach (var value in values)
@@ -99,8 +140,14 @@ internal static class EnumerationGenerator
                 return null;
             }
 
-            members.Append("    /// <summary>").Append(value).AppendLine(".</summary>")
-                .Append("    ").Append(Identifier(value)).AppendLine(names.Count == 1 ? " = 1," : ",");
+            members.Append("    /// <summary>").Append(value).AppendLine(".</summary>");
+            if (displayAttributes.TryGetValue(value, out var properties))
+            {
+                members.Append("    [global::System.ComponentModel.DataAnnotations.DisplayAttribute(")
+                    .Append(properties).AppendLine(")]");
+            }
+
+            members.Append("    ").Append(Identifier(value)).AppendLine(names.Count == 1 ? " = 1," : ",");
         }
 
         var name = Identifier(type.Name);
