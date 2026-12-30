@@ -40,6 +40,11 @@ internal sealed partial class PageCalls
         var call = step.Cursor;
         var state = caller.Copy();
         state.Pairings = paths;
+        if (call.TargetMethod.Name == nameof(Enumerable.Any) && step.Predicate is null && steps.All(HasCheapCount))
+        {
+            return state;
+        }
+
         if (call.TargetMethod.Name == nameof(Enumerable.ToDictionary))
         {
             DictionaryResult(steps, state, caller);
@@ -71,6 +76,25 @@ internal sealed partial class PageCalls
         }
 
         return SelectResult(steps, caller, state);
+    }
+
+    private static bool HasCheapCount(PageIteration step)
+    {
+        if (step.ArraySource is not { } source)
+        {
+            return false;
+        }
+
+        var item = source.Site;
+        while (item is IConversionOperation conversion)
+        {
+            item = conversion.Operand;
+        }
+
+        var known = item.Type is IArrayTypeSymbol || item.Type?.MetadataName == typeof(List<>).Name
+            || item is IInvocationOperation { TargetMethod.Name: nameof(Enumerable.Repeat) or nameof(Enumerable.Range) };
+        return known && step.Pipeline.All(stage => stage.Call.TargetMethod.Name == nameof(Enumerable.Select)
+            && stage.Call.TargetMethod.Parameters[1].Type is INamedTypeSymbol { Arity: 2 });
     }
 
     private PageState SelectResult(PageIteration[] steps, PageState caller, PageState state)

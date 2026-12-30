@@ -76,12 +76,15 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("byId[key] = sortingParameters; byId[secondKey] = sortingParameters; sortingParameters = byId[42];", 0)]
     [InlineData("byId[key] = sortingParameters; byId[secondKey] = SortingParameters.None; sortingParameters = byId[17];", 1)]
     [InlineData("byId[key] = SortingParameters.None; byId.Clear(); byId[secondKey] = sortingParameters; sortingParameters = byId.GetValueOrDefault(42, sortingParameters);", 0)]
+    [InlineData("sortingParameters = external.GetValueOrDefault(42, sortingParameters);", 1)]
+    [InlineData("var local = new Dictionary<int, SortingParameters> { [42] = SortingParameters.None }; sortingParameters = local.GetValueOrDefault(42, sortingParameters);", 1)]
+    [InlineData("sortingParameters = byId.GetValueOrDefault(111, sortingParameters);", 0)]
     public async Task Analyze_WhenChangingDictionaryEntries_UsesKeysInsteadOfPositions(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync("using System.Collections.Generic;\n" + PageSource + $$"""
             public class Mapper
             {
-                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int key, int secondKey, bool flag)
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int key, int secondKey, bool flag, IReadOnlyDictionary<int, SortingParameters> external)
                 {
                     var byId = new[] { 42, 17 }.ToDictionary(x => x, x => sortingParameters);
                     {{statement}}

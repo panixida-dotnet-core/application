@@ -135,7 +135,7 @@ internal sealed partial class PageState
     private Origins? DictionaryValue(Origins? source, IOperation key, Origins? fallback)
     {
         var values = Allocations(source).Select(site => FindEntry(site, key, fallback));
-        return MergeValues(values.DefaultIfEmpty(fallback));
+        return MergeValues(values.DefaultIfEmpty());
     }
 
     private Origins? FindEntry(Allocation site, IOperation key, Origins? fallback)
