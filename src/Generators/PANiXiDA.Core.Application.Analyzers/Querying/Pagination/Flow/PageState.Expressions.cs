@@ -1,11 +1,12 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Operations;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Flow;
 
 internal sealed partial class PageState
 {
-    private static bool CanThrowArithmeticException(IOperation operation)
+    private static bool CanThrowOnEvaluation(IOperation operation)
     {
         if (operation.Type is not { } type)
         {
@@ -18,9 +19,15 @@ internal sealed partial class PageState
             ICompoundAssignmentOperation compound => CanOverflow(compound.OperatorKind, type, compound.IsChecked),
             IIncrementOrDecrementOperation increment => CanOverflow(BinaryOperatorKind.Add, type, increment.IsChecked),
             IUnaryOperation { OperatorKind: UnaryOperatorKind.Minus, IsChecked: true } => true,
-            IConversionOperation { IsChecked: true } => true,
+            IConversionOperation conversion => conversion.IsChecked || !conversion.IsTryCast && CanThrowInvalidCast(conversion),
             _ => false
         };
+    }
+
+    private static bool CanThrowInvalidCast(IConversionOperation operation)
+    {
+        var conversion = operation.GetConversion();
+        return conversion.IsUnboxing || conversion.IsExplicit && (conversion.IsReference || conversion.IsNullable);
     }
 
     private static bool CanOverflow(BinaryOperatorKind kind, ITypeSymbol type, bool isChecked)
