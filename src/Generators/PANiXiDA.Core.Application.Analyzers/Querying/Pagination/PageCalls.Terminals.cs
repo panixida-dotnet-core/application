@@ -119,8 +119,7 @@ internal sealed partial class PageCalls
             or nameof(Enumerable.SingleOrDefault) or nameof(List<>.Find) or nameof(List<>.FindLast);
         var remaining = step.MatchLimit;
         var values = new List<(ImmutableHashSet<object>? Value, bool Optional)>();
-        var bounded = steps.Any(source => source.Stages.Any(stage =>
-            stage.Count is null && stage.Call.TargetMethod.Name == nameof(Enumerable.Take) && !PageIteration.Slices(stage.Call)));
+        var bounded = HasVariableLimit(steps);
         PageState? possible = bounded ? state.Copy() : null;
         foreach (var element in TerminalItems(steps, state))
         {
@@ -147,6 +146,12 @@ internal sealed partial class PageCalls
         StoreResult(state, call, values, selected);
         Collect(ref possible, state);
         return possible!;
+    }
+
+    private static bool HasVariableLimit(PageIteration[] steps)
+    {
+        return steps.Any(source => source.Stages.Any(stage =>
+            stage.Count is null && stage.Call.TargetMethod.Name == nameof(Enumerable.Take) && !PageIteration.Slices(stage.Call)));
     }
 
     private static void StoreResult(PageState state, IInvocationOperation call, List<(ImmutableHashSet<object>? Value, bool Optional)> values,
