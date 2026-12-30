@@ -79,6 +79,11 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("sortingParameters = external.GetValueOrDefault(42, sortingParameters);", 1)]
     [InlineData("var local = new Dictionary<int, SortingParameters> { [42] = SortingParameters.None }; sortingParameters = local.GetValueOrDefault(42, sortingParameters);", 1)]
     [InlineData("sortingParameters = byId.GetValueOrDefault(111, sortingParameters);", 0)]
+    [InlineData("IDictionary<int, SortingParameters> map = byId; map.TryAdd(1, sortingParameters); sortingParameters = map[1];", 0)]
+    [InlineData("IDictionary<int, SortingParameters> map = byId; map.TryAdd(1, SortingParameters.None); sortingParameters = map[1];", 1)]
+    [InlineData("IDictionary<int, SortingParameters> map = byId; map.TryAdd(42, SortingParameters.None); sortingParameters = map[42];", 0)]
+    [InlineData("IDictionary<int, SortingParameters> map = byId; map.Remove(42, out var saved); sortingParameters = saved!;", 0)]
+    [InlineData("IDictionary<int, SortingParameters> map = byId; map.Remove(42, out var saved); sortingParameters = byId.GetValueOrDefault(42)!;", 1)]
     public async Task Analyze_WhenChangingDictionaryEntries_UsesKeysInsteadOfPositions(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync("using System.Collections.Generic;\n" + PageSource + $$"""

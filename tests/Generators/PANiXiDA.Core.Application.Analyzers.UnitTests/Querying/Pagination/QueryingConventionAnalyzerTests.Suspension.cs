@@ -591,4 +591,33 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Configured awaiters retain the pending task until GetResult")]
+    [InlineData("Reset().ConfigureAwait(false).GetAwaiter().GetResult();", 1)]
+    [InlineData("Change().ConfigureAwait(true).GetAwaiter().GetResult();", 1)]
+    [InlineData("_ = ResetResult().ConfigureAwait(true).GetAwaiter().GetResult();", 1)]
+    [InlineData("_ = ChangeResult().ConfigureAwait(false).GetAwaiter().GetResult();", 1)]
+    [InlineData("_ = Reset().ConfigureAwait(false).GetAwaiter();", 0)]
+    [InlineData("var task = Change().ConfigureAwait(false); var awaiter = task.GetAwaiter(); awaiter.GetResult();", 1)]
+    [InlineData("sortingParameters = Task.FromResult(input).ConfigureAwait(false).GetAwaiter().GetResult();", 0)]
+    public async Task Analyze_WhenSynchronouslyCompletingConfiguredAwaiters_ResumesCapturedEffects(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var input = sortingParameters;
+                    async Task Reset() { await Task.Yield(); sortingParameters = SortingParameters.None; }
+                    async ValueTask Change() { await Task.Yield(); sortingParameters = SortingParameters.None; }
+                    async Task<int> ResetResult() { await Reset(); return 1; }
+                    async ValueTask<int> ChangeResult() { await Change(); return 1; }
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

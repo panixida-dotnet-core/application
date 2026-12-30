@@ -81,11 +81,29 @@ internal sealed partial class PageState
         return AllocateStorage(site, SequenceValues([(value, false), (value, true)]).Add(UnknownLength));
     }
 
+    private IEnumerable<Origins?> InitialValues(IArrayInitializerOperation initializer)
+    {
+        foreach (var item in initializer.ElementValues)
+        {
+            if (item is IArrayInitializerOperation nested)
+            {
+                foreach (var value in InitialValues(nested))
+                {
+                    yield return value;
+                }
+            }
+            else
+            {
+                yield return StoreValue(item);
+            }
+        }
+    }
+
     private Origins AllocateArray(IArrayCreationOperation array)
     {
         if (array.Initializer is { } initializer)
         {
-            return Allocate(array, initializer.ElementValues.Select(StoreValue));
+            return Allocate(array, InitialValues(initializer));
         }
 
         var length = 1;
@@ -295,10 +313,32 @@ internal sealed partial class PageState
         return changedSlots.Contains((site, (int?)index)) || changedSlots.Contains((site, (int?)null)) ? site.Site : original;
     }
 
+    private Origins? ReadArray(IArrayElementReferenceOperation element)
+    {
+        var values = Allocations(Origin(element.ArrayReference)).Select(site => ReadArraySlot((site, ArrayIndex(site, element))));
+        return MergeValues(values.DefaultIfEmpty());
+    }
+
     private Origins ArraySlots(IArrayElementReferenceOperation element)
     {
-        int? index = element.Indices.Length == 1 ? element.Indices[0].ConstantValue.Value as int? : null;
-        return Slots(Origin(element.ArrayReference), index);
+        var slots = Allocations(Origin(element.ArrayReference)).Select(site => (object)(site, ArrayIndex(site, element)));
+        return Origins.Empty.Union(slots);
+    }
+
+    private static int? ArrayIndex(Allocation site, IArrayElementReferenceOperation element)
+    {
+        var offset = element.Indices[0].ConstantValue.Value as int?;
+        for (var dimension = 1; dimension < element.Indices.Length; dimension++)
+        {
+            if (site.Site is not IArrayCreationOperation array || array.DimensionSizes[dimension].ConstantValue.Value is not int size)
+            {
+                return null;
+            }
+
+            offset = offset * size + (element.Indices[dimension].ConstantValue.Value as int?);
+        }
+
+        return offset;
     }
 
     private Origins Slots(Origins? source, int? index)

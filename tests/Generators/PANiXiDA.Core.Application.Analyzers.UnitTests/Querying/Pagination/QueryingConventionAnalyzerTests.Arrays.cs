@@ -436,4 +436,35 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Multidimensional cells retain separate argument origins")]
+    [InlineData("grid[0, 0] = input; sortingParameters = grid[0, 0];", 0)]
+    [InlineData("grid[0, 0] = other; sortingParameters = grid[0, 0];", 1)]
+    [InlineData("grid[0, 2] = input; grid[1, 0] = other; sortingParameters = grid[0, 2];", 0)]
+    [InlineData("grid[0, 2] = other; grid[1, 0] = input; sortingParameters = grid[0, 2];", 1)]
+    [InlineData("grid[1, 1] = input; var alias = grid; alias[1, 1] = other; sortingParameters = grid[1, 1];", 1)]
+    [InlineData("var cube = new SortingParameters[2, 2, 2]; cube[1, 1, 1] = input; sortingParameters = cube[1, 1, 1];", 0)]
+    [InlineData("grid = new[,] { { other, input }, { input, other } }; sortingParameters = grid[0, 1];", 0)]
+    [InlineData("grid = new[,] { { other, input }, { input, other } }; sortingParameters = grid[1, 1];", 1)]
+    [InlineData("grid[0, 0] = input; grid[0, column] = other; sortingParameters = grid[0, 0];", 1)]
+    [InlineData("grid = new SortingParameters[1, column]; grid[0, 0] = input; sortingParameters = grid[0, 0];", 1)]
+    [InlineData("grid[1, 1] = input; ref var alias = ref grid[1, 1]; alias = other; sortingParameters = grid[1, 1];", 1)]
+    public async Task Analyze_WhenUsingRectangularArrays_RespectsEveryCoordinate(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int column)
+                {
+                    var input = sortingParameters;
+                    var other = SortingParameters.None;
+                    var grid = new SortingParameters[2, 3];
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

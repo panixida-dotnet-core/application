@@ -10,6 +10,7 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 internal sealed partial class PageState
 {
     private static readonly object Removed = new();
+    private const string CollectionExtensionsType = "System.Collections.Generic.CollectionExtensions";
     private const string TryAdd = "TryAdd";
     private const string GetValueOrDefault = "GetValueOrDefault";
 
@@ -26,14 +27,21 @@ internal sealed partial class PageState
             return false;
         }
 
-        var source = Origin(call.Instance);
+        var arguments = call.Arguments.OrderBy(argument => argument.Parameter!.Ordinal).ToArray();
+        var receiver = call.Instance;
+        if (call.TargetMethod.ContainingType.ToDisplayString() == CollectionExtensionsType)
+        {
+            receiver = arguments[0].Value;
+            arguments = [.. arguments.Skip(1)];
+        }
+
+        var source = Origin(receiver);
         var sites = DictionarySites(source);
         if (sites.Length == 0)
         {
             return false;
         }
 
-        var arguments = call.Arguments.OrderBy(argument => argument.Parameter!.Ordinal).ToArray();
         foreach (var output in arguments.Where(Writable))
         {
             Deconstruct(output.Value, DictionaryValue(source, arguments[0].Value, null));

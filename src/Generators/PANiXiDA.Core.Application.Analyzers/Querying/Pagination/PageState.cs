@@ -285,7 +285,7 @@ internal sealed partial class PageState
             return Origin(call.Arguments[0].Value);
         }
 
-        if (call.TargetMethod.Name == GetValueOrDefault && call.TargetMethod.ContainingType.ToDisplayString() == "System.Collections.Generic.CollectionExtensions")
+        if (call.TargetMethod.Name == GetValueOrDefault && call.TargetMethod.ContainingType.ToDisplayString() == CollectionExtensionsType)
         {
             return ReadDictionary(call);
         }
@@ -300,8 +300,7 @@ internal sealed partial class PageState
             return StoreValue(call.Arguments[0].Value);
         }
 
-        if (call.TargetMethod.Name is nameof(Task.ConfigureAwait) or nameof(ValueTask<>.AsTask) or nameof(Task.GetAwaiter)
-            && contracts.IsAwaitable(call.TargetMethod.ContainingType))
+        if (contracts.PreservesTask(call.TargetMethod))
         {
             return Origin(call.Instance);
         }
@@ -418,8 +417,7 @@ internal sealed partial class PageState
             ISimpleAssignmentOperation assignment => Origin(assignment.Value),
             IArrayCreationOperation array => AllocateArray(array),
             ICollectionExpressionOperation collection => AllocateStorage(collection, SequenceValues([.. collection.Elements.SelectMany(CollectionItems)])),
-            IArrayElementReferenceOperation { Indices.Length: 1 } element when element.Indices[0].ConstantValue.Value is int index
-                => ReadPosition(ArrayContents(Origin(element.ArrayReference)), index),
+            IArrayElementReferenceOperation element => ReadArray(element),
             ITupleOperation tuple => tuples.Create(tuple.Elements.Select(StoreValue)),
             IAnonymousObjectCreationOperation creation => tuples.Create(creation.Initializers.Select(StoreValue)),
             IFieldReferenceOperation { Field.ContainingType.IsTupleType: true } field
