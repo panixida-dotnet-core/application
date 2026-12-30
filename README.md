@@ -55,10 +55,6 @@ warnings as errors, add this to `.editorconfig`.
 dotnet_analyzer_diagnostic.category-PApplication.severity = error
 ```
 
-Commands, queries, handlers and read models must be public, including their containing
-types. `PAPPLICATION033` checks these contracts and classes with the corresponding
-`Command`, `Query`, `Handler` or `ReadModel` suffix in production `.Application` projects.
-
 Application slice and `Abstractions` checks include generated declarations. File placement checks
 and the related code fixes apply to authored declarations.
 
