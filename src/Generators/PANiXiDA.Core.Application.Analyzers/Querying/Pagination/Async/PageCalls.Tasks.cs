@@ -5,6 +5,8 @@ using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Async;
 using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Flow;
 using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Iteration;
 
+using Scheduled = (object? Context, object Callback);
+
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Calls;
 
 internal sealed partial class PageCalls
@@ -44,14 +46,34 @@ internal sealed partial class PageCalls
             Collect(ref completed, result);
         }
 
-        return completed is null ? task : state.FinishAwait(completed, outcomes);
+        if (completed is null)
+        {
+            return task;
+        }
+
+        if (PageState.HasCompletedInput(task!))
+        {
+            completed.Merge(state);
+        }
+
+        return state.FinishAwait(completed, outcomes);
     }
 
     private PageState ResumeTask(PageIteration step, PageState state)
     {
-        var closure = (step.TaskContext as (object?, IMethodSymbol, object?)?)?.Item3;
-        var result = Run(step.Method, step.Factory, state.OpenClosure(step.Method, closure), step);
-        result.CloseClosure(step.Method, closure);
+        if (step.TaskContext is not Scheduled scheduled)
+        {
+            return Run(step.Method, step.Factory, state, step);
+        }
+
+        var result = state;
+        foreach (var (method, factory, receiver) in PageDelegates.InvocationTargets(scheduled.Callback))
+        {
+            var invocation = new PageIteration((method, step.Factory, step.TaskContext), (0, 0), PageConsumption.Complete);
+            result = Run(method, step.Factory, result.OpenClosure(method, factory), invocation, receiver);
+            result.CloseClosure(method, factory);
+        }
+
         return result;
     }
 

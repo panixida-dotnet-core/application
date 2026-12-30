@@ -11,7 +11,7 @@ internal sealed partial class PageState
 {
     private Origins? Invoke(IInvocationOperation call, Origins? receiver = null)
     {
-        if (call.TargetMethod.Name == nameof(Comparer<>.Create) && call.TargetMethod.ContainingType.MetadataName == typeof(Comparer<>).Name)
+        if (contracts.IsComparerFactory(call))
         {
             return Origin(call.Arguments[0].Value);
         }

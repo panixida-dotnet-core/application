@@ -13,7 +13,17 @@ internal static class PageDelegates
 
     internal static IEnumerable<IEnumerable<(IMethodSymbol Method, object? Factory, Origins? Receiver)>> Targets(Origins? origins)
     {
-        return (origins ?? Origins.Empty).OfType<Entry>().Select(entry => List(entry).Select(item => (item.Method, item.Factory, item.Receiver)));
+        return (origins ?? Origins.Empty).OfType<Entry>().Select(entry => InvocationTargets(entry));
+    }
+
+    internal static IEnumerable<(IMethodSymbol Method, object Callback)> Scheduled(Origins? origins)
+    {
+        return (origins ?? Origins.Empty).OfType<Entry>().Select(entry => (entry.Method, (object)entry));
+    }
+
+    internal static IEnumerable<(IMethodSymbol Method, object? Factory, Origins? Receiver)> InvocationTargets(object callback)
+    {
+        return List((Entry)callback).Select(item => (item.Method, item.Factory, item.Receiver));
     }
 
     internal static object Callback(Origins? value, IOperation argument)

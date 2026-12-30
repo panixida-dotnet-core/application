@@ -135,10 +135,14 @@ internal sealed partial class PageState
                 current.Remove(pair.Key);
                 changed = true;
             }
-            else if (!other.IsSubsetOf(pair.Value))
+            else
             {
-                current[pair.Key] = pair.Value.Union(other);
-                changed = true;
+                var merged = MergeOrigins(pair.Value, other);
+                if (!merged.IsSubsetOf(pair.Value))
+                {
+                    current[pair.Key] = merged;
+                    changed = true;
+                }
             }
         }
 

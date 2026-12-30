@@ -69,9 +69,9 @@ internal sealed partial class PageState
     {
         var callback = call.Arguments.First(argument => argument.Parameter!.Ordinal == 0).Value;
         var work = Origins.Empty;
-        foreach (var (method, factory, _) in PageDelegates.Targets(Origin(callback)).SelectMany(targets => targets))
+        foreach (var (method, target) in PageDelegates.Scheduled(Origin(callback)))
         {
-            object context = (allocationContext, method, factory);
+            object context = (allocationContext, target);
             SaveFrame(method, (call, context), 0, 0);
             work = work.Add(new PendingCall(method, call, context));
         }

@@ -28,6 +28,7 @@ internal sealed class PaginationContracts(IAssemblySymbol application, Compilati
         GetRuntimeType(compilation, typeof(ValueTaskAwaiter<>).FullName!)
     ];
 
+    private readonly INamedTypeSymbol? _comparer = compilation.GetTypeByMetadataName(typeof(Comparer<>).FullName!);
     private readonly INamedTypeSymbol? _paginationResult = application.GetTypeByMetadataName(ApplicationMetadataNames.PaginationResult);
     private readonly INamedTypeSymbol? _readModel = application.GetTypeByMetadataName(ApplicationMetadataNames.ReadModel);
     private readonly INamedTypeSymbol? _taskFactory = GetRuntimeType(compilation, ApplicationMetadataNames.TaskFactory);
@@ -43,6 +44,15 @@ internal sealed class PaginationContracts(IAssemblySymbol application, Compilati
     {
         var conversion = operation.GetConversion();
         return conversion.IsIdentity || conversion.IsReference || conversion.IsBoxing;
+    }
+
+    internal bool IsComparerFactory(IInvocationOperation call)
+    {
+        var method = call.TargetMethod;
+        return method.Name == nameof(Comparer<>.Create)
+            && call.Arguments.Length == 1 && method.Parameters[0].Type.TypeKind == TypeKind.Delegate
+            && !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, compilation.Assembly)
+            && ApplicationSymbolFacts.Same(method.ContainingType.OriginalDefinition, _comparer);
     }
 
     internal bool IsRuntimeCompatible(ITypeSymbol type, ITypeSymbol target)
