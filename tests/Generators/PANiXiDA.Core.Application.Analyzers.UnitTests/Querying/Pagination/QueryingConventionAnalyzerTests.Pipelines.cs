@@ -392,6 +392,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("_ = sequence.Select(reset).Any();", 1)]
     [InlineData("_ = values.ToHashSet().Select(reset).Any();", 1)]
     [InlineData("_ = values.Select(reset).Any(x => false);", 1)]
+    [InlineData("_ = ((System.Collections.Generic.IEnumerable<int>)null!).Select(reset).Any();", 1)]
     public async Task Analyze_WhenCheckingExistence_SkipsCountPreservingSelectorsOnCollections(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""

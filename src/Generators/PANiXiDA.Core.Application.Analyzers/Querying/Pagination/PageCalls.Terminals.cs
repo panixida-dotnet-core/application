@@ -91,10 +91,10 @@ internal sealed partial class PageCalls
             item = conversion.Operand;
         }
 
-        var known = item.Type is IArrayTypeSymbol || item.Type?.MetadataName == typeof(List<>).Name
+        var known = item.Type is IArrayTypeSymbol || item.Type is INamedTypeSymbol named && named.MetadataName == typeof(List<>).Name
             || item is IInvocationOperation { TargetMethod.Name: nameof(Enumerable.Repeat) or nameof(Enumerable.Range) };
         return known && step.Pipeline.All(stage => stage.Call.TargetMethod.Name == nameof(Enumerable.Select)
-            && stage.Call.TargetMethod.Parameters[1].Type is INamedTypeSymbol { Arity: 2 });
+            && ((INamedTypeSymbol)stage.Call.TargetMethod.Parameters[1].Type).Arity == 2);
     }
 
     private PageState SelectResult(PageIteration[] steps, PageState caller, PageState state)
