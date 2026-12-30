@@ -85,9 +85,9 @@ internal static class PageDelegates
         }
     }
 
-    private static Entry Chain(IEnumerable<Entry> items)
+    private static Entry Chain(List<Entry> items)
     {
-        return items.Aggregate((previous, next) => next with { Previous = previous });
+        return items.Skip(1).Aggregate(items[0] with { Previous = null }, (previous, next) => next with { Previous = previous });
     }
 
     private static List<Entry> List(Entry last)

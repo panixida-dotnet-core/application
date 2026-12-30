@@ -2,9 +2,9 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Async;
 using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Flow;
 using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Iteration;
-using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Storage;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Calls;
 
@@ -13,7 +13,7 @@ internal sealed partial class PageCalls
     internal void Await(IOperation operation, IOperation? task, PageState state)
     {
         var origin = state.Element(task);
-        if (PageTuple.IsTuple(origin))
+        if (PageTaskBatch.IsBatch(origin))
         {
             var values = state.Elements(origin).Select(value => CompleteTask(value, state)).ToArray();
             state.AggregateResult(operation, values);

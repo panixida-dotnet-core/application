@@ -131,13 +131,27 @@ internal sealed partial class PageState
                 current.Add(pair.Key, pair.Value);
                 changed = true;
             }
-            else if (!pair.Value.IsSubsetOf(existing))
+            else
             {
-                current[pair.Key] = existing.Union(pair.Value);
-                changed = true;
+                var values = pair.Key is Allocation site && IsList(site.Site.Type)
+                    ? IncludeOptionalSlots(existing, pair.Value)
+                    : pair.Value;
+                if (!values.IsSubsetOf(existing))
+                {
+                    current[pair.Key] = existing.Union(values);
+                    changed = true;
+                }
             }
         }
 
         return changed;
+    }
+
+    private static Origins IncludeOptionalSlots(Origins previous, Origins incoming)
+    {
+        var before = PageTuple.Indices(previous).Count();
+        var after = PageTuple.Indices(incoming).Count();
+        var optional = Enumerable.Range(Math.Min(before, after), Math.Abs(after - before));
+        return incoming.Union(optional.Cast<object>());
     }
 }

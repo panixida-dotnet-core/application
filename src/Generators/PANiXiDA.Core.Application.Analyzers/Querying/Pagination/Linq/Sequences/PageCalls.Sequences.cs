@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Async;
 using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Flow;
 using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Iteration;
 using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Linq.Sets;
@@ -53,7 +54,7 @@ internal sealed partial class PageCalls
         }
 
         state.Resume(result!);
-        state.RecordValue(steps[0].Cursor, contents);
+        state.RecordValue(steps[0].Cursor, PageTaskBatch.Mark(contents));
         return ready;
     }
 

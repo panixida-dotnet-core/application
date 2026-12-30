@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis.Operations;
 
+using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Async;
 using PANiXiDA.Core.Application.Analyzers.Querying.Pagination.Collections.Dictionaries;
 
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
@@ -22,7 +23,7 @@ internal sealed partial class PageState
 
         if (contracts.IsWhenAll(call.TargetMethod))
         {
-            return ArrayContents(Origin(call.Arguments[0].Value));
+            return PageTaskBatch.Mark(ArrayContents(Origin(call.Arguments[0].Value)));
         }
 
         if (contracts.IsFromResult(call.TargetMethod) || contracts.IsSuccess(call.TargetMethod))
