@@ -14,10 +14,15 @@ internal sealed class PageTuple
             !SymbolEqualityComparer.Default.Equals(element.CorrespondingTupleField, field.CorrespondingTupleField)).Count();
     }
 
-    internal Origins Create(IEnumerable<Origins?> elements)
+    internal Origins Create(IEnumerable<Origins?> elements, long? sourceLength = null)
     {
         var values = elements.ToArray();
         var tuple = Origins.Empty.Union(values.SelectMany((element, index) => Tags(index, element)));
+        if (sourceLength.HasValue)
+        {
+            tuple = tuple.Add(sourceLength.Value);
+        }
+
         for (var index = 0; index < values.Length; index++)
         {
             this.elements[(tuple, index)] = values[index];

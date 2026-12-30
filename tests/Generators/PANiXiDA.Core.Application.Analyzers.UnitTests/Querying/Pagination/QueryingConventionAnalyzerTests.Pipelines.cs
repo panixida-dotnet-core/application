@@ -419,6 +419,8 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("Enumerable.Repeat(other, 4097).Skip(4097).DefaultIfEmpty(input).First()", 0)]
     [InlineData("Enumerable.Repeat(other, int.MaxValue).Skip(int.MaxValue - 1).DefaultIfEmpty(input).First()", 1)]
     [InlineData("Enumerable.Repeat(input, 9000).Skip(1).DefaultIfEmpty(other).First()", 0)]
+    [InlineData("Enumerable.Repeat(other, 4097).Skip(1).Skip(4096).DefaultIfEmpty(input).First()", 0)]
+    [InlineData("Enumerable.Repeat(other, 4098).Skip(1).Skip(4096).DefaultIfEmpty(input).First()", 1)]
     public async Task Analyze_WhenSkippingBeyondTheStorageLimit_PreservesRemainingElements(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""

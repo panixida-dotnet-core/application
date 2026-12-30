@@ -72,8 +72,8 @@ internal sealed partial class PageState
             return Allocate(count, []).Union(AllocateUnknown(call, value));
         }
 
-        var contents = tuples.Create(Enumerable.Repeat(value, Math.Max(0, Math.Min(MaximumTrackedLength, length))));
-        return AllocateStorage(call, length > MaximumTrackedLength ? contents.Add((long)length) : contents);
+        var items = Enumerable.Repeat(value, Math.Max(0, Math.Min(MaximumTrackedLength, length)));
+        return AllocateStorage(call, tuples.Create(items, length > MaximumTrackedLength ? length : null));
     }
 
     private Origins AllocateUnknown(IOperation site, Origins? value)

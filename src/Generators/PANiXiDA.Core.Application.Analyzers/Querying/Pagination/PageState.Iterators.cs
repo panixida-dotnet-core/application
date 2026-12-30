@@ -335,13 +335,8 @@ internal sealed partial class PageState
         }
 
         var length = contents.OfType<long>().FirstOrDefault();
-        if (length > count)
-        {
-            var remaining = Math.Min(MaximumTrackedLength, length - count.Value);
-            return MaximumTrackedLength - (int)remaining;
-        }
-
-        return count;
+        var omitted = Math.Max(0, length - MaximumTrackedLength - PageIteration.PreviousSkips(pipeline));
+        return (int)Math.Max(0, count.Value - omitted);
     }
 
     private Iterator[] Inputs(IInvocationOperation call, IArgumentOperation argument)

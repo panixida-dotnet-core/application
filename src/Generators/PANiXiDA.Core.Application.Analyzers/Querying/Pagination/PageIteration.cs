@@ -77,6 +77,12 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
     internal Allocation? ArraySource => Source(pipeline);
     internal static Allocation? Source(object? chain) => (Walk(chain).LastOrDefault().Previous ?? chain) as Allocation?;
 
+    internal static long PreviousSkips(object? chain)
+    {
+        return Walk(chain).Where(stage => stage.Call.TargetMethod.Name == nameof(Enumerable.Skip))
+            .Sum(stage => (long)Math.Max(0, Bound(stage.Call).GetValueOrDefault()));
+    }
+
     internal static bool CanExceed(object? chain, int count)
     {
         return !Walk(chain).Any(stage => stage.Call.TargetMethod.Name == nameof(Enumerable.Take) && stage.Count <= count);
