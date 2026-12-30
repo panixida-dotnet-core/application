@@ -6,7 +6,6 @@ namespace PANiXiDA.Core.Application.Analyzers.Architecture;
 
 internal sealed class ApplicationSymbols(Compilation compilation)
 {
-    internal const string DomainSuffix = ".Domain";
     internal const string CommandSuffix = "Command";
     internal const string QuerySuffix = "Query";
 

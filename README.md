@@ -396,6 +396,23 @@ Permission names in failure messages are sorted using `StringComparer.Ordinal`.
 permissions. Token validation and `ICurrentUser` belong to transport adapters;
 resource-specific access rules belong to the application.
 
+## Generated enums
+
+For each public, concrete `Enumeration<T>` in `Shop.Domain`, the generator exposes a
+matching enum in `Shop.Application.Enumerations`. Use it in Presentation DTOs without
+referencing Domain.
+
+```csharp
+using Shop.Application.Enumerations;
+
+public sealed record OrderResponse(OrderStatus Status);
+```
+
+Declare values as public static readonly fields of the enumeration type. Use field
+names that match the domain names, such as `Draft` for `nameof(Draft)`. JSON uses
+these names. The generated numeric values start at 1 and are local to the enum.
+Use the domain enumeration for stable IDs.
+
 ## Domain Value Validation
 
 `MustBeValidDomainValue` adds a FluentValidation rule that calls a domain value factory returning `Result<T>`.

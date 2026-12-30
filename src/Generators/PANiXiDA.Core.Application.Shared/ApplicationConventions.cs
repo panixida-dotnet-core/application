@@ -7,11 +7,25 @@ internal static class ApplicationConventions
     internal const string DiagnosticCategory = "PApplication";
     internal const string CommaSeparator = ", ";
     internal const string ApplicationSuffix = ".Application";
+    internal const string DomainSuffix = ".Domain";
     internal const char InterfacePrefix = 'I';
 
     internal static bool IsApplication(IAssemblySymbol? assembly)
     {
         return assembly?.Name.EndsWith(ApplicationSuffix, StringComparison.Ordinal) == true;
+    }
+
+    internal static IAssemblySymbol? FindDomain(Compilation compilation)
+    {
+        if (!IsApplication(compilation.Assembly))
+        {
+            return null;
+        }
+
+        var name = compilation.Assembly.Name;
+        var domainName = name.Substring(0, name.Length - ApplicationSuffix.Length) + DomainSuffix;
+        var domains = compilation.SourceModule.ReferencedAssemblySymbols.Where(assembly => assembly.Name == domainName).ToArray();
+        return domains.Length == 1 ? domains[0] : null;
     }
 
     internal static bool IsPublic(INamedTypeSymbol type)

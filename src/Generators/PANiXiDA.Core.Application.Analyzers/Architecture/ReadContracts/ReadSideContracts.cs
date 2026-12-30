@@ -36,7 +36,7 @@ internal sealed partial class ReadSideContracts(Compilation compilation, Applica
 
     private static bool IsDomainType(ITypeSymbol type)
     {
-        return UnwrapNullable(type).ContainingAssembly?.Name.EndsWith(ApplicationSymbols.DomainSuffix, StringComparison.Ordinal) == true;
+        return UnwrapNullable(type).ContainingAssembly?.Name.EndsWith(ApplicationConventions.DomainSuffix, StringComparison.Ordinal) == true;
     }
 
     private bool IsPrimitive(ITypeSymbol type)
