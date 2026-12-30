@@ -34,4 +34,5 @@ internal static class ApplicationDiagnosticIds
     internal const string QueryHandlerPaginationPair = "PAPPLICATION030";
     internal const string ReadRepositoryPaginationPair = "PAPPLICATION031";
     internal const string PageInputForwarding = "PAPPLICATION032";
+    internal const string FeatureVisibility = "PAPPLICATION033";
 }

@@ -47,6 +47,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
             }
 
             var requestRole = _symbols.RequestSuffix(type);
+            AnalyzeFeatureVisibility(context, type, requestRole, isReadModel);
             if (requestRole is not null)
             {
                 AnalyzeUseCase(context, type, requestRole);

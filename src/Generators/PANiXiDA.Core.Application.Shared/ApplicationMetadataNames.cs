@@ -16,6 +16,7 @@ internal static class ApplicationMetadataNames
     internal const string ResultPatternAssembly = "PANiXiDA.Core.ResultPattern";
     internal const string Result = ResultPatternAssembly + ".Result`1";
 
+    internal const string CompilerGeneratedAttribute = "System.Runtime.CompilerServices.CompilerGeneratedAttribute";
     internal const string SystemNamespace = "System";
     internal const string SystemNamespacePrefix = SystemNamespace + NamespaceSeparator;
     internal const string Guid = SystemNamespacePrefix + "Guid";

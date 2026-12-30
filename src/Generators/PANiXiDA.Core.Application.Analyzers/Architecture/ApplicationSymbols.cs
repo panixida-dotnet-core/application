@@ -19,6 +19,7 @@ internal sealed class ApplicationSymbols(Compilation compilation)
     private const string AggregateRootName = "PANiXiDA.Core.Domain.AggregateRoots.IAggregateRoot";
     private const string WriteRepositoryName = "PANiXiDA.Core.Domain.Abstractions.IRepository`2";
 
+    internal INamedTypeSymbol? CompilerGenerated { get; } = compilation.GetTypeByMetadataName(ApplicationMetadataNames.CompilerGeneratedAttribute);
     internal INamedTypeSymbol? Command { get; } = compilation.GetTypeByMetadataName(CommandName);
     internal INamedTypeSymbol? Query { get; } = compilation.GetTypeByMetadataName(ApplicationMetadataNames.Query);
     internal INamedTypeSymbol? CommandHandler { get; } = compilation.GetTypeByMetadataName(CommandHandlerName);

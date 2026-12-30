@@ -14,7 +14,6 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed partial class QueryingConventionAnalyzer : DiagnosticAnalyzer
 {
-    private const string CompilerGeneratedAttribute = "System.Runtime.CompilerServices.CompilerGeneratedAttribute";
     private const string SpecialNameAttribute = "System.Runtime.CompilerServices.SpecialNameAttribute";
     private const string PaginationParameterName = "paginationParameters";
     private const string SortingParameterName = "sortingParameters";
@@ -187,7 +186,7 @@ public sealed partial class QueryingConventionAnalyzer : DiagnosticAnalyzer
         internal INamedTypeSymbol? Query { get; } = assembly.GetTypeByMetadataName(ApplicationMetadataNames.Query);
         internal INamedTypeSymbol? QueryHandler { get; } = assembly.GetTypeByMetadataName(ApplicationMetadataNames.QueryHandler);
         internal INamedTypeSymbol? ReadRepository { get; } = assembly.GetTypeByMetadataName(ApplicationMetadataNames.ReadRepository);
-        internal INamedTypeSymbol? CompilerGenerated { get; } = compilation.GetTypeByMetadataName(CompilerGeneratedAttribute);
+        internal INamedTypeSymbol? CompilerGenerated { get; } = compilation.GetTypeByMetadataName(ApplicationMetadataNames.CompilerGeneratedAttribute);
         internal INamedTypeSymbol? SpecialName { get; } = compilation.GetTypeByMetadataName(SpecialNameAttribute);
     }
 }
