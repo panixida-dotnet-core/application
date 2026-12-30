@@ -173,12 +173,13 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("new[] { \"A\", \"a\" }.ToHashSet(StringComparer.OrdinalIgnoreCase).Skip(1).Select(x => { sortingParameters = other; return x; }).ToList();", 0)]
     [InlineData("new[] { \"A\", \"a\" }.ToHashSet(StringComparer.Ordinal).Skip(1).Select(x => { sortingParameters = other; return x; }).ToList();", 1)]
     [InlineData("var values = new[] { input }.ToList(); var set = values.ToHashSet(); values[0] = other; sortingParameters = set.First();", 0)]
+    [InlineData("new[] { input }.Select(selector).ToHashSet().Select(x => { sortingParameters = other; return x; }).ToList();", 1)]
     public async Task Analyze_WhenMaterializingHashSets_AccountsForDuplicateAndUnorderedValues(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
             public class Mapper
             {
-                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag, Func<SortingParameters, int> selector)
                 {
                     var input = sortingParameters;
                     var other = SortingParameters.None;
