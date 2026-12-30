@@ -46,6 +46,12 @@ internal sealed partial class PageCalls
             return state;
         }
 
+        if (call.TargetMethod.Name == PageIteration.ToHashSet)
+        {
+            MaterializeSet(steps, state);
+            return state;
+        }
+
         if (call.TargetMethod.Name == nameof(Enumerable.Aggregate))
         {
             Aggregate(steps, state, caller);

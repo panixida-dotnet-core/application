@@ -26,6 +26,11 @@ internal sealed class PaginationContracts(IAssemblySymbol application, Compilati
                 && ApplicationSymbolFacts.Same(type, nullable.TypeArguments[0]);
     }
 
+    internal bool CanNarrowArray(ITypeSymbol type, ITypeSymbol target)
+    {
+        return compilation.ClassifyConversion(type, target).IsReference;
+    }
+
     internal bool HasPaginationParameters(ITypeSymbol type)
     {
         return GetProperties(type).Any(property => property.RefKind == RefKind.None && ApplicationSymbolFacts.Same(property.Type, Parameters));

@@ -22,7 +22,7 @@ internal sealed partial class PageState
 
     private static readonly HashSet<string> Materializers =
         [
-            nameof(Enumerable.ToArray), nameof(Enumerable.ToList), nameof(Enumerable.ToDictionary), nameof(Enumerable.ToLookup), "ToHashSet",
+            nameof(Enumerable.ToArray), nameof(Enumerable.ToList), nameof(Enumerable.ToDictionary), nameof(Enumerable.ToLookup), PageIteration.ToHashSet,
             nameof(Enumerable.Count), nameof(Enumerable.LongCount), nameof(Enumerable.Last), nameof(Enumerable.LastOrDefault),
             nameof(Enumerable.Single), nameof(Enumerable.SingleOrDefault), nameof(Enumerable.Sum), nameof(Enumerable.Average),
             nameof(Enumerable.Min), nameof(Enumerable.Max), PageIteration.MinBy, PageIteration.MaxBy, nameof(Enumerable.Aggregate)
@@ -91,7 +91,12 @@ internal sealed partial class PageState
             return true;
         }
 
-        return type.IsSealed || type.TypeKind == TypeKind.Array ? false : null;
+        if (type.TypeKind == TypeKind.Array)
+        {
+            return contracts.CanNarrowArray(type, target) ? null : false;
+        }
+
+        return type.IsSealed ? false : null;
     }
 
     internal void Materialize(IInvocationOperation call, List<(Origins? Value, bool Optional)> values)

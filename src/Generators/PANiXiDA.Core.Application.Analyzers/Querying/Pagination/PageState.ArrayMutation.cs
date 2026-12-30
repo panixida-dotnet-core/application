@@ -17,13 +17,18 @@ internal sealed partial class PageState
         }
 
         var arguments = call.Arguments.OrderBy(argument => argument.Parameter!.Ordinal).Select(argument => argument.Value).ToArray();
+        if (method.Name == nameof(Array.Reverse) && arguments.Length == 1)
+        {
+            ReverseArray(arguments[0]);
+            return true;
+        }
+
         var copy = method.Name == nameof(Array.Copy);
         var fill = method.Name == ArrayFill;
         var source = ArrayContents(Origin(arguments[0]));
         var target = copy ? CopyDestination(arguments) : 0;
         var destination = Origin(arguments[target]);
-        var items = tuples.Elements(source).ToArray();
-        var (start, count) = ArrayRange(arguments, copy, fill, items.Length);
+        var (start, count) = ArrayRange(arguments, copy, fill, PageTuple.Indices(source).Count());
         if (start is null || count is null)
         {
             WriteArray(Slots(destination, null), null, false);
@@ -38,14 +43,27 @@ internal sealed partial class PageState
             var item = method.Name switch
             {
                 ArrayFill => Origin(arguments[1]),
-                nameof(Array.Reverse) => items.ElementAtOrDefault(start.Value + count.Value - 1 - index),
-                nameof(Array.Copy) when from is int position => items.ElementAtOrDefault(position + index),
+                nameof(Array.Reverse) => ReadPosition(source, start.Value + count.Value - 1 - index),
+                nameof(Array.Copy) when from is int position => ReadPosition(source, position + index),
                 _ => null
             };
             WriteArray(Slots(destination, start.Value + index), item, ready);
         }
 
         return true;
+    }
+
+    private void ReverseArray(IOperation array)
+    {
+        var sites = Allocations(Origin(array)).ToArray();
+        foreach (var site in sites)
+        {
+            var previous = arrays[site];
+            var reversed = SequenceValues([.. StoredValues(previous).Reverse()]);
+            arrays[site] = sites.Length == 1 ? reversed : previous.Union(reversed);
+            changedSlots = changedSlots.Add((site, (int?)null));
+            UpdateCompletion(site, null, false);
+        }
     }
 
     private static int CopyDestination(IOperation[] arguments) => arguments.Length == 3 ? 1 : 2;

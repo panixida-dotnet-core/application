@@ -580,6 +580,10 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("new int?[] { null }.OfType<int>()", 0)]
     [InlineData("new[] { new[] { 1 } }.OfType<int[]>()", 1)]
     [InlineData("new[] { new[] { 1 } }.OfType<int>()", 0)]
+    [InlineData("new[] { array }.OfType<string[]>()", 1)]
+    [InlineData("new[] { array }.OfType<int[]>()", 0)]
+    [InlineData("new[] { array }.OfType<object[]>()", 1)]
+    [InlineData("new[] { array }.OfType<System.Collections.Generic.IEnumerable<string>>()", 1)]
     public async Task Analyze_WhenFilteringByType_UsesRuntimeCompatibility(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
@@ -588,6 +592,7 @@ public sealed partial class QueryingConventionAnalyzerTests
                 public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
                 {
                     int? value = 1;
+                    object[] array = new string[0];
                     {{statement}}.Select(x => { sortingParameters = SortingParameters.None; return x; }).ToArray();
                     return new PageQuery(paginationParameters, sortingParameters);
                 }

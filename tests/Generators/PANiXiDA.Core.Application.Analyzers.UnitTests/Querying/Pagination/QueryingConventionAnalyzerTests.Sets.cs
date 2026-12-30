@@ -158,4 +158,36 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Hash sets retain source origins without depending on enumeration order")]
+    [InlineData("sortingParameters = new[] { input }.ToHashSet().First();", 0)]
+    [InlineData("sortingParameters = new[] { other }.ToHashSet().First();", 1)]
+    [InlineData("sortingParameters = new[] { input, input }.ToHashSet().First();", 0)]
+    [InlineData("sortingParameters = new[] { input, other }.ToHashSet().First();", 1)]
+    [InlineData("sortingParameters = new[] { input, other }.ToHashSet().Last();", 1)]
+    [InlineData("sortingParameters = new[] { input }.Where(x => flag).ToHashSet().FirstOrDefault(other);", 1)]
+    [InlineData("sortingParameters = new[] { input }.Where(x => flag).ToHashSet().FirstOrDefault(input);", 0)]
+    [InlineData("sortingParameters = Array.Empty<SortingParameters>().ToHashSet().FirstOrDefault(input);", 0)]
+    [InlineData("new[] { 1, 1 }.ToHashSet().Skip(1).Select(x => { sortingParameters = other; return x; }).ToList();", 0)]
+    [InlineData("new[] { 1, 2 }.ToHashSet().Skip(1).Select(x => { sortingParameters = other; return x; }).ToList();", 1)]
+    [InlineData("new[] { \"A\", \"a\" }.ToHashSet(StringComparer.OrdinalIgnoreCase).Skip(1).Select(x => { sortingParameters = other; return x; }).ToList();", 0)]
+    [InlineData("new[] { \"A\", \"a\" }.ToHashSet(StringComparer.Ordinal).Skip(1).Select(x => { sortingParameters = other; return x; }).ToList();", 1)]
+    [InlineData("var values = new[] { input }.ToList(); var set = values.ToHashSet(); values[0] = other; sortingParameters = set.First();", 0)]
+    public async Task Analyze_WhenMaterializingHashSets_AccountsForDuplicateAndUnorderedValues(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var input = sortingParameters;
+                    var other = SortingParameters.None;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
