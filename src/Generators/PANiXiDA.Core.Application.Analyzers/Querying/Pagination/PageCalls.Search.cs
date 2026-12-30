@@ -21,7 +21,7 @@ internal sealed partial class PageCalls
         var length = count?.Value.ConstantValue.Value as int?;
         var skip = reverse && offset.HasValue ? items.Length - offset.Value - 1 : offset ?? 0;
         var uncertain = start is not null && offset is null || count is not null && length is null;
-        var source = reverse ? items.Reverse() : items;
+        var source = reverse ? Enumerable.Reverse(items) : items;
         return source.Skip(skip).Take(length ?? items.Length)
             .SelectMany(item => Replay(state, item.Item, item.Optional || uncertain));
     }
