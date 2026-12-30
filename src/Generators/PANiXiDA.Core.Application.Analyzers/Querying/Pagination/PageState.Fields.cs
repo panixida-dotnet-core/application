@@ -14,8 +14,15 @@ internal sealed partial class PageState
 
     private bool StoresInputs(ITypeSymbol type)
     {
-        return type.GetMembers().OfType<IFieldSymbol>()
-            .Any(field => !field.IsStatic && ApplicationSymbolFacts.Same(field.Type, expected));
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            if (current.GetMembers().OfType<IFieldSymbol>().Any(field => !field.IsStatic && ApplicationSymbolFacts.Same(field.Type, expected)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool IsStorageProperty(IPropertyReferenceOperation property)

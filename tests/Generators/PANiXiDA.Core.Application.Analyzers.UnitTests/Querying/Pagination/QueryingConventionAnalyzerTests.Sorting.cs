@@ -49,4 +49,32 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "An unknown sort length can leave captured state unchanged")]
+    [InlineData("Array.Sort(values, 0, count, comparer);", 1)]
+    [InlineData("Array.Sort(values, 0, 2, comparer);", 0)]
+    [InlineData("Array.Sort(values, comparer);", 0)]
+    [InlineData("Array.Sort(values, 0, 1, comparer);", 1)]
+    [InlineData("values.ToList().Sort(0, count, comparer);", 1)]
+    [InlineData("values.ToList().Sort(0, 2, comparer);", 0)]
+    [InlineData("Array.Sort(values, new[] { 0, 1 }, 0, count, comparer);", 1)]
+    public async Task Analyze_WhenSortingWithAnUnknownLength_MergesSkippedComparisons(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int count)
+                {
+                    var saved = sortingParameters;
+                    sortingParameters = SortingParameters.None;
+                    var comparer = System.Collections.Generic.Comparer<int>.Create((a,b) => { sortingParameters = saved; return 0; });
+                    var values = new[] { 1, 2 };
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

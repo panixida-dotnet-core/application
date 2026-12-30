@@ -36,10 +36,15 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("holder.Sort = input; second.Sort = input; var first = holder; ref var alias = ref holder.Sort; holder = second; alias = other; sortingParameters = first.Sort;", 1)]
     [InlineData("holder.Sort = input; second.Sort = input; ref var alias = ref holder.Sort; holder = second; alias = other; sortingParameters = second.Sort;", 0)]
     [InlineData("holder.Sort = input; void Set(ref SortingParameters x) => x = other; Set(ref holder.Sort); sortingParameters = holder.Sort;", 1)]
+    [InlineData("var derived = new Derived(); derived.Sort = input; sortingParameters = derived.Sort;", 0)]
+    [InlineData("var derived = new Derived(); derived.Sort = other; sortingParameters = derived.Sort;", 1)]
+    [InlineData("var derived = new Derived { Sort = input }; holder = derived; holder.Sort = other; sortingParameters = derived.Sort;", 1)]
+    [InlineData("var derived = new Derived(); derived.Property = input; sortingParameters = derived.Property;", 0)]
     public async Task Analyze_WhenForwardingThroughAField_TracksWritesByReceiver(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
-            public sealed class Holder
+            public sealed class Derived : Holder { }
+            public class Holder
             {
                 public static SortingParameters Shared = null!;
                 public SortingParameters Sort = null!;

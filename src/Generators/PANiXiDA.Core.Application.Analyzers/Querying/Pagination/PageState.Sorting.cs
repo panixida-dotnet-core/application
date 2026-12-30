@@ -35,7 +35,7 @@ internal sealed partial class PageState
         var comparison = call.Arguments.FirstOrDefault(item => item.Parameter!.Name is "comparison" or "comparer");
         if (comparison is not null && length is not < 2)
         {
-            CompareRange(call, calls, comparison.Value, sites, range.Start);
+            CompareRange(call, calls, comparison.Value, sites, range.Start, count is not null && length is null);
         }
 
         Reorder(sites, range);
@@ -48,7 +48,7 @@ internal sealed partial class PageState
         return true;
     }
 
-    private void CompareRange(IInvocationOperation call, PageCalls calls, IOperation comparison, Allocation[] sites, int start)
+    private void CompareRange(IInvocationOperation call, PageCalls calls, IOperation comparison, Allocation[] sites, int start, bool unknownLength)
     {
         if (sites.Length == 0)
         {
@@ -66,7 +66,7 @@ internal sealed partial class PageState
                 continue;
             }
 
-            var optional = sites.Length > 1 || StoredValues(arrays[site]).Count(item => !item.Optional) < start + 2;
+            var optional = unknownLength || sites.Length > 1 || StoredValues(arrays[site]).Count(item => !item.Optional) < start + 2;
             var previous = optional ? Copy() : null;
             calls.CompareItems(call, this, comparison, values[0], values[1]);
             if (previous is not null)
