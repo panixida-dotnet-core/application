@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -33,7 +32,7 @@ public sealed partial class SortingValidatorGenerator
     private const string EscapedIdentifierPrefix = "@";
     private const string GeneratedFileSuffix = ".g.cs";
 
-    private static void Generate(SourceProductionContext context, ImmutableArray<INamedTypeSymbol?> symbols)
+    private static void Generate(SourceProductionContext context, IEnumerable<INamedTypeSymbol?> symbols)
     {
         var models = symbols.OfType<INamedTypeSymbol>().Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).ToArray();
         var names = models.GroupBy(SortingValidatorNames.GetQualifiedValidatorName).ToDictionary(group => group.Key, group => group.Count());

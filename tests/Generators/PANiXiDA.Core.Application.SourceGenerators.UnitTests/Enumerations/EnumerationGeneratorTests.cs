@@ -6,7 +6,8 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 
-using PANiXiDA.Core.Application.SourceGenerators.Enumerations;
+using PANiXiDA.Core.Application.Querying.Sorting;
+using PANiXiDA.Core.Application.SourceGenerators.Querying.Sorting;
 
 namespace PANiXiDA.Core.Application.SourceGenerators.UnitTests.Enumerations;
 
@@ -16,6 +17,7 @@ public sealed class EnumerationGeneratorTests
         public sealed class Status(int id, string name) : Enumeration<Status>(id, name)
         {
             public static readonly Status Pending = new(42, nameof(Pending));
+            public static readonly Status Rejected = new(93, nameof(Rejected));
             public static readonly Status Active = new(90, nameof(Active));
             public static readonly string Label = "Example";
             public readonly string Description = name;
@@ -48,7 +50,7 @@ public sealed class EnumerationGeneratorTests
         assembly.GetReferencedAssemblies().ShouldNotContain(reference => reference.Name == "Shop.Domain");
         var type = assembly.GetType("Shop.Application.Enumerations.Status", throwOnError: true)!;
         type.IsEnum.ShouldBeTrue();
-        Enum.GetNames(type).ShouldBe(["Active", "Pending"]);
+        Enum.GetNames(type).ShouldBe(["Active", "Pending", "Rejected"]);
         Enum.IsDefined(type, 0).ShouldBeFalse();
         var presentation = Compilation("Shop.Presentation", """
             using Shop.Application.Enumerations;
@@ -91,6 +93,28 @@ public sealed class EnumerationGeneratorTests
         result.GeneratedSources.Length.ShouldBe(1);
     }
 
+    [Fact(DisplayName = "Sorting includes generated enums on read models in the same compilation")]
+    public void Generate_WhenReadModelUsesGeneratedEnums_IncludesDirectNullableAndNestedPaths()
+    {
+        var (result, application) = Generate([Domain("Shop.Domain", Status)], source: """
+            using PANiXiDA.Core.Application.Querying;
+            using State = Shop.Application.Enumerations.Status;
+            public sealed record Details(State? Payment);
+            public sealed record OrderReadModel(State Status, State? Next, Details Details) : IReadModel;
+            """);
+
+        result.Diagnostics.ShouldBeEmpty();
+        var assembly = Assembly.Load(Emit(application));
+        var type = assembly.GetType("OrderReadModelSortingValidator", throwOnError: true)!;
+        var validator = (SortingParametersValidator)Activator.CreateInstance(type)!;
+        foreach (var field in new[] { "Details.Payment", "Next", "Status" })
+        {
+            validator.Validate(SortingParameters.Ascending(field)).IsValid.ShouldBeTrue();
+        }
+
+        validator.Validate(SortingParameters.Ascending("Details")).IsValid.ShouldBeFalse();
+    }
+
     [Fact(DisplayName = "Generated enum JSON uses field names and rejects integer representations")]
     public void Generate_WhenSerializingEnums_RoundTripsNamesOnly()
     {
@@ -100,11 +124,29 @@ public sealed class EnumerationGeneratorTests
         var value = JsonSerializer.Deserialize("\"Pending\"", type);
 
         value.ShouldBe(Enum.Parse(type, "Pending"));
+        JsonSerializer.Deserialize("\" Pending \"", type).ShouldBe(value);
+        Should.Throw<JsonException>(() => JsonSerializer.Deserialize("\"Active, Pending\"", type));
+        Should.Throw<JsonException>(() => JsonSerializer.Deserialize("\"Active, Active\"", type));
+        Should.Throw<JsonException>(() => JsonSerializer.Deserialize("\"pending\"", type));
         JsonSerializer.Serialize(value, type).ShouldBe("\"Pending\"");
         Should.Throw<JsonException>(() => JsonSerializer.Deserialize("1", type));
         Should.Throw<JsonException>(() => JsonSerializer.Deserialize("\"1\"", type));
         Should.Throw<JsonException>(() => JsonSerializer.Deserialize("\"Missing\"", type));
         Should.Throw<JsonException>(() => JsonSerializer.Serialize(Enum.ToObject(type, 0), type));
+    }
+
+    [Fact(DisplayName = "Generated enum dictionary keys round trip by name")]
+    public void Generate_WhenEnumIsADictionaryKey_RoundTripsNames()
+    {
+        var (_, application) = Generate([Domain("Shop.Domain", Status)]);
+        var type = Assembly.Load(Emit(application)).GetType("Shop.Application.Enumerations.Status", throwOnError: true)!;
+        var dictionary = typeof(Dictionary<,>).MakeGenericType(type, typeof(int));
+        const string json = """{"Active":1}""";
+
+        var value = JsonSerializer.Deserialize(json, dictionary);
+
+        JsonSerializer.Serialize(value, dictionary).ShouldBe(json);
+        Should.Throw<JsonException>(() => JsonSerializer.Deserialize("""{"Active, Pending":1}""", dictionary));
     }
 
     [Theory(DisplayName = "Generation requires the Application assembly and its matching Domain")]
@@ -202,7 +244,7 @@ public sealed class EnumerationGeneratorTests
         MetadataReference[] domains, string name = "Shop.Application", string source = "", string? rootNamespace = null)
     {
         var input = Compilation(name, source, domains);
-        GeneratorDriver driver = CSharpGeneratorDriver.Create(new EnumerationGenerator());
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new SortingValidatorGenerator());
         if (rootNamespace is not null)
         {
             driver = driver.WithUpdatedAnalyzerConfigOptions(new ProjectOptions(rootNamespace));

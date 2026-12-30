@@ -408,10 +408,10 @@ using Shop.Application.Enumerations;
 public sealed record OrderResponse(OrderStatus Status);
 ```
 
-Declare values as public static readonly fields of the enumeration type. Use field
-names that match the domain names, such as `Draft` for `nameof(Draft)`. JSON uses
-these names. The generated numeric values start at 1 and are local to the enum.
-Use the domain enumeration for stable IDs.
+Declare values as public static readonly fields of the enumeration type with matching
+names, such as `Draft = new(1, nameof(Draft))`. JSON accepts one case-sensitive name
+and trims surrounding whitespace. Generated ordinals start at 1 and can change when
+members are added. Use the domain enumeration for stable IDs.
 
 ## Domain Value Validation
 
