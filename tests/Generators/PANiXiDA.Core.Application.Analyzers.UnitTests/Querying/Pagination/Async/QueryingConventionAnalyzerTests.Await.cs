@@ -1,0 +1,153 @@
+namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Querying;
+
+public sealed partial class QueryingConventionAnalyzerTests
+{
+    [Theory(DisplayName = "Async functions apply synchronous writes before suspension and continue at await")]
+    [InlineData("await gate.Task; sortingParameters = SortingParameters.None;", "_ = Reset();", 0)]
+    [InlineData("await gate.Task; sortingParameters = SortingParameters.None;", "Reset().Wait();", 1)]
+    [InlineData("await gate.Task; sortingParameters = SortingParameters.None;", "Reset().GetAwaiter().GetResult();", 1)]
+    [InlineData("await Task.CompletedTask; try { sortingParameters = SortingParameters.None; throw new Exception(); } catch { sortingParameters = saved; }", "_ = Reset();", 0)]
+    [InlineData("await Task.CompletedTask; try { sortingParameters = SortingParameters.None; throw new Exception(); } finally { sortingParameters = saved; }", "_ = Reset();", 0)]
+    [InlineData("await Task.CompletedTask; try { throw new Exception(); } finally { sortingParameters = SortingParameters.None; }", "_ = Reset();", 1)]
+    [InlineData("await gate.Task; sortingParameters = SortingParameters.None;", "await Reset().ConfigureAwait(false);", 1)]
+    [InlineData("await gate.Task.ConfigureAwait(false); sortingParameters = SortingParameters.None;", "_ = Reset();", 0)]
+    [InlineData("await Task.CompletedTask.ConfigureAwait(false); sortingParameters = SortingParameters.None;", "_ = Reset();", 1)]
+    [InlineData("await Task.CompletedTask; sortingParameters = SortingParameters.None; throw new InvalidOperationException();", "_ = Reset();", 1)]
+    [InlineData("await gate.Task; sortingParameters = SortingParameters.None; throw new InvalidOperationException();", "_ = Reset();", 0)]
+    [InlineData("await Task.CompletedTask; sortingParameters = SortingParameters.None; throw new InvalidOperationException();", "try { await Reset(); } catch { return new PageQuery(paginationParameters, sortingParameters); } return null!;", 1)]
+    [InlineData("await gate.Task; sortingParameters = SortingParameters.None;", "await Reset();", 1)]
+    [InlineData("await gate.Task; sortingParameters = SortingParameters.None;", "var pending = Reset(); gate.SetResult(true); await pending;", 1)]
+    [InlineData("sortingParameters = SortingParameters.None; await gate.Task; sortingParameters = saved;", "_ = Reset();", 1)]
+    [InlineData("sortingParameters = SortingParameters.None; await gate.Task; sortingParameters = saved;", "await Reset();", 0)]
+    [InlineData("await Task.CompletedTask; sortingParameters = SortingParameters.None;", "_ = Reset();", 1)]
+    [InlineData("await Task.FromResult(0); sortingParameters = SortingParameters.None;", "_ = Reset();", 1)]
+    [InlineData("await Task.Yield(); sortingParameters = SortingParameters.None;", "_ = Reset();", 0)]
+    [InlineData("var wait = gate.Task; await wait; sortingParameters = SortingParameters.None;", "_ = Reset();", 0)]
+    [InlineData("await gate.Task; sortingParameters = SortingParameters.None;", "var pending = Reset(); await pending; sortingParameters = saved; await pending;", 0)]
+    public async Task Analyze_WhenALocalFunctionSuspends_TracksTheSynchronousPrefix(string body, string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public async Task<PageQuery> Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var saved = sortingParameters;
+                    var gate = new TaskCompletionSource<bool>();
+                    async Task Reset() { {{body}} }
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Awaited local calls retain the returned paging member after suspension")]
+    [InlineData("sortingParameters", 0)]
+    [InlineData("SortingParameters.None", 1)]
+    public async Task Analyze_WhenAwaitingALocalResult_TracksTheReturnedValue(string result, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public async Task<PageQuery> Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    async Task<SortingParameters> Read()
+                    {
+                        await Task.Yield();
+                        return {{result}};
+                    }
+                    var sort = await Read();
+                    return new PageQuery(paginationParameters, sort);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Multiple awaits reuse a completed task's result without repeating its writes")]
+    [InlineData("sortingParameters", 0)]
+    [InlineData("SortingParameters.None", 1)]
+    public async Task Analyze_WhenAwaitingTheSameTaskTwice_KeepsItsResult(string value, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public async Task<PageQuery> Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    async Task<SortingParameters> Read()
+                    {
+                        await Task.Yield();
+                        return {{value}};
+                    }
+                    var pending = Read();
+                    _ = await pending;
+                    sortingParameters = SortingParameters.None;
+                    var sort = await pending;
+                    return new PageQuery(paginationParameters, sort);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Awaiting a known completed task through an alias continues synchronously")]
+    [InlineData("var ready = Task.CompletedTask;", 1)]
+    [InlineData("var first = Task.CompletedTask; var ready = first;", 1)]
+    [InlineData("var ready = Task.FromResult(42);", 1)]
+    [InlineData("var ready = ValueTask.CompletedTask;", 1)]
+    [InlineData("Task ready = Task.CompletedTask; ready = gate.Task;", 0)]
+    [InlineData("Task ready = Task.CompletedTask; if (flag) ready = gate.Task;", 0)]
+    [InlineData("Task ready = gate.Task; ready = Task.CompletedTask;", 1)]
+    [InlineData("var holder = new Holder(); holder.Ready = Task.CompletedTask; var ready = gate.Task;", 0)]
+    public async Task Analyze_WhenAwaitingAnAlias_TracksKnownCompletion(string declaration, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Holder { public Task Ready { get; set; } = Task.CompletedTask; }
+            public class Mapper(bool flag)
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var gate = new TaskCompletionSource<bool>();
+                    {{declaration}}
+                    async Task Reset() { await ready; sortingParameters = SortingParameters.None; }
+                    _ = Reset();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+
+    [Theory(DisplayName = "Nongeneric task adapters retain pending work only for recognized task types")]
+    [InlineData("Task", "await Reset().ConfigureAwait(false);", 1)]
+    [InlineData("ValueTask", "await Reset().ConfigureAwait(false);", 1)]
+    [InlineData("ValueTask", "await Reset().AsTask().ConfigureAwait(false);", 1)]
+    [InlineData("Task", "_ = Reset();", 0)]
+    public async Task Analyze_WhenUsingAsyncAdapters_PreservesTheContinuation(string task, string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                private readonly TaskCompletionSource<bool> gate = new();
+                private Task ConfigureAwait(bool enabled) => gate.Task;
+                public async Task<PageQuery> Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    async {{task}} Reset()
+                    {
+                        await ConfigureAwait(false);
+                        sortingParameters = SortingParameters.None;
+                    }
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+}

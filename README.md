@@ -158,8 +158,6 @@ applications should protect this convention with architecture tests.
 
 ### Page-Based Query Result
 
-Paginated queries, query factories and read repository methods pair `PaginationParameters` with `SortingParameters`. PAPPLICATION021 allows separate operations on a prepared query, such as taking an already ordered slice. PAPPLICATION032 checks that a call to a query constructor, mapper or paged operation forwards the incoming values. A sorting helper can consume the requested sort and add a tie-breaker. Sorting without pagination remains valid.
-
 ```csharp
 using PANiXiDA.Core.Application.Querying.Pagination;
 
