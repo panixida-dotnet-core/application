@@ -9,6 +9,7 @@ namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
 internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToken cancellationToken, PageCapture? capture = null)
 {
     private static readonly Func<IOperation, IEnumerable<IOperation>> Evaluate = EvaluationOrder;
+    private readonly HashSet<object> completing = [];
     private readonly HashSet<IMethodSymbol> active = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<IMethodSymbol, ControlFlowGraph> functions = new(SymbolEqualityComparer.Default);
 
@@ -246,13 +247,36 @@ internal sealed partial class PageCalls(ControlFlowGraph graph, CancellationToke
             }
             else if (step.Consumption != PageConsumption.ResumeDispose)
             {
-                outcomes.Add((step, result.AwaitResult(step)));
+                outcomes.Add((step, CompletedValue(step, result)));
             }
 
             Collect(ref completed, result);
         }
 
         return completed is null ? task : state.FinishAwait(completed, outcomes);
+    }
+
+    private ImmutableHashSet<object>? CompletedValue(PageIteration step, PageState result)
+    {
+        var value = result.AwaitResult(step);
+        if (!result.UnwrapsTask(step))
+        {
+            return value;
+        }
+
+        if (!completing.Add(step.TaskFrame))
+        {
+            return null;
+        }
+
+        try
+        {
+            return CompleteTask(value, result);
+        }
+        finally
+        {
+            completing.Remove(step.TaskFrame);
+        }
     }
 
     private void EnsureIndex()

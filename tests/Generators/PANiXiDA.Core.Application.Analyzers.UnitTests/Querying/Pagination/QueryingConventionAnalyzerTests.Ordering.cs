@@ -56,4 +56,31 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Ordering comparers receive the projected keys")]
+    [InlineData("values.OrderBy(_ => saved, comparer)", 0)]
+    [InlineData("values.OrderByDescending(_ => saved, comparer)", 0)]
+    [InlineData("values.OrderBy(_ => SortingParameters.None, comparer)", 1)]
+    [InlineData("values.OrderBy(_ => 1).ThenBy(_ => saved, comparer)", 0)]
+    [InlineData("values.OrderBy(_ => 1).ThenBy(_ => SortingParameters.None, comparer)", 1)]
+    [InlineData("new[] { saved, saved }.OrderBy(_ => SortingParameters.None, comparer)", 1)]
+    [InlineData("values.OrderBy(_ => saved, System.Collections.Generic.Comparer<SortingParameters>.Create((a,b) => { sortingParameters = b; return 0; }))", 0)]
+    public async Task Analyze_WhenProjectingOrderingKeys_PassesKeyOriginsToComparers(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters)
+                {
+                    var saved = sortingParameters;
+                    var values = new[] { 1, 2 };
+                    var comparer = System.Collections.Generic.Comparer<SortingParameters>.Create((a,b) => { sortingParameters = a; return 0; });
+                    _ = {{statement}}.ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

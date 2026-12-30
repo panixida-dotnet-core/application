@@ -575,6 +575,13 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("await Task.WhenAll(Task.Run(() => { sortingParameters = SortingParameters.None; }));", 1)]
     [InlineData("await Task.Run(callback);", 0)]
     [InlineData("Action replace = () => sortingParameters = SortingParameters.None; await Task.Run(replace);", 1)]
+    [InlineData("async Task Reset() { await Task.Yield(); sortingParameters = SortingParameters.None; } await Task.Run(() => Reset());", 1)]
+    [InlineData("async Task Reset() { await Task.Yield(); sortingParameters = SortingParameters.None; } await Task.Run(Reset);", 1)]
+    [InlineData("async Task Reset() { await Task.Yield(); sortingParameters = SortingParameters.None; } await Task.Run<Task>(() => Reset());", 0)]
+    [InlineData("async Task<SortingParameters> Get() { await Task.Yield(); return input; } sortingParameters = await Task.Run(() => Get());", 0)]
+    [InlineData("async Task<SortingParameters> Get() { await Task.Yield(); return SortingParameters.None; } sortingParameters = await Task.Run(() => Get());", 1)]
+    [InlineData("async Task Reset() { await Task.Yield(); sortingParameters = SortingParameters.None; } var work = Task.Run(() => Reset()); await work; sortingParameters = input; await work;", 0)]
+    [InlineData("Task work = null!; work = Task.Run(() => work); await work;", 0)]
     public async Task Analyze_WhenAwaitingTaskRun_AppliesCapturedWrites(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""

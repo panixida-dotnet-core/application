@@ -171,6 +171,18 @@ internal sealed partial class PageState
         }
     }
 
+    internal bool UnwrapsTask(PageIteration step)
+    {
+        var method = step.Factory.TargetMethod.OriginalDefinition;
+        if (step.Consumption != PageConsumption.Complete || step.Method.IsAsync || !contracts.IsTaskRun(method))
+        {
+            return false;
+        }
+
+        var callback = (INamedTypeSymbol)method.Parameters[0].Type;
+        return SymbolEqualityComparer.Default.Equals(callback.DelegateInvokeMethod!.ReturnType, method.ReturnType);
+    }
+
     internal Origins? AwaitResult(PageIteration step)
     {
         if (step.Consumption == PageConsumption.Cached)

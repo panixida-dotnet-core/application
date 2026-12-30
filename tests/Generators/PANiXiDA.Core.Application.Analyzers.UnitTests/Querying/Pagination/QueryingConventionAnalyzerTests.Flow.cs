@@ -240,4 +240,27 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Recursive tuple storage reaches a fixed point during loop analysis")]
+    [InlineData("for (var i = 0; i < 3; i++) value = (value, i);", 0)]
+    [InlineData("for (var i = 0; i < 3; i++) { value = (value, i); sortingParameters = SortingParameters.None; }", 1)]
+    [InlineData("while (flag) value = (value, value);", 0)]
+    [InlineData("var pair = (value, 0); for (var i = 0; i < 3; i++) pair.Item1 = pair;", 0)]
+    [InlineData("var pair = (value, sortingParameters); while (flag) pair.Item1 = pair; sortingParameters = pair.Item2;", 0)]
+    public async Task Analyze_WhenBoxingNestedTuplesInALoop_ConvergesWithoutLosingOtherInputs(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    object value = sortingParameters;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
