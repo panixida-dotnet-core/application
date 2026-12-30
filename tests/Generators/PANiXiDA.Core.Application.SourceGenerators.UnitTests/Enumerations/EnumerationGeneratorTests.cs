@@ -234,7 +234,7 @@ public sealed class EnumerationGeneratorTests
         result.Diagnostics.ShouldHaveSingleItem().Id.ShouldBe("PAPPLICATION105");
     }
 
-    private static MetadataReference Domain(string name, string source)
+    private static PortableExecutableReference Domain(string name, string source)
     {
         var domain = Compilation(name, "using PANiXiDA.Core.Domain.Enumerations;\n" + source, []);
         return MetadataReference.CreateFromImage(Emit(domain));

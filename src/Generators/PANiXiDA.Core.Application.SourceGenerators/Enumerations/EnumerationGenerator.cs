@@ -43,7 +43,7 @@ internal static class EnumerationGenerator
             .OrderBy(item => item.Type.ToDisplayString(), StringComparer.Ordinal)
             .GroupBy(item => item.Type.Name, StringComparer.OrdinalIgnoreCase);
 
-        var trees = new List<SyntaxTree>();
+        List<SyntaxTree> trees = [];
         foreach (var group in types)
         {
             context.CancellationToken.ThrowIfCancellationRequested();
@@ -75,29 +75,32 @@ internal static class EnumerationGenerator
                 && ApplicationSymbolFacts.Same(parent.TypeArguments[0], type));
     }
 
-    private static IFieldSymbol[] GetValues(INamedTypeSymbol type)
+    private static string[] GetValues(INamedTypeSymbol type)
     {
-        return type.GetMembers().OfType<IFieldSymbol>()
-            .Where(field => field is { IsStatic: true, IsReadOnly: true, DeclaredAccessibility: Accessibility.Public }
-                && ApplicationSymbolFacts.Same(field.Type, type))
-            .OrderBy(field => field.Name, StringComparer.Ordinal)
-            .ToArray();
+        return
+        [
+            .. type.GetMembers().OfType<IFieldSymbol>()
+                .Where(field => field is { IsStatic: true, IsReadOnly: true, DeclaredAccessibility: Accessibility.Public }
+                    && ApplicationSymbolFacts.Same(field.Type, type))
+                .Select(field => field.Name)
+                .OrderBy(name => name, StringComparer.Ordinal)
+        ];
     }
 
-    private static string? GenerateEnum(SourceProductionContext context, string target, INamedTypeSymbol type, IFieldSymbol[] values)
+    private static string? GenerateEnum(SourceProductionContext context, string target, INamedTypeSymbol type, string[] values)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var members = new StringBuilder();
         foreach (var value in values)
         {
-            if (value.Name == "value__" || !SyntaxFacts.IsValidIdentifier(value.Name) || !names.Add(value.Name))
+            if (value == "value__" || !SyntaxFacts.IsValidIdentifier(value) || !names.Add(value))
             {
-                context.ReportDiagnostic(Diagnostic.Create(InvalidValues, Location.None, type.ToDisplayString(), value.Name));
+                context.ReportDiagnostic(Diagnostic.Create(InvalidValues, Location.None, type.ToDisplayString(), value));
                 return null;
             }
 
-            members.Append("    /// <summary>").Append(value.Name).AppendLine(".</summary>")
-                .Append("    ").Append(Identifier(value.Name)).AppendLine(names.Count == 1 ? " = 1," : ",");
+            members.Append("    /// <summary>").Append(value).AppendLine(".</summary>")
+                .Append("    ").Append(Identifier(value)).AppendLine(names.Count == 1 ? " = 1," : ",");
         }
 
         var name = Identifier(type.Name);
