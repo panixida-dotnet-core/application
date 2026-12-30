@@ -66,7 +66,7 @@ internal sealed partial class PageCalls
             var expression = Callback(stage.Predicate!, call, state, item);
             var key = SelectorKey(stage.Predicate!, expression, item);
             var identity = GroupIdentity(key, call, writes);
-            var matches = identity is null ? Enumerable.Range(0, groups.Count) : unresolved.ToArray();
+            var matches = identity is null ? Enumerable.Range(0, groups.Count) : unresolved;
             if (identity is null)
             {
                 unresolved.Add(groups.Count);
