@@ -381,4 +381,30 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "List callbacks on untracked receivers can run or be skipped")]
+    [InlineData("values.ForEach(_ => sortingParameters = SortingParameters.None);", 1)]
+    [InlineData("values.RemoveAll(_ => { sortingParameters = SortingParameters.None; return true; });", 1)]
+    [InlineData("sortingParameters = SortingParameters.None; values.ForEach(_ => sortingParameters = input);", 1)]
+    [InlineData("sortingParameters = SortingParameters.None; values.RemoveAll(_ => { sortingParameters = input; return false; });", 1)]
+    [InlineData("values.ForEach(_ => sortingParameters = input);", 0)]
+    [InlineData("values.RemoveAll(_ => false);", 0)]
+    [InlineData("values.Add(1);", 0)]
+    [InlineData("var alias = values; alias.ForEach(_ => sortingParameters = SortingParameters.None);", 1)]
+    public async Task Analyze_WhenInvokingCallbacksOnAnUnknownList_PreservesBothPaths(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, System.Collections.Generic.List<int> values)
+                {
+                    var input = sortingParameters;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

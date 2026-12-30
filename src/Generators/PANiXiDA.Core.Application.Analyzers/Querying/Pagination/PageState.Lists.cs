@@ -42,6 +42,16 @@ internal sealed partial class PageState
         }
 
         var sites = Allocations(Origin(call.Instance)).ToArray();
+        if (sites.Length == 0 && call.TargetMethod.Name is nameof(List<>.ForEach) or nameof(List<>.RemoveAll))
+        {
+            var skipped = Copy();
+            var receiver = call.Instance!;
+            AllocateUnknown(receiver, null);
+            calls.VisitList(call, this, (receiver, allocationContext));
+            Merge(skipped);
+            return true;
+        }
+
         var range = call.TargetMethod.Name is nameof(List<>.AddRange) or nameof(List<>.InsertRange)
             ? Items(call.Arguments.First(argument => argument.Parameter!.Name == "collection").Value, calls).ToArray()
             : [];

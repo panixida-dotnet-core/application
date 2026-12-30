@@ -161,6 +161,11 @@ internal sealed partial class PageCalls
             return GroupBy(stage, state, source);
         }
 
+        if (PageIteration.Slices(stage.Call))
+        {
+            return Slice(stage.Call, source, state);
+        }
+
         if (PageIteration.Buffers(stage.Call))
         {
             var secondary = step.Pipeline.SkipWhile(item => item.Call != stage.Call).Skip(1)

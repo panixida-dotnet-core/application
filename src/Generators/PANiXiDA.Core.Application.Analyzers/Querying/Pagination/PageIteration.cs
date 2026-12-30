@@ -149,9 +149,14 @@ internal sealed class PageIteration(IMethodSymbol method, IInvocationOperation f
         return skipping == (minimum >= count);
     }
 
+    internal static bool Slices(IInvocationOperation call)
+    {
+        return call.TargetMethod.Name == nameof(Enumerable.Take) && call.Arguments.Any(argument => argument.Parameter!.Name == "range");
+    }
+
     internal static bool Buffers(IInvocationOperation call)
     {
-        return BufferedOperators.Contains(call.TargetMethod.Name) || Secondary(call);
+        return BufferedOperators.Contains(call.TargetMethod.Name) || Secondary(call) || Slices(call);
     }
 
     internal static bool Secondary(IInvocationOperation call)

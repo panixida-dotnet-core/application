@@ -29,15 +29,22 @@ internal sealed partial class PageState
         this.expected = expected;
         this.query = query;
         this.contracts = contracts;
+        InitializeInputs(parameters);
+    }
+
+    internal void InitializeInputs(IEnumerable<IParameterSymbol> parameters)
+    {
         foreach (var parameter in parameters)
         {
             if (ApplicationSymbolFacts.Same(parameter.Type, expected))
             {
-                symbols.Add(parameter, Input);
+                bindings.Remove(parameter);
+                symbols[parameter] = Input;
             }
             else if (PageSources.IsQuery(parameter.Type, query))
             {
-                symbols.Add(parameter, Origins.Empty.Add(new object()));
+                bindings.Remove(parameter);
+                symbols[parameter] = Origins.Empty.Add(new object());
             }
         }
     }

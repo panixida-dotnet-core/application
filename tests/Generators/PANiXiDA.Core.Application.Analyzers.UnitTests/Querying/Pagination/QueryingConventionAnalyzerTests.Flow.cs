@@ -217,4 +217,27 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe([Forwarding, Forwarding]);
     }
+
+    [Theory(DisplayName = "Nested methods preserve their own inputs independently of the invoking expression")]
+    [InlineData("static PageQuery Local(PageQuery query) => new(query.PaginationParameters, query.SortingParameters); _ = Local(created);", 0)]
+    [InlineData("PageQuery Local(PageQuery query) => new(query.PaginationParameters, query.SortingParameters); _ = Local(cached);", 0)]
+    [InlineData("Func<PageQuery, PageQuery> map = query => new(query.PaginationParameters, query.SortingParameters); _ = map(created);", 0)]
+    [InlineData("static PageQuery Local(PageQuery query) => new(query.PaginationParameters, SortingParameters.None); _ = Local(created);", 1)]
+    [InlineData("PageQuery Local(PageQuery query) { query = created; return new(query.PaginationParameters, query.SortingParameters); } _ = Local(cached);", 2)]
+    public async Task Analyze_WhenPassingANewQueryToANestedMapper_UsesTheMappersOwnInputs(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                private PageQuery cached = null!;
+                public void Register()
+                {
+                    var created = new PageQuery(new PaginationParameters(1, 10), SortingParameters.None);
+                    {{statement}}
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

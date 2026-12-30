@@ -1,0 +1,43 @@
+namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Querying;
+
+public sealed partial class QueryingConventionAnalyzerTests
+{
+    [Theory(DisplayName = "Take honors range offsets and from-end bounds")]
+    [InlineData("sortingParameters = values.Take(1..2).First();", 0)]
+    [InlineData("sortingParameters = values.Take(1..).First();", 0)]
+    [InlineData("sortingParameters = values.Take(..2).Last();", 0)]
+    [InlineData("sortingParameters = values.Take(..).First();", 1)]
+    [InlineData("sortingParameters = values.Take(^2..^1).First();", 0)]
+    [InlineData("sortingParameters = values.Take(1..^1).First();", 0)]
+    [InlineData("sortingParameters = values.Take(^2..3).First();", 0)]
+    [InlineData("sortingParameters = values.Take(1..1).FirstOrDefault(input);", 0)]
+    [InlineData("sortingParameters = values.Take(2..1).FirstOrDefault(input);", 0)]
+    [InlineData("sortingParameters = values.Take(start..2).First();", 1)]
+    [InlineData("sortingParameters = values.Take(1..end).First();", 1)]
+    [InlineData("sortingParameters = values.Take(range).First();", 1)]
+    [InlineData("sortingParameters = values.Take(offset..2).First();", 1)]
+    [InlineData("sortingParameters = values.Take((-start)..2).First();", 1)]
+    [InlineData("var items = new[] { input }.Where(_ => flag).Concat(values); sortingParameters = items.Take(1..2).First();", 1)]
+    [InlineData("var items = new[] { input }.Where(_ => flag).Concat(values); sortingParameters = items.Take(..1).First();", 1)]
+    [InlineData("var cursor = values.Take(1..2).GetEnumerator(); cursor.MoveNext(); sortingParameters = cursor.Current;", 0)]
+    [InlineData("values.Take(2..2).Select(x => { sortingParameters = other; return x; }).ToArray();", 0)]
+    [InlineData("values.Take(1..2).Select(x => { sortingParameters = other; return x; }).ToArray();", 1)]
+    public async Task Analyze_WhenSelectingARange_OnlyForwardsIncludedValues(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, int start, int end, System.Index offset, System.Range range, bool flag)
+                {
+                    var input = sortingParameters;
+                    var other = SortingParameters.None;
+                    var values = new[] { other, input, other };
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
+}

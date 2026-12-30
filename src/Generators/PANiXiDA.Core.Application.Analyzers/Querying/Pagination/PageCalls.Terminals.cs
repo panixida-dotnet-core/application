@@ -84,7 +84,7 @@ internal sealed partial class PageCalls
         var remaining = step.MatchLimit;
         var values = new List<(ImmutableHashSet<object>? Value, bool Optional)>();
         var bounded = steps.Any(source => source.Stages.Any(stage =>
-            stage.Count is null && stage.Call.TargetMethod.Name == nameof(Enumerable.Take)));
+            stage.Count is null && stage.Call.TargetMethod.Name == nameof(Enumerable.Take) && !PageIteration.Slices(stage.Call)));
         PageState? possible = bounded ? state.Copy() : null;
         foreach (var element in TerminalItems(steps, state))
         {
@@ -93,10 +93,6 @@ internal sealed partial class PageCalls
             {
                 selected = Choose(hasSelection, match is null || state.MaySkip, selected, element.Value);
                 hasSelection = true;
-            }
-
-            if (call.TargetMethod.Name != nameof(List<>.FindAll) || match != false)
-            {
                 values.Add((element.Value, state.MaySkip || match is null));
             }
 
