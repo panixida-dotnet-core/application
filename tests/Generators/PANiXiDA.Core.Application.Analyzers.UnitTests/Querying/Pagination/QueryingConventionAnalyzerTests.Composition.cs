@@ -846,4 +846,30 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "OfType ignores null elements even if the declared reference type matches")]
+    [InlineData("new[] { value }.OfType<string>()", 1)]
+    [InlineData("new[] { value }.OfType<object>()", 1)]
+    [InlineData("new[] { \"text\" }.OfType<string>()", 0)]
+    [InlineData("new[] { new object() }.OfType<object>()", 0)]
+    [InlineData("new[] { new int[0] }.OfType<int[]>()", 0)]
+    [InlineData("new[] { 1 }.OfType<int>()", 0)]
+    [InlineData("new[] { value, \"text\" }.OfType<string>()", 0)]
+    public async Task Analyze_WhenFilteringAReferenceType_PreservesSkippedNullElements(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, string? value)
+                {
+                    var saved = sortingParameters;
+                    sortingParameters = SortingParameters.None;
+                    {{statement}}.Select(_ => { sortingParameters = saved; return 0; }).ToArray();
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }

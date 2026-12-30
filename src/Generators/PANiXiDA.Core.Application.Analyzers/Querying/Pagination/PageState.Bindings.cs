@@ -6,6 +6,7 @@ using PANiXiDA.Core.Application.Shared;
 
 using Allocation = (Microsoft.CodeAnalysis.IOperation Site, object? Context);
 using FieldSlot = (object Receiver, Microsoft.CodeAnalysis.ISymbol Member);
+using MemberSlot = (object Storage, int Position);
 using Origins = System.Collections.Immutable.ImmutableHashSet<object>;
 
 namespace PANiXiDA.Core.Application.Analyzers.Querying.Pagination;
@@ -81,25 +82,8 @@ internal sealed partial class PageState
 
     private bool BindStorage(ISymbol target, IOperation value, PageState? caller = null)
     {
-        Origins targets;
-        if (Slot(value) is { } source)
-        {
-            targets = bindings.TryGetValue(source, out var resolved)
-                ? resolved : Origins.Empty.Add(source);
-        }
-        else if (value is IInvocationOperation call && (caller ?? this).returnedStorage.TryGetValue(call, out var storage))
-        {
-            targets = storage;
-        }
-        else if (value is IArrayElementReferenceOperation element)
-        {
-            targets = ArraySlots(element);
-        }
-        else if (value is IFieldReferenceOperation field)
-        {
-            targets = field.Field.ContainingType.IsValueType ? Origins.Empty.Add(value) : FieldTargets(field, (caller ?? this).Origin(field.Instance));
-        }
-        else
+        var targets = (caller ?? this).Storage(value);
+        if (targets is null)
         {
             bindings.Remove(target);
             return false;
@@ -112,6 +96,38 @@ internal sealed partial class PageState
         }
 
         return true;
+    }
+
+    private Origins? Storage(IOperation value)
+    {
+        if (Slot(value) is { } source)
+        {
+            return bindings.TryGetValue(source, out var resolved) ? resolved : Origins.Empty.Add(source);
+        }
+
+        if (value is IInvocationOperation call && returnedStorage.TryGetValue(call, out var storage))
+        {
+            return storage;
+        }
+
+        if (value is IArrayElementReferenceOperation element)
+        {
+            return ArraySlots(element);
+        }
+
+        if (value is not IFieldReferenceOperation field)
+        {
+            return null;
+        }
+
+        if (field.Instance is null || !field.Field.ContainingType.IsValueType)
+        {
+            return FieldTargets(field, Origin(field.Instance));
+        }
+
+        var position = field.Field.ContainingType.IsTupleType ? PageTuple.Index(field.Field) : MemberIndex(field);
+        var receivers = Storage(field.Instance) ?? Origins.Empty;
+        return Origins.Empty.Union(receivers.Select(receiver => (object)new MemberSlot(receiver, position)));
     }
 
     private bool BindReference(ISimpleAssignmentOperation assignment)
@@ -134,13 +150,7 @@ internal sealed partial class PageState
         var result = Origins.Empty;
         foreach (var storage in references)
         {
-            var value = storage switch
-            {
-                ISymbol symbolStorage => symbols.TryGetValue(symbolStorage, out var original) ? original : null,
-                IFieldReferenceOperation field => Origin(field),
-                FieldSlot slot => ReadFieldSlot(slot),
-                _ => ReadArraySlot(((Allocation, int?))storage)
-            };
+            var value = ReadLocation(storage);
             if (value is null)
             {
                 return null;
@@ -150,6 +160,17 @@ internal sealed partial class PageState
         }
 
         return result;
+    }
+
+    private Origins? ReadLocation(object storage)
+    {
+        return storage switch
+        {
+            ISymbol local => symbols.TryGetValue(local, out var value) ? value : null,
+            MemberSlot member => tuples.Get(ReadLocation(member.Storage), member.Position),
+            FieldSlot slot => ReadFieldSlot(slot),
+            _ => ReadArraySlot(((Allocation, int?))storage)
+        };
     }
 
     private void WriteSlot(ISymbol symbol, Origins? value, bool ready)
@@ -167,9 +188,12 @@ internal sealed partial class PageState
 
         WriteArray(targets, value, ready);
         WriteFields(targets, value);
-        foreach (var field in targets.OfType<IFieldReferenceOperation>())
+        foreach (var (storage, position) in targets.OfType<MemberSlot>())
         {
-            Write(field, value);
+            var previous = ReadLocation(storage);
+            var updated = tuples.Set(previous, position, value);
+            var result = targets.Count == 1 ? updated : MergeValues([previous, updated]);
+            WriteStorage(symbol, Origins.Empty.Add(storage), result, ready);
         }
 
         foreach (var storage in targets.OfType<ISymbol>())

@@ -40,6 +40,13 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("var derived = new Derived(); derived.Sort = other; sortingParameters = derived.Sort;", 1)]
     [InlineData("var derived = new Derived { Sort = input }; holder = derived; holder.Sort = other; sortingParameters = derived.Sort;", 1)]
     [InlineData("var derived = new Derived(); derived.Property = input; sortingParameters = derived.Property;", 0)]
+    [InlineData("var cells = new Pair[1]; var others = new Pair[1]; cells[0].Sort = other; others[0].Sort = input; ref var alias = ref cells[0].Sort; cells = others; sortingParameters = alias;", 1)]
+    [InlineData("var cells = new Pair[1]; var others = new Pair[1]; cells[0].Sort = input; others[0].Sort = other; ref var alias = ref cells[0].Sort; cells = others; sortingParameters = alias;", 0)]
+    [InlineData("var cells = new Pair[1]; var first = cells; cells[0].Sort = input; ref var alias = ref cells[0].Sort; cells = new Pair[1]; alias = other; sortingParameters = first[0].Sort;", 1)]
+    [InlineData("var cells = new Pair[1]; var others = new Pair[1]; others[0].Sort = input; ref var alias = ref cells[0].Sort; cells = others; alias = other; sortingParameters = cells[0].Sort;", 0)]
+    [InlineData("var cells = flag ? new Pair[1] : new Pair[1]; cells[0].Sort = input; ref var alias = ref cells[0].Sort; alias = other; sortingParameters = cells[0].Sort;", 1)]
+    [InlineData("var pair = new Pair(); pair.Sort = input; ref var item = ref pair.Sort; sortingParameters = item;", 0)]
+    [InlineData("ref var shared = ref Holder.Shared; shared = input; sortingParameters = Holder.Shared;", 0)]
     public async Task Analyze_WhenForwardingThroughAField_TracksWritesByReceiver(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""

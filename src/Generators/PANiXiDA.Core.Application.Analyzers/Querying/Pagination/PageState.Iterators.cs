@@ -88,7 +88,8 @@ internal sealed partial class PageState
 
         if (contracts.IsRuntimeCompatible(type, target))
         {
-            return true;
+            return type.IsReferenceType && type.NullableAnnotation != NullableAnnotation.NotAnnotated
+                && item is not (IObjectCreationOperation or IArrayCreationOperation or ILiteralOperation) ? null : true;
         }
 
         if (type.TypeKind == TypeKind.Array)

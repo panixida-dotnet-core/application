@@ -42,13 +42,9 @@ internal sealed partial class PageState
         }
 
         var sites = Allocations(Origin(call.Instance)).ToArray();
-        if (sites.Length == 0 && call.TargetMethod.Name is nameof(List<>.ForEach) or nameof(List<>.RemoveAll))
+        if (call.TargetMethod.Name is nameof(List<>.ForEach) or nameof(List<>.RemoveAll))
         {
-            var skipped = Copy();
-            var receiver = call.Instance!;
-            AllocateUnknown(receiver, null);
-            calls.VisitList(call, this, (receiver, allocationContext));
-            Merge(skipped);
+            ApplyListCallbacks(call, calls, sites);
             return true;
         }
 
@@ -57,7 +53,7 @@ internal sealed partial class PageState
             : [];
         foreach (var site in sites)
         {
-            var values = UpdatedItems(site, call, calls, range);
+            var values = UpdatedItems(site, call, range);
             if (values is null)
             {
                 return false;
@@ -69,13 +65,39 @@ internal sealed partial class PageState
         return true;
     }
 
-    private List<Stored>? UpdatedItems(Allocation site, IInvocationOperation call, PageCalls calls, Stored[] range)
+    private void ApplyListCallbacks(IInvocationOperation call, PageCalls calls, Allocation[] sites)
     {
-        if (call.TargetMethod.Name is nameof(List<>.RemoveAll) or nameof(List<>.ForEach))
+        if (sites.Length == 0)
         {
-            return calls.VisitList(call, this, site);
+            var skipped = Copy();
+            var receiver = call.Instance!;
+            AllocateUnknown(receiver, null);
+            calls.VisitList(call, this, (receiver, allocationContext));
+            Merge(skipped);
+            return;
         }
 
+        PageState? result = null;
+        foreach (var site in sites)
+        {
+            var branch = Copy();
+            var values = calls.VisitList(call, branch, site);
+            branch.arrays[site] = sites.Length == 1 ? SequenceValues(values) : MergeContents(arrays[site], values);
+            if (result is null)
+            {
+                result = branch;
+            }
+            else
+            {
+                result.Merge(branch);
+            }
+        }
+
+        Resume(result!);
+    }
+
+    private List<Stored>? UpdatedItems(Allocation site, IInvocationOperation call, Stored[] range)
+    {
         var values = StoredValues(arrays[site]).ToList();
         if (call.TargetMethod.Name is nameof(List<>.RemoveAt) or nameof(List<>.RemoveRange) or nameof(List<>.Insert) or nameof(List<>.InsertRange))
         {

@@ -407,4 +407,32 @@ public sealed partial class QueryingConventionAnalyzerTests
 
         diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
     }
+
+    [Theory(DisplayName = "Alternative list receivers execute on independent paths")]
+    [InlineData("selected.ForEach(_ => sortingParameters = saved);", 1)]
+    [InlineData("selected.RemoveAll(_ => { sortingParameters = saved; return true; });", 1)]
+    [InlineData("selected.RemoveAll(_ => { sortingParameters = saved; return false; });", 1)]
+    [InlineData("empty.Add(1); selected.ForEach(_ => sortingParameters = saved);", 0)]
+    [InlineData("empty.Add(1); selected.RemoveAll(_ => { sortingParameters = saved; return true; });", 0)]
+    [InlineData("sortingParameters = saved; selected.ForEach(_ => sortingParameters = SortingParameters.None);", 1)]
+    public async Task Analyze_WhenChoosingAList_MergesIndependentCallbackEffects(string statement, int count)
+    {
+        var diagnostics = await AnalyzeAsync(PageSource + $$"""
+            public class Mapper
+            {
+                public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag)
+                {
+                    var saved = sortingParameters;
+                    sortingParameters = SortingParameters.None;
+                    var full = new System.Collections.Generic.List<int> { 1 };
+                    var empty = new System.Collections.Generic.List<int>();
+                    var selected = flag ? empty : full;
+                    {{statement}}
+                    return new PageQuery(paginationParameters, sortingParameters);
+                }
+            }
+            """);
+
+        diagnostics.Select(item => item.Id).ShouldBe(Enumerable.Repeat(Forwarding, count));
+    }
 }
