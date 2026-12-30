@@ -91,7 +91,7 @@ internal sealed partial class PageState
             return true;
         }
 
-        return type.IsSealed ? false : null;
+        return type.IsSealed || type.TypeKind == TypeKind.Array ? false : null;
     }
 
     internal void Materialize(IInvocationOperation call, List<(Origins? Value, bool Optional)> values)
