@@ -24,6 +24,11 @@ internal sealed partial class PageState
         var count = call.Arguments.FirstOrDefault(item => item.Parameter!.Name is "count" or "length");
         var start = index?.Value.ConstantValue.Value as int?;
         var length = count?.Value.ConstantValue.Value as int?;
+        if (start is < 0)
+        {
+            return true;
+        }
+
         var range = (Start: start ?? 0, Length: index is not null && start is null ? int.MaxValue : length ?? int.MaxValue);
         var keys = array ? call.Arguments.First(item => item.Parameter!.Ordinal == 0).Value : call.Instance;
         var sites = Allocations(Origin(keys)).ToArray();
@@ -77,7 +82,7 @@ internal sealed partial class PageState
         {
             var values = StoredValues(arrays[site]).ToList();
             var count = Math.Min(range.Length, values.Count - range.Start);
-            if (range.Start < 0 || count < 2)
+            if (count < 2)
             {
                 continue;
             }

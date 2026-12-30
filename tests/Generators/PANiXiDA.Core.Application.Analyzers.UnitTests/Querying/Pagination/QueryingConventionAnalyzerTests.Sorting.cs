@@ -28,6 +28,8 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("var keys = flag ? new[] { 1, 2 } : new[] { 1 }; Array.Sort(keys, (a,b) => { sortingParameters = other; return 0; });", 1)]
     [InlineData("var keys = flag ? new[] { 1, 2 } : new[] { 1 }; Array.Sort(keys, (a,b) => { sortingParameters = input; return 0; });", 0)]
     [InlineData("SortingParameters Sort() => sortingParameters; sortingParameters = Sort();", 0)]
+    [InlineData("Array.Sort(array, -1, 2); sortingParameters = array[0];", 0)]
+    [InlineData("list.Add(other); list.Sort(-1, 2, System.Collections.Generic.Comparer<SortingParameters>.Create((a,b) => { sortingParameters = other; return 0; }));", 0)]
     public async Task Analyze_WhenSortingAnIndexedSequence_MergesTheAffectedPositions(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
