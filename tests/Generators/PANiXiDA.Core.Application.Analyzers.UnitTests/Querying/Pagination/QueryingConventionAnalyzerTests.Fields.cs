@@ -47,6 +47,7 @@ public sealed partial class QueryingConventionAnalyzerTests
     [InlineData("var cells = flag ? new Pair[1] : new Pair[1]; cells[0].Sort = input; ref var alias = ref cells[0].Sort; alias = other; sortingParameters = cells[0].Sort;", 1)]
     [InlineData("var pair = new Pair(); pair.Sort = input; ref var item = ref pair.Sort; sortingParameters = item;", 0)]
     [InlineData("ref var shared = ref Holder.Shared; shared = input; sortingParameters = Holder.Shared;", 0)]
+    [InlineData("ref var alias = ref Current.Sort; sortingParameters = alias;", 1)]
     public async Task Analyze_WhenForwardingThroughAField_TracksWritesByReceiver(string statement, int count)
     {
         var diagnostics = await AnalyzeAsync(PageSource + $$"""
@@ -67,6 +68,8 @@ public sealed partial class QueryingConventionAnalyzerTests
             public class Mapper
             {
                 private SortingParameters current = null!;
+                private Pair stored;
+                private ref Pair Current => ref stored;
                 public PageQuery Map(PaginationParameters paginationParameters, SortingParameters sortingParameters, bool flag, Holder external)
                 {
                     var input = sortingParameters;
