@@ -4,6 +4,7 @@ using System.Text.Json;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 
 using PANiXiDA.Core.Application.SourceGenerators.Enumerations;
 
@@ -17,6 +18,9 @@ public sealed class EnumerationGeneratorTests
             public static readonly Status Pending = new(42, nameof(Pending));
             public static readonly Status Active = new(90, nameof(Active));
             public static readonly string Label = "Example";
+            public readonly string Description = name;
+            public static Status Mutable = new(4, nameof(Mutable));
+            internal static readonly Status Internal = new(5, nameof(Internal));
             private static readonly Status Hidden = new(3, nameof(Hidden));
             public static Status Default => Active;
         }
@@ -52,6 +56,25 @@ public sealed class EnumerationGeneratorTests
             public record Response(Status Status);
             """, [MetadataReference.CreateFromImage(bytes)]);
         Emit(presentation);
+    }
+
+    [Fact(DisplayName = "Generated enums follow the configured root namespace even for non-identifier assembly names")]
+    public void Generate_WhenProjectSpecifiesRootNamespace_UsesItForEnums()
+    {
+        var domain = Domain("My-Shop.Domain", Status);
+
+        var (result, application) = Generate([domain], "My-Shop.Application", rootNamespace: "Shop.Orders");
+
+        result.Diagnostics.ShouldBeEmpty();
+        application.GetTypeByMetadataName("Shop.Orders.Enumerations.Status").ShouldNotBeNull();
+    }
+
+    [Fact(DisplayName = "Invalid namespace segments do not produce malformed source")]
+    public void Generate_WhenNamespaceIsInvalid_SkipsGeneration()
+    {
+        var (result, _) = Generate([Domain("My-Shop.Domain", Status)], "My-Shop.Application");
+
+        result.GeneratedSources.ShouldBeEmpty();
     }
 
     [Fact(DisplayName = "Enumerations without declared values do not reserve a generated type name")]
@@ -176,10 +199,15 @@ public sealed class EnumerationGeneratorTests
     }
 
     private static (GeneratorRunResult Result, Compilation Output) Generate(
-        MetadataReference[] domains, string name = "Shop.Application", string source = "")
+        MetadataReference[] domains, string name = "Shop.Application", string source = "", string? rootNamespace = null)
     {
         var input = Compilation(name, source, domains);
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new EnumerationGenerator());
+        if (rootNamespace is not null)
+        {
+            driver = driver.WithUpdatedAnalyzerConfigOptions(new ProjectOptions(rootNamespace));
+        }
+
         driver = driver.RunGeneratorsAndUpdateCompilation(input, out var output, out _, TestContext.Current.CancellationToken);
         var result = driver.GetRunResult().Results.ShouldHaveSingleItem();
         result.Exception.ShouldBeNull();
@@ -190,7 +218,25 @@ public sealed class EnumerationGeneratorTests
     {
         var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken);
         return CSharpCompilation.Create(name, [tree], References.AddRange(references),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, metadataImportOptions: MetadataImportOptions.All));
+    }
+
+    private sealed class ProjectOptions(string rootNamespace) : AnalyzerConfigOptionsProvider
+    {
+        public override AnalyzerConfigOptions GlobalOptions { get; } = new GlobalProjectOptions(rootNamespace);
+
+        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => GlobalOptions;
+
+        public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => GlobalOptions;
+    }
+
+    private sealed class GlobalProjectOptions(string rootNamespace) : AnalyzerConfigOptions
+    {
+        public override bool TryGetValue(string key, out string value)
+        {
+            value = rootNamespace;
+            return key == "build_property.RootNamespace";
+        }
     }
 
     private static byte[] Emit(Compilation compilation)
