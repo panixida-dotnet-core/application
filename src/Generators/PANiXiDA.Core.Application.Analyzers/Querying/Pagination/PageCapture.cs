@@ -14,7 +14,7 @@ internal sealed class PageCapture(IMethodSymbol function, CancellationToken canc
         var calls = new PageCalls(graph, cancellationToken, this);
         new PageFlow(graph).Traverse(initial, (block, state) => Visit(block, state, calls));
         var closure = captured ?? declared ?? initial;
-        closure.InitializeInputs(function.Parameters.Where(parameter => parameter.RefKind != RefKind.Out));
+        closure.InitializeNestedInputs(function);
         return closure;
     }
 

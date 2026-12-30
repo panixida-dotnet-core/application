@@ -32,7 +32,18 @@ internal sealed partial class PageState
         InitializeInputs(parameters);
     }
 
-    internal void InitializeInputs(IEnumerable<IParameterSymbol> parameters)
+    internal void InitializeNestedInputs(IMethodSymbol function)
+    {
+        var outer = PageInput.Parameters(function).Where(parameter =>
+            !SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol, function));
+        if (!outer.Any(parameter => ApplicationSymbolFacts.Same(parameter.Type, expected)
+            || PageSources.IsQuery(parameter.Type, query) && PageSources.Contracts(parameter.Type).Any(contracts.HasPaginationParameters)))
+        {
+            InitializeInputs(function.Parameters.Where(parameter => parameter.RefKind != RefKind.Out));
+        }
+    }
+
+    private void InitializeInputs(IEnumerable<IParameterSymbol> parameters)
     {
         foreach (var parameter in parameters)
         {
