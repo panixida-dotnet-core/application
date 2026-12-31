@@ -4,6 +4,42 @@ namespace PANiXiDA.Core.Application.Analyzers.UnitTests.Architecture;
 
 public sealed partial class ApplicationArchitectureAnalyzerTests
 {
+    [Theory(DisplayName = "Child read repository naming follows the owning aggregate collection")]
+    [InlineData("Products", "IProductVariantsReadRepository", false)]
+    [InlineData("OtherProducts", "IProductVariantsReadRepository", true)]
+    [InlineData("Products", "IProductLabelsReadRepository", true)]
+    public async Task Analyze_WhenRepositoryReadsChildren_ChecksTheOwningCollection(
+        string feature, string repository, bool reportDiagnostic)
+    {
+        using var workspace = new ApplicationWorkspace();
+        var domain = workspace.AddProject("Example.Domain");
+        workspace.AddDocument(domain, "Product.cs", """
+            using System.Collections.Generic;
+            using PANiXiDA.Core.Domain.AggregateRoots;
+            using PANiXiDA.Core.Domain.Entities;
+            using PANiXiDA.Core.Domain.Identifiers;
+            namespace Example.Domain.Products;
+            public readonly record struct Id(System.Guid Value) : IStronglyTypedId;
+            public sealed class Product() : AggregateRoot<Id>(default)
+            {
+                public IReadOnlyCollection<Variant> Variants => [];
+                public IReadOnlyCollection<string> Labels => [];
+            }
+            public sealed class Variant() : Entity<Id>(default);
+            """);
+        var project = workspace.AddProject("Example.Application");
+        workspace.AddReference(project, domain);
+        var document = workspace.AddDocument(project, $"{feature}/Abstractions/{repository}.cs", $$"""
+            using PANiXiDA.Core.Application.Persistence;
+            namespace Example.Application.{{feature}}.Abstractions;
+            public interface {{repository}} : IReadRepository<System.Guid>;
+            """);
+
+        var diagnostics = await ApplicationWorkspace.DiagnosticsAsync(document.Project);
+
+        diagnostics.Any(item => item.Id == "PAPPLICATION014").ShouldBe(reportDiagnostic);
+    }
+
     [Fact(DisplayName = "Repository naming suggests the intended name and Abstractions namespace together")]
     public async Task Analyze_WhenTheFileIdentifiesAUniqueAggregate_OffersNameAndNamespace()
     {

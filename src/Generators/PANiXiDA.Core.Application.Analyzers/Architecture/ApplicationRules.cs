@@ -47,8 +47,8 @@ internal static class ApplicationRules
     private const string RepositoryLocationTitle = "Place read repositories in Abstractions";
     private const string RepositoryLocationMessage = "Read repository '{0}' must be in Abstractions with a matching namespace and file";
 
-    private const string RepositoryNameTitle = "Name read repository after its aggregate feature";
-    private const string RepositoryNameMessage = "Read repository '{0}' must use a plural aggregate feature and a corresponding name: {1}";
+    private const string RepositoryNameTitle = "Name read repository after its aggregate or child collection";
+    private const string RepositoryNameMessage = "Read repository '{0}' must use its aggregate feature and a corresponding name: {1}";
 
     private const string InjectedRepositoryNameTitle = "Name injected read repository after its type";
     private const string InjectedWriteRepositoryNameTitle = "Name injected write repository after its type";
