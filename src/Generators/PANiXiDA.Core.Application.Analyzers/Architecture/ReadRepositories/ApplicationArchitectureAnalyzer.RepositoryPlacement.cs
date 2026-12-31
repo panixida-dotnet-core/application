@@ -62,18 +62,13 @@ public sealed partial class ApplicationArchitectureAnalyzer
         private IEnumerable<(string Feature, string Name)> ReadRepositories(INamedTypeSymbol aggregate)
         {
             var feature = AggregateFeatureName(aggregate);
-            yield return (feature, ApplicationConventions.InterfacePrefix + feature + ReadRepositorySuffix);
-
-            foreach (var collection in ApplicationSymbolFacts.BaseTypes(aggregate)
-                         .SelectMany(type => type.GetMembers()).OfType<IPropertySymbol>()
-                         .Where(property => property is { IsStatic: false, IsIndexer: false, GetMethod.DeclaredAccessibility: Accessibility.Public }))
-            {
-                if (CollectionElements(collection.Type).OfType<INamedTypeSymbol>().Any(IsChild))
-                {
-                    yield return (feature,
-                        ApplicationConventions.InterfacePrefix + aggregate.Name + collection.Name + ReadRepositorySuffix);
-                }
-            }
+            var collections = ApplicationSymbolFacts.BaseTypes(aggregate)
+                .SelectMany(type => type.GetMembers()).OfType<IPropertySymbol>()
+                .Where(property => property is { IsStatic: false, IsIndexer: false, GetMethod.DeclaredAccessibility: Accessibility.Public }
+                    && CollectionElements(property.Type).OfType<INamedTypeSymbol>().Any(IsChild))
+                .Select(collection => (
+                    feature, ApplicationConventions.InterfacePrefix + aggregate.Name + collection.Name + ReadRepositorySuffix));
+            return collections.Prepend((feature, ApplicationConventions.InterfacePrefix + feature + ReadRepositorySuffix));
 
             bool IsChild(INamedTypeSymbol type) => type is { TypeKind: TypeKind.Class, IsAbstract: false }
                 && ApplicationSymbolFacts.Implements(type, _symbols.Entity)
