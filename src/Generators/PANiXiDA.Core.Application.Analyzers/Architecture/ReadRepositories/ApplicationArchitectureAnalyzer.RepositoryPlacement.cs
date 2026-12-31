@@ -75,9 +75,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
                 }
             }
 
-            bool IsChild(INamedTypeSymbol type) => ApplicationSymbols.IsConcreteClass(type)
-                && type is { DeclaredAccessibility: Accessibility.Public, IsGenericType: false }
-                && SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, aggregate.ContainingAssembly)
+            bool IsChild(INamedTypeSymbol type) => type is { TypeKind: TypeKind.Class, IsAbstract: false }
                 && ApplicationSymbolFacts.Implements(type, _symbols.Entity)
                 && !ApplicationSymbolFacts.Implements(type, _symbols.AggregateRoot);
         }

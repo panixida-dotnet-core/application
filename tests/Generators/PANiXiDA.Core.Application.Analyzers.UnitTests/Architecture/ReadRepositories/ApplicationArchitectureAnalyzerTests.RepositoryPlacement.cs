@@ -6,8 +6,13 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
 {
     [Theory(DisplayName = "Child read repository naming follows the owning aggregate collection")]
     [InlineData("Products", "IProductVariantsReadRepository", false)]
+    [InlineData("Products", "IProductAlternateVariantsReadRepository", false)]
     [InlineData("OtherProducts", "IProductVariantsReadRepository", true)]
     [InlineData("Products", "IProductLabelsReadRepository", true)]
+    [InlineData("Products", "IProductParentProductsReadRepository", true)]
+    [InlineData("Products", "IProductStaticVariantsReadRepository", true)]
+    [InlineData("Products", "IProductHiddenVariantsReadRepository", true)]
+    [InlineData("Products", "IProductAbstractVariantsReadRepository", true)]
     public async Task Analyze_WhenRepositoryReadsChildren_ChecksTheOwningCollection(
         string feature, string repository, bool reportDiagnostic)
     {
@@ -23,9 +28,18 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
             public sealed class Product() : AggregateRoot<Id>(default)
             {
                 public IReadOnlyCollection<Variant> Variants => [];
+                public Variant[] AlternateVariants => [];
                 public IReadOnlyCollection<string> Labels => [];
+                public IReadOnlyCollection<Product> ParentProducts => [];
+                public static IReadOnlyCollection<Variant> StaticVariants => [];
+                public IReadOnlyCollection<AbstractVariant> AbstractVariants => [];
+                public IReadOnlyCollection<IEntity> UnknownVariants => [];
+                public IReadOnlyCollection<Variant> this[int index] => [];
+                public IReadOnlyCollection<Variant> WriteOnlyVariants { set { } }
+                private IReadOnlyCollection<Variant> HiddenVariants => [];
             }
             public sealed class Variant() : Entity<Id>(default);
+            public abstract class AbstractVariant() : Entity<Id>(default);
             """);
         var project = workspace.AddProject("Example.Application");
         workspace.AddReference(project, domain);
