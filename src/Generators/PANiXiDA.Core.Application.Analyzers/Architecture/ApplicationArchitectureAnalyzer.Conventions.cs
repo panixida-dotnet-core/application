@@ -19,7 +19,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
         private readonly ReadSideContracts _readSide;
         private readonly Lazy<UseCaseParticipants> _participants;
         private readonly Lazy<INamedTypeSymbol[]?> _aggregates;
-        private readonly Lazy<string[]?> _aggregateFeatures;
+        private readonly Lazy<(string Feature, string Name)[]?> _readRepositories;
 
         internal Conventions(Compilation compilation, ApplicationSymbols symbols, ApplicationLayout layout, ApplicationSourceFiles sources,
             CancellationToken cancellationToken)
@@ -31,8 +31,8 @@ public sealed partial class ApplicationArchitectureAnalyzer
             _participants = new Lazy<UseCaseParticipants>(() => new UseCaseParticipants(
                 (CSharpCompilation)compilation, ApplicationSymbolFacts.Types(compilation.Assembly.GlobalNamespace, cancellationToken), symbols));
             _aggregates = new Lazy<INamedTypeSymbol[]?>(() => GetAggregates(compilation, cancellationToken));
-            _aggregateFeatures = new Lazy<string[]?>(() => _aggregates.Value?.Select(AggregateFeatureName)
-                .OrderBy(feature => feature, StringComparer.Ordinal).ToArray());
+            _readRepositories = new Lazy<(string Feature, string Name)[]?>(() => _aggregates.Value?.SelectMany(ReadRepositories)
+                .OrderBy(repository => repository.Name, StringComparer.Ordinal).ToArray());
         }
 
         internal void Analyze(SymbolAnalysisContext context)

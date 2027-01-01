@@ -604,6 +604,12 @@ parameter models composed exclusively from primitive values, and should return
 Read repository contracts must not use types from the Domain layer.
 The aggregate repository contract is intentionally not defined by this package; reference `PANiXiDA.Core.Domain` when a repository works with aggregate roots.
 
+For a child collection with its own read queries, declare the contract in the
+aggregate's `Abstractions` folder. For `Product.Variants`, use
+`IProductVariantsReadRepository : IReadRepository<Guid>` in
+`Products/Abstractions` and keep the domain entity in
+`Products/Entities/ProductVariants`. Use the parent ID to scope child queries.
+
 ## API Overview
 
 ### Messaging

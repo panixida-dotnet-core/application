@@ -17,6 +17,7 @@ internal sealed class ApplicationSymbols(Compilation compilation)
     private const string AbstractValidatorName = "FluentValidation.AbstractValidator`1";
     private const string FilterName = ApplicationMetadataNames.QueryingNamespace + ".Filtering.IFilter";
     private const string AggregateRootName = "PANiXiDA.Core.Domain.AggregateRoots.IAggregateRoot";
+    private const string EntityName = "PANiXiDA.Core.Domain.Entities.IEntity";
     private const string WriteRepositoryName = "PANiXiDA.Core.Domain.Abstractions.IRepository`2";
 
     internal INamedTypeSymbol? CompilerGenerated { get; } = compilation.GetTypeByMetadataName(ApplicationMetadataNames.CompilerGeneratedAttribute);
@@ -33,6 +34,7 @@ internal sealed class ApplicationSymbols(Compilation compilation)
     internal INamedTypeSymbol? ReadModel { get; } = compilation.GetTypeByMetadataName(ApplicationMetadataNames.ReadModel);
     internal INamedTypeSymbol? Filter { get; } = compilation.GetTypeByMetadataName(FilterName);
     internal INamedTypeSymbol? AggregateRoot { get; } = compilation.GetTypeByMetadataName(AggregateRootName);
+    internal INamedTypeSymbol? Entity { get; } = compilation.GetTypeByMetadataName(EntityName);
 
     internal static IEnumerable<INamedTypeSymbol> Contracts(ITypeSymbol type, INamedTypeSymbol? contract)
     {
