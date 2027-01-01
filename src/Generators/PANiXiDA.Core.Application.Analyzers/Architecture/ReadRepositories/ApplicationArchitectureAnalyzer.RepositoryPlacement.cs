@@ -11,6 +11,7 @@ public sealed partial class ApplicationArchitectureAnalyzer
     private sealed partial class Conventions
     {
         private const string ReadRepositorySuffix = "ReadRepository";
+        private const string EntitiesNamespaceSegment = "Entities";
         private const string MissingAggregatesMessage = "the corresponding Domain project has no aggregates";
 
         private static readonly Func<string[], bool> IsAbstractionsFolder = ApplicationLayout.HasAbstractions;
@@ -72,7 +73,9 @@ public sealed partial class ApplicationArchitectureAnalyzer
 
             bool IsChild(INamedTypeSymbol type) => type is { TypeKind: TypeKind.Class, IsAbstract: false }
                 && ApplicationSymbolFacts.Implements(type, _symbols.Entity)
-                && !ApplicationSymbolFacts.Implements(type, _symbols.AggregateRoot);
+                && !ApplicationSymbolFacts.Implements(type, _symbols.AggregateRoot)
+                && type.ContainingNamespace.ContainingNamespace is { Name: EntitiesNamespaceSegment } entities
+                && SymbolEqualityComparer.Default.Equals(entities.ContainingNamespace, aggregate.ContainingNamespace);
         }
 
         private static IEnumerable<ITypeSymbol> CollectionElements(ITypeSymbol type) =>

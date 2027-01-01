@@ -13,6 +13,10 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
     [InlineData("Products", "IProductStaticVariantsReadRepository", true)]
     [InlineData("Products", "IProductHiddenVariantsReadRepository", true)]
     [InlineData("Products", "IProductAbstractVariantsReadRepository", true)]
+    [InlineData("Products", "IProductCatalogVariantsReadRepository", true)]
+    [InlineData("Products", "IProductMisplacedVariantsReadRepository", true)]
+    [InlineData("Products", "IProductGlobalVariantsReadRepository", true)]
+    [InlineData("Catalogs", "ICatalogVariantsReadRepository", false)]
     public async Task Analyze_WhenRepositoryReadsChildren_ChecksTheOwningCollection(
         string feature, string repository, bool reportDiagnostic)
     {
@@ -23,23 +27,53 @@ public sealed partial class ApplicationArchitectureAnalyzerTests
             using PANiXiDA.Core.Domain.AggregateRoots;
             using PANiXiDA.Core.Domain.Entities;
             using PANiXiDA.Core.Domain.Identifiers;
-            namespace Example.Domain.Products;
-            public readonly record struct Id(System.Guid Value) : IStronglyTypedId;
-            public sealed class Product() : AggregateRoot<Id>(default)
+            using Example.Domain.Catalogs.Entities.CatalogVariants;
+            using Example.Domain.Products;
+            using Example.Domain.Products.Entities.Variants;
+
+            namespace Example.Domain.Products
             {
-                public IReadOnlyCollection<Variant> Variants => [];
-                public Variant[] AlternateVariants => [];
-                public IReadOnlyCollection<string> Labels => [];
-                public IReadOnlyCollection<Product> ParentProducts => [];
-                public static IReadOnlyCollection<Variant> StaticVariants => [];
-                public IReadOnlyCollection<AbstractVariant> AbstractVariants => [];
-                public IReadOnlyCollection<IEntity> UnknownVariants => [];
-                public IReadOnlyCollection<Variant> this[int index] => [];
-                public IReadOnlyCollection<Variant> WriteOnlyVariants { set { } }
-                private IReadOnlyCollection<Variant> HiddenVariants => [];
+                public readonly record struct Id(System.Guid Value) : IStronglyTypedId;
+                public sealed class Product() : AggregateRoot<Id>(default)
+                {
+                    public IReadOnlyCollection<Variant> Variants => [];
+                    public Variant[] AlternateVariants => [];
+                    public IReadOnlyCollection<string> Labels => [];
+                    public IReadOnlyCollection<Product> ParentProducts => [];
+                    public static IReadOnlyCollection<Variant> StaticVariants => [];
+                    public IReadOnlyCollection<AbstractVariant> AbstractVariants => [];
+                    public IReadOnlyCollection<IEntity> UnknownVariants => [];
+                    public IReadOnlyCollection<Variant> this[int index] => [];
+                    public IReadOnlyCollection<Variant> WriteOnlyVariants { set { } }
+                    public IReadOnlyCollection<CatalogVariant> CatalogVariants => [];
+                    public IReadOnlyCollection<MisplacedVariant> MisplacedVariants => [];
+                    public IReadOnlyCollection<GlobalVariant> GlobalVariants => [];
+                    private IReadOnlyCollection<Variant> HiddenVariants => [];
+                }
+
+                public sealed class MisplacedVariant() : Entity<Id>(default);
             }
-            public sealed class Variant() : Entity<Id>(default);
-            public abstract class AbstractVariant() : Entity<Id>(default);
+
+            namespace Example.Domain.Products.Entities.Variants
+            {
+                public sealed class Variant() : Entity<Id>(default);
+                public abstract class AbstractVariant() : Entity<Id>(default);
+            }
+
+            namespace Example.Domain.Catalogs
+            {
+                public sealed class Catalog() : AggregateRoot<Id>(default)
+                {
+                    public IReadOnlyCollection<CatalogVariant> Variants => [];
+                }
+            }
+
+            namespace Example.Domain.Catalogs.Entities.CatalogVariants
+            {
+                public sealed class CatalogVariant() : Entity<Id>(default);
+            }
+
+            public sealed class GlobalVariant() : Entity<Id>(default);
             """);
         var project = workspace.AddProject("Example.Application");
         workspace.AddReference(project, domain);
