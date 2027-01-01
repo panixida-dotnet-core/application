@@ -602,9 +602,6 @@ Additional read repository methods may accept primitive values or application
 parameter models composed exclusively from primitive values, and should return
 `IReadModel` payloads, optionally wrapped in collections or pagination models.
 Read repository contracts must not use types from the Domain layer.
-A child collection can have its own read repository contract in the owning aggregate's
-`Abstractions` folder. Use the aggregate name followed by the collection name, such as
-`IProductVariantsReadRepository` for `Product.Variants`.
 The aggregate repository contract is intentionally not defined by this package; reference `PANiXiDA.Core.Domain` when a repository works with aggregate roots.
 
 ## API Overview
